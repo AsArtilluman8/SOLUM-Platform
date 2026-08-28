@@ -1,0 +1,619 @@
+diff --git a/filament/include/filament/Renderer.h b/filament/include/filament/Renderer.h
+--- a/filament/include/filament/Renderer.h
++++ b/filament/include/filament/Renderer.h
+@@ -169,6 +169,17 @@
+     utils::CString getSolumV1ShadingReuseStats() const;
+ 
+     /**
++     * SOLUM Shadow History V1. Reuses only an exactly-compatible directional shadow atlas.
++     * Unknown dependencies and camera/light/caster changes fail closed to current rendering.
++     */
++    void setSolumShadowHistory(View const* UTILS_NULLABLE targetView, bool enabled,
++            bool dependenciesKnown, uint64_t lightRevision, uint64_t casterRevision,
++            uint64_t settingsRevision);
++
++    /** Returns exact native Shadow History V1 lifecycle/readback as JSON. */
++    utils::CString getSolumShadowHistoryStats() const;
++
++    /**
+      * Use FrameRateOptions to set the desired frame rate and control how quickly the system
+      * reacts to GPU load changes.
+      *
+diff --git a/filament/src/FrameHistory.h b/filament/src/FrameHistory.h
+--- a/filament/src/FrameHistory.h
++++ b/filament/src/FrameHistory.h
+@@ -65,6 +65,18 @@
+         uint64_t primitives = 0;
+         bool valid = false;
+     } cardinalStructure;
++    struct {
++        FrameGraphTexture atlas;
++        FrameGraphTexture::Descriptor desc;
++        uint64_t cameraKey = 0;
++        uint64_t lightKey = 0;
++        uint64_t casterKey = 0;
++        uint64_t representationKey = 0;
++        uint64_t settingsKey = 0;
++        uint64_t generation = 0;
++        uint64_t sourceFrame = 0;
++        bool valid = false;
++    } solumShadow;
+ };
+ 
+ /*
+diff --git a/filament/src/Renderer.cpp b/filament/src/Renderer.cpp
+--- a/filament/src/Renderer.cpp
++++ b/filament/src/Renderer.cpp
+@@ -173,4 +173,16 @@
+     return downcast(this)->getSolumV1ShadingReuseStats();
+ }
+ 
++void Renderer::setSolumShadowHistory(View const* targetView, bool const enabled,
++        bool const dependenciesKnown, uint64_t const lightRevision,
++        uint64_t const casterRevision, uint64_t const settingsRevision) {
++    downcast(this)->setSolumShadowHistory(
++            targetView ? downcast(targetView) : nullptr, enabled, dependenciesKnown,
++            lightRevision, casterRevision, settingsRevision);
++}
++
++utils::CString Renderer::getSolumShadowHistoryStats() const {
++    return downcast(this)->getSolumShadowHistoryStats();
++}
++
+ } // namespace filament
+diff --git a/filament/src/ShadowMapManager.h b/filament/src/ShadowMapManager.h
+--- a/filament/src/ShadowMapManager.h
++++ b/filament/src/ShadowMapManager.h
+@@ -162,6 +162,18 @@
+ 
+     bool hasSpotShadows() const { return mSpotShadowMapCount > 0; }
+ 
++    FrameGraphTexture::Descriptor getShadowAtlasDescriptor() const noexcept {
++        TextureAtlasRequirements const& r = mTextureAtlasRequirements;
++        return {
++            .width = r.size,
++            .height = r.size,
++            .depth = r.layers,
++            .levels = r.levels,
++            .type = backend::SamplerType::SAMPLER_2D_ARRAY,
++            .format = r.format
++        };
++    }
++
+     // for debugging only
+     utils::FixedCapacityVector<Camera const*> getDirectionalShadowCameras() const noexcept;
+ 
+diff --git a/filament/src/details/Renderer.cpp b/filament/src/details/Renderer.cpp
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -1387,15 +1387,281 @@
+      * Shadow pass
+      */
+ 
++    bool const solumShadowRequested = mSolumShadowHistory.requested &&
++            mSolumShadowHistory.targetView == &view;
++    bool solumShadowSupported = false;
++    bool solumShadowReuse = false;
++    uint64_t solumShadowCameraKey = 1469598103934665603ull;
++    uint64_t solumShadowLightKey = 1469598103934665603ull;
++    uint64_t solumShadowCasterKey = 1469598103934665603ull;
++    uint64_t solumShadowRepresentationKey = 1469598103934665603ull;
++    uint64_t solumShadowSettingsKey = 1469598103934665603ull;
++    FrameGraphTexture::Descriptor solumShadowDescriptor{};
++    auto shadowHashBytes = [](uint64_t& hash, void const* const data,
++            size_t const size) noexcept {
++        auto const* bytes = static_cast<uint8_t const*>(data);
++        for (size_t i = 0; i < size; ++i) {
++            hash = (hash ^ bytes[i]) * 1099511628211ull;
++        }
++    };
++    auto shadowDescriptorMatches = [](FrameGraphTexture::Descriptor const& a,
++            FrameGraphTexture::Descriptor const& b) noexcept {
++        return a.width == b.width && a.height == b.height && a.depth == b.depth &&
++                a.levels == b.levels && a.samples == b.samples &&
++                a.type == b.type && a.format == b.format &&
++                a.swizzle.r == b.swizzle.r && a.swizzle.g == b.swizzle.g &&
++                a.swizzle.b == b.swizzle.b && a.swizzle.a == b.swizzle.a;
++    };
++
++    auto& shadowTruth = mSolumShadowHistory;
++    shadowTruth.lastCandidatePasses = 0;
++    shadowTruth.lastReusedPasses = 0;
++    shadowTruth.lastCurrentPasses = 0;
++    shadowTruth.actual = false;
++    shadowTruth.effective = false;
++    shadowTruth.healthy = true;
++    shadowTruth.invalidationReason = "NONE";
++    shadowTruth.fallbackReason = solumShadowRequested ? "PENDING" : "DISABLED";
++    shadowTruth.lifecycleState = solumShadowRequested ?
++            "REQUESTED_CURRENT" : "SOURCE_CURRENT";
++
++    auto const shadowDecisionStart = clock::now();
++    if (solumShadowRequested && view.needsShadowMap()) {
++        shadowTruth.lastCandidatePasses = 1;
++        ++shadowTruth.candidatePasses;
++        solumShadowDescriptor = view.getShadowAtlasDescriptor();
++
++        mat4 const shadowViewMatrix = cameraInfo.getUserViewMatrix();
++        shadowHashBytes(solumShadowCameraKey, &cameraInfo.projection,
++                sizeof(cameraInfo.projection));
++        shadowHashBytes(solumShadowCameraKey, &shadowViewMatrix,
++                sizeof(shadowViewMatrix));
++        shadowHashBytes(solumShadowCameraKey, &svp.left, sizeof(svp.left));
++        shadowHashBytes(solumShadowCameraKey, &svp.bottom, sizeof(svp.bottom));
++        shadowHashBytes(solumShadowCameraKey, &svp.width, sizeof(svp.width));
++        shadowHashBytes(solumShadowCameraKey, &svp.height, sizeof(svp.height));
++
++        shadowHashBytes(solumShadowLightKey, &shadowTruth.lightRevision,
++                sizeof(shadowTruth.lightRevision));
++        auto const& shadowLights = scene.getLightData();
++        for (size_t i = 0; i < shadowLights.size(); ++i) {
++            auto const info = shadowLights.elementAt<FScene::SHADOW_INFO>(i);
++            if (!info.castsShadows) continue;
++            auto const instance = shadowLights.elementAt<FScene::LIGHT_INSTANCE>(i);
++            auto const position = shadowLights.elementAt<FScene::POSITION_RADIUS>(i);
++            auto const direction = shadowLights.elementAt<FScene::DIRECTION>(i);
++            auto const shadowDirection = shadowLights.elementAt<FScene::SHADOW_DIRECTION>(i);
++            shadowHashBytes(solumShadowLightKey, &instance, sizeof(instance));
++            shadowHashBytes(solumShadowLightKey, &position, sizeof(position));
++            shadowHashBytes(solumShadowLightKey, &direction, sizeof(direction));
++            shadowHashBytes(solumShadowLightKey, &shadowDirection, sizeof(shadowDirection));
++            shadowHashBytes(solumShadowLightKey, &info.castsShadows,
++                    sizeof(info.castsShadows));
++            shadowHashBytes(solumShadowLightKey, &info.index, sizeof(info.index));
++        }
++
++        shadowHashBytes(solumShadowCasterKey, &shadowTruth.casterRevision,
++                sizeof(shadowTruth.casterRevision));
++        auto const& shadowSoa = scene.getRenderableData();
++        auto const shadowCasterRange = view.getVisibleDirectionalShadowCasters();
++        auto const* shadowEntities = shadowSoa.data<FScene::ENTITY_ID>();
++        auto const* shadowInstances = shadowSoa.data<FScene::RENDERABLE_INSTANCE>();
++        auto const* shadowTransforms = shadowSoa.data<FScene::WORLD_TRANSFORM>();
++        auto const* shadowVisibility = shadowSoa.data<FScene::VISIBILITY_STATE>();
++        auto const* shadowSkinning = shadowSoa.data<FScene::SKINNING_STATE>();
++        auto const* shadowInstanceInfo = shadowSoa.data<FScene::INSTANCES>();
++        auto const* shadowGroups = shadowSoa.data<FScene::CARDINAL_GROUP_ID>();
++        auto const* shadowValidity = shadowSoa.data<FScene::CARDINAL_VALIDITY_REVISION>();
++        auto const* shadowMaterials = shadowSoa.data<FScene::CARDINAL_MATERIAL_VARIANT>();
++        for (uint32_t i = shadowCasterRange.first; i < shadowCasterRange.last; ++i) {
++            if (!shadowVisibility[i].castShadows) continue;
++            shadowHashBytes(solumShadowCasterKey, &shadowEntities[i],
++                    sizeof(shadowEntities[i]));
++            shadowHashBytes(solumShadowCasterKey, &shadowInstances[i],
++                    sizeof(shadowInstances[i]));
++            shadowHashBytes(solumShadowCasterKey, &shadowTransforms[i],
++                    sizeof(shadowTransforms[i]));
++            shadowHashBytes(solumShadowCasterKey, &shadowVisibility[i],
++                    sizeof(shadowVisibility[i]));
++            shadowHashBytes(solumShadowCasterKey, &shadowSkinning[i],
++                    sizeof(shadowSkinning[i]));
++            shadowHashBytes(solumShadowCasterKey, &shadowInstanceInfo[i].count,
++                    sizeof(shadowInstanceInfo[i].count));
++            shadowHashBytes(solumShadowRepresentationKey, &shadowGroups[i],
++                    sizeof(shadowGroups[i]));
++            shadowHashBytes(solumShadowRepresentationKey, &shadowValidity[i],
++                    sizeof(shadowValidity[i]));
++            shadowHashBytes(solumShadowRepresentationKey, &shadowMaterials[i],
++                    sizeof(shadowMaterials[i]));
++        }
++
++        shadowHashBytes(solumShadowSettingsKey, &shadowTruth.settingsRevision,
++                sizeof(shadowTruth.settingsRevision));
++        auto const shadowType = view.getShadowType();
++        shadowHashBytes(solumShadowSettingsKey, &shadowType, sizeof(shadowType));
++        shadowHashBytes(solumShadowSettingsKey, &solumShadowDescriptor.width,
++                sizeof(solumShadowDescriptor.width));
++        shadowHashBytes(solumShadowSettingsKey, &solumShadowDescriptor.height,
++                sizeof(solumShadowDescriptor.height));
++        shadowHashBytes(solumShadowSettingsKey, &solumShadowDescriptor.depth,
++                sizeof(solumShadowDescriptor.depth));
++        shadowHashBytes(solumShadowSettingsKey, &solumShadowDescriptor.levels,
++                sizeof(solumShadowDescriptor.levels));
++        shadowHashBytes(solumShadowSettingsKey, &solumShadowDescriptor.type,
++                sizeof(solumShadowDescriptor.type));
++        shadowHashBytes(solumShadowSettingsKey, &solumShadowDescriptor.format,
++                sizeof(solumShadowDescriptor.format));
++
++        shadowTruth.lastCameraKey = solumShadowCameraKey;
++        shadowTruth.lastLightKey = solumShadowLightKey;
++        shadowTruth.lastCasterKey = solumShadowCasterKey;
++        shadowTruth.lastRepresentationKey = solumShadowRepresentationKey;
++        shadowTruth.lastSettingsKey = solumShadowSettingsKey;
++
++        char const* reason = "NONE";
++        if (!shadowTruth.dependenciesKnown) {
++            reason = "DEPENDENCIES_UNKNOWN";
++        } else if (!shadowTruth.lightRevision || !shadowTruth.settingsRevision ||
++                (!shadowTruth.casterRevision &&
++                        std::any_of(shadowSkinning + shadowCasterRange.first,
++                                shadowSkinning + shadowCasterRange.last,
++                                [](auto const& state) { return state.skinning; }))) {
++            reason = "REQUIRED_REVISION_UNKNOWN";
++        } else if (!view.needsDirectionalShadowMaps()) {
++            reason = "DIRECTIONAL_SHADOW_REQUIRED";
++        } else if (view.hasSpotShadowMaps()) {
++            reason = "POINT_SPOT_ATLAS_UNSUPPORTED";
++        } else if (view.hasVSM()) {
++            reason = "VSM_ATLAS_UNSUPPORTED";
++        } else {
++            solumShadowSupported = true;
++        }
++
++        auto& previous = view.getFrameHistory().getPrevious().solumShadow;
++        shadowTruth.historyAllocated = bool(previous.atlas.handle);
++        shadowTruth.historyValid = previous.valid && bool(previous.atlas.handle);
++        shadowTruth.historyGeneration = previous.generation;
++        shadowTruth.historySourceFrame = previous.sourceFrame;
++        shadowTruth.historyAgePresentedFrames = previous.valid &&
++                uint64_t(mFrameId) >= previous.sourceFrame
++                ? uint64_t(mFrameId) - previous.sourceFrame : 0u;
++
++        if (solumShadowSupported) {
++            shadowTruth.actual = true;
++            if (!previous.valid || !previous.atlas.handle) {
++                reason = "HISTORY_MISSING_SEED_CURRENT";
++            } else if (!shadowDescriptorMatches(previous.desc, solumShadowDescriptor)) {
++                reason = "ATLAS_DESCRIPTOR_MISMATCH";
++            } else if (previous.cameraKey != solumShadowCameraKey) {
++                reason = "CAMERA_CURRENT_VIEW_CHANGED";
++            } else if (previous.lightKey != solumShadowLightKey) {
++                reason = "LIGHT_CHANGED";
++            } else if (previous.casterKey != solumShadowCasterKey) {
++                reason = "CASTER_CHANGED";
++            } else if (previous.representationKey != solumShadowRepresentationKey) {
++                reason = "REPRESENTATION_CHANGED";
++            } else if (previous.settingsKey != solumShadowSettingsKey) {
++                reason = "SHADOW_SETTINGS_CHANGED";
++            } else {
++                solumShadowReuse = true;
++                reason = "NONE";
++            }
++            if (!solumShadowReuse && previous.valid && previous.atlas.handle) {
++                ++shadowTruth.invalidatedCount;
++            }
++            shadowTruth.invalidationReason = reason;
++            shadowTruth.fallbackReason = solumShadowReuse ? "NONE" : reason;
++            shadowTruth.lifecycleState = solumShadowReuse ?
++                    "HISTORY_IMPORT_PENDING" : "CURRENT_SEED_PENDING";
++        } else {
++            ++shadowTruth.fallbackCount;
++            shadowTruth.fallbackReason = reason;
++            shadowTruth.invalidationReason = reason;
++            shadowTruth.lifecycleState = "UNSUPPORTED_CURRENT";
++        }
++    } else if (solumShadowRequested) {
++        ++shadowTruth.fallbackCount;
++        shadowTruth.fallbackReason = "NO_SHADOW_MAP";
++        shadowTruth.invalidationReason = "NO_SHADOW_MAP";
++        shadowTruth.lifecycleState = "NO_SHADOW_MAP_CURRENT";
++    }
++    shadowTruth.optimizationCpuNanos += uint64_t(std::chrono::duration_cast<
++            std::chrono::nanoseconds>(clock::now() - shadowDecisionStart).count());
++
+     if (view.needsShadowMap()) {
+         Variant shadowVariant(Variant::DEPTH_VARIANT);
+         shadowVariant.setDepthMoments(view.getShadowType() == ShadowType::VSM);
+ 
+-        auto shadows = view.renderShadowMaps(engine, fg, cameraInfo, mShaderUserTime,
+-                RenderPassBuilder{ commandArena }
+-                    .renderFlags(renderFlags)
+-                    .variant(shadowVariant));
++        FrameGraphId<FrameGraphTexture> shadows;
++        if (solumShadowReuse) {
++            auto const& previous = view.getFrameHistory().getPrevious().solumShadow;
++            shadows = fg.import("SOLUM Directional Shadow History", previous.desc,
++                    FrameGraphTexture::Usage::SAMPLEABLE, previous.atlas);
++        } else {
++            shadows = view.renderShadowMaps(engine, fg, cameraInfo, mShaderUserTime,
++                    RenderPassBuilder{ commandArena }
++                        .renderFlags(renderFlags)
++                        .variant(shadowVariant));
++        }
+         blackboard["shadows"] = shadows;
++
++        if (solumShadowSupported) {
++            uint64_t const publishedGeneration = solumShadowReuse ?
++                    view.getFrameHistory().getPrevious().solumShadow.generation :
++                    shadowTruth.atlasGeneration + 1u;
++            uint64_t const publishedSourceFrame = solumShadowReuse ?
++                    view.getFrameHistory().getPrevious().solumShadow.sourceFrame :
++                    uint64_t(mFrameId);
++            FrameHistory* const historyOwner = &view.getFrameHistory();
++            SolumShadowHistoryState* const truthOwner = &mSolumShadowHistory;
++            struct ExportSolumShadowHistoryData {
++                FrameGraphId<FrameGraphTexture> atlas;
++            };
++            fg.addPass<ExportSolumShadowHistoryData>("Export SOLUM Shadow History",
++                    [&](FrameGraph::Builder& builder, auto& data) {
++                        builder.sideEffect();
++                        data.atlas = builder.sample(shadows);
++                    }, [historyOwner, truthOwner, solumShadowReuse,
++                            solumShadowCameraKey, solumShadowLightKey,
++                            solumShadowCasterKey, solumShadowRepresentationKey,
++                            solumShadowSettingsKey, publishedGeneration,
++                            publishedSourceFrame](FrameGraphResources const& resources,
++                            auto const& data) {
++                        if (solumShadowReuse) {
++                            historyOwner->getPrevious().solumShadow.atlas = {};
++                        }
++                        auto& current = historyOwner->getCurrent().solumShadow;
++                        current.cameraKey = solumShadowCameraKey;
++                        current.lightKey = solumShadowLightKey;
++                        current.casterKey = solumShadowCasterKey;
++                        current.representationKey = solumShadowRepresentationKey;
++                        current.settingsKey = solumShadowSettingsKey;
++                        current.generation = publishedGeneration;
++                        current.sourceFrame = publishedSourceFrame;
++                        current.valid = true;
++                        resources.detach(data.atlas, &current.atlas, &current.desc);
++                        truthOwner->historyAllocated = bool(current.atlas.handle);
++                        truthOwner->historyValid = current.valid && bool(current.atlas.handle);
++                        truthOwner->historyGeneration = current.generation;
++                        truthOwner->atlasGeneration = current.generation;
++                        truthOwner->historySourceFrame = current.sourceFrame;
++                        truthOwner->effective = solumShadowReuse &&
++                                truthOwner->historyValid;
++                        truthOwner->healthy = truthOwner->historyValid;
++                        if (solumShadowReuse) {
++                            truthOwner->lastReusedPasses = 1;
++                            ++truthOwner->reusedPasses;
++                            truthOwner->lifecycleState = "HISTORY_REUSED";
++                        } else {
++                            truthOwner->lastCurrentPasses = 1;
++                            ++truthOwner->currentPasses;
++                            truthOwner->lifecycleState = "CURRENT_ATLAS_PUBLISHED";
++                        }
++                    });
++        } else if (solumShadowRequested) {
++            shadowTruth.lastCurrentPasses = 1;
++            ++shadowTruth.currentPasses;
++        }
+     }
+ 
+     // When we don't have a custom RenderTarget, customRenderTarget below is nullptr and is
+@@ -2980,4 +3246,78 @@
+     return utils::CString(out.str().c_str());
+ }
+ 
++void FRenderer::setSolumShadowHistory(FView const* const targetView,
++        bool const enabled, bool const dependenciesKnown,
++        uint64_t const lightRevision, uint64_t const casterRevision,
++        uint64_t const settingsRevision) noexcept {
++    bool const newSession = enabled && (!mSolumShadowHistory.requested ||
++            mSolumShadowHistory.targetView != targetView);
++    if (newSession) {
++        mSolumShadowHistory.candidatePasses = 0;
++        mSolumShadowHistory.reusedPasses = 0;
++        mSolumShadowHistory.currentPasses = 0;
++        mSolumShadowHistory.invalidatedCount = 0;
++        mSolumShadowHistory.fallbackCount = 0;
++        mSolumShadowHistory.optimizationCpuNanos = 0;
++    }
++    mSolumShadowHistory.targetView = targetView;
++    mSolumShadowHistory.requested = enabled && targetView;
++    mSolumShadowHistory.dependenciesKnown = dependenciesKnown;
++    mSolumShadowHistory.lightRevision = lightRevision;
++    mSolumShadowHistory.casterRevision = casterRevision;
++    mSolumShadowHistory.settingsRevision = settingsRevision;
++    if (!mSolumShadowHistory.requested) {
++        mSolumShadowHistory.actual = false;
++        mSolumShadowHistory.effective = false;
++        mSolumShadowHistory.lastCandidatePasses = 0;
++        mSolumShadowHistory.lastReusedPasses = 0;
++        mSolumShadowHistory.lastCurrentPasses = 0;
++        mSolumShadowHistory.fallbackReason = enabled ?
++                "TARGET_VIEW_MISSING" : "DISABLED";
++        mSolumShadowHistory.lifecycleState = "SOURCE_CURRENT";
++    }
++}
++
++utils::CString FRenderer::getSolumShadowHistoryStats() const {
++    auto const& s = mSolumShadowHistory;
++    std::ostringstream out;
++    out << "{\"abi\":1"
++        << ",\"requested\":" << (s.requested ? "true" : "false")
++        << ",\"actual\":" << (s.actual ? "true" : "false")
++        << ",\"effective\":" << (s.effective ? "true" : "false")
++        << ",\"healthy\":" << (s.healthy ? "true" : "false")
++        << ",\"nativeShadowHookActive\":true"
++        << ",\"shadowOwner\":\"FRenderer_renderJob_directional_atlas\""
++        << ",\"shadowWorkUnit\":\"DIRECTIONAL_ATLAS_GENERATION\""
++        << ",\"shadowCandidatePasses\":" << s.lastCandidatePasses
++        << ",\"shadowReusedPasses\":" << s.lastReusedPasses
++        << ",\"shadowCurrentPasses\":" << s.lastCurrentPasses
++        << ",\"shadowCandidatePassesTotal\":" << s.candidatePasses
++        << ",\"shadowReusedPassesTotal\":" << s.reusedPasses
++        << ",\"shadowCurrentPassesTotal\":" << s.currentPasses
++        << ",\"shadowInvalidatedCount\":" << s.invalidatedCount
++        << ",\"shadowInvalidationReason\":\"" << s.invalidationReason << "\""
++        << ",\"shadowHistoryGeneration\":" << s.historyGeneration
++        << ",\"shadowAtlasGeneration\":" << s.atlasGeneration
++        << ",\"shadowHistorySourceFrame\":" << s.historySourceFrame
++        << ",\"shadowHistoryAgePresentedFrames\":"
++        << s.historyAgePresentedFrames
++        << ",\"shadowLightRevision\":" << s.lightRevision
++        << ",\"shadowCasterRevision\":" << s.casterRevision
++        << ",\"shadowCameraDependent\":"
++        << (s.cameraDependent ? "true" : "false")
++        << ",\"historyAllocated\":" << (s.historyAllocated ? "true" : "false")
++        << ",\"historyValid\":" << (s.historyValid ? "true" : "false")
++        << ",\"fallbackCount\":" << s.fallbackCount
++        << ",\"fallbackReason\":\"" << s.fallbackReason << "\""
++        << ",\"optimizationCpuNanos\":" << s.optimizationCpuNanos
++        << ",\"cameraKey\":" << s.lastCameraKey
++        << ",\"lightKey\":" << s.lastLightKey
++        << ",\"casterKey\":" << s.lastCasterKey
++        << ",\"representationKey\":" << s.lastRepresentationKey
++        << ",\"settingsKey\":" << s.lastSettingsKey
++        << ",\"lifecycleState\":\"" << s.lifecycleState << "\"}";
++    return utils::CString(out.str().c_str());
++}
++
+ } // namespace filament
+diff --git a/filament/src/details/Renderer.h b/filament/src/details/Renderer.h
+--- a/filament/src/details/Renderer.h
++++ b/filament/src/details/Renderer.h
+@@ -186,6 +186,10 @@
+     void setSolumMaskAwareCoverage(FView const* targetView, bool enabled) noexcept;
+     utils::CString getSolumMaskAwareCoverageStats() const;
+     utils::CString getSolumV1ShadingReuseStats() const;
++    void setSolumShadowHistory(FView const* targetView, bool enabled,
++            bool dependenciesKnown, uint64_t lightRevision, uint64_t casterRevision,
++            uint64_t settingsRevision) noexcept;
++    utils::CString getSolumShadowHistoryStats() const;
+ 
+ private:
+     friend class Renderer;
+@@ -323,6 +327,41 @@
+         bool actual = false;
+         char const* lastReason = "disabled";
+     } mSolumMaskAwareCoverage;
++    struct SolumShadowHistoryState {
++        FView const* targetView = nullptr;
++        uint64_t lightRevision = 0;
++        uint64_t casterRevision = 0;
++        uint64_t settingsRevision = 0;
++        uint64_t candidatePasses = 0;
++        uint64_t reusedPasses = 0;
++        uint64_t currentPasses = 0;
++        uint64_t invalidatedCount = 0;
++        uint64_t fallbackCount = 0;
++        uint64_t historyGeneration = 0;
++        uint64_t atlasGeneration = 0;
++        uint64_t historySourceFrame = 0;
++        uint64_t historyAgePresentedFrames = 0;
++        uint64_t optimizationCpuNanos = 0;
++        uint64_t lastCameraKey = 0;
++        uint64_t lastLightKey = 0;
++        uint64_t lastCasterKey = 0;
++        uint64_t lastRepresentationKey = 0;
++        uint64_t lastSettingsKey = 0;
++        uint32_t lastCandidatePasses = 0;
++        uint32_t lastReusedPasses = 0;
++        uint32_t lastCurrentPasses = 0;
++        bool requested = false;
++        bool dependenciesKnown = false;
++        bool actual = false;
++        bool effective = false;
++        bool healthy = true;
++        bool historyAllocated = false;
++        bool historyValid = false;
++        bool cameraDependent = true;
++        char const* invalidationReason = "NONE";
++        char const* fallbackReason = "DISABLED";
++        char const* lifecycleState = "SOURCE_CURRENT";
++    } mSolumShadowHistory;
+     backend::TextureFormat mHdrTranslucent;
+     backend::TextureFormat mHdrQualityMedium;
+     backend::TextureFormat mHdrQualityHigh;
+diff --git a/filament/src/details/View.cpp b/filament/src/details/View.cpp
+--- a/filament/src/details/View.cpp
++++ b/filament/src/details/View.cpp
+@@ -1483,6 +1483,7 @@
+     disposer.destroy(std::move(last.ssr.color.handle));
+     disposer.destroy(std::move(last.solumV1.color.handle));
+     disposer.destroy(std::move(last.cardinalStructure.depth.handle));
++    disposer.destroy(std::move(last.solumShadow.atlas.handle));
+ 
+     // and then push the new history entry to the history stack
+     frameHistory.commit();
+@@ -1499,6 +1500,7 @@
+         disposer.destroy(std::move(last.ssr.color.handle));
+         disposer.destroy(std::move(last.solumV1.color.handle));
+         disposer.destroy(std::move(last.cardinalStructure.depth.handle));
++        disposer.destroy(std::move(last.solumShadow.atlas.handle));
+     }
+ }
+ 
+diff --git a/filament/src/details/View.h b/filament/src/details/View.h
+--- a/filament/src/details/View.h
++++ b/filament/src/details/View.h
+@@ -200,6 +200,9 @@
+ 
+     bool needsDirectionalShadowMaps() const noexcept { return mHasShadowing && mHasDirectionalLighting; }
+     bool needsPointShadowMaps() const noexcept { return mHasShadowing && mHasDynamicLighting; }
++    bool hasSpotShadowMaps() const noexcept {
++        return mShadowMapManager && mShadowMapManager->hasSpotShadows();
++    }
+     bool needsShadowMap() const noexcept { return mNeedsShadowMap; }
+     bool hasFog() const noexcept { return mFogOptions.enabled && mFogOptions.density > 0.0f; }
+     bool hasVSM() const noexcept { return mShadowType == ShadowType::VSM; }
+@@ -224,6 +227,11 @@
+             CameraInfo const& cameraInfo, math::float4 const& userTime,
+             RenderPassBuilder const& passBuilder) noexcept;
+ 
++    FrameGraphTexture::Descriptor getShadowAtlasDescriptor() const noexcept {
++        assert_invariant(mShadowMapManager);
++        return mShadowMapManager->getShadowAtlasDescriptor();
++    }
++
+     static void updatePrimitivesLod(FScene::RenderableSoa& renderableData,
+             FEngine const& engine, CameraInfo const& camera,
+             Range visible) noexcept;
+diff --git a/android/filament-android/src/main/cpp/Renderer.cpp b/android/filament-android/src/main/cpp/Renderer.cpp
+--- a/android/filament-android/src/main/cpp/Renderer.cpp
++++ b/android/filament-android/src/main/cpp/Renderer.cpp
+@@ -340,3 +340,27 @@
+         return env->NewStringUTF(snapshot.c_str());
+     });
+ }
++
++extern "C" JNIEXPORT void JNICALL
++Java_com_google_android_filament_Renderer_nSetSolumShadowHistory(JNIEnv *env, jclass,
++        jlong nativeRenderer, jlong nativeView, jboolean enabled,
++        jboolean dependenciesKnown, jlong lightRevision, jlong casterRevision,
++        jlong settingsRevision) {
++    Renderer* renderer = (Renderer*) nativeRenderer;
++    View* view = (View*) nativeView;
++    wrapJniBackend(env, [=]() {
++        renderer->setSolumShadowHistory(view, enabled, dependenciesKnown,
++                uint64_t(lightRevision), uint64_t(casterRevision),
++                uint64_t(settingsRevision));
++    });
++}
++
++extern "C" JNIEXPORT jstring JNICALL
++Java_com_google_android_filament_Renderer_nGetSolumShadowHistoryStats(JNIEnv *env, jclass,
++        jlong nativeRenderer) {
++    Renderer* renderer = (Renderer*) nativeRenderer;
++    return wrapJni<jstring>(env, [=]() {
++        utils::CString snapshot = renderer->getSolumShadowHistoryStats();
++        return env->NewStringUTF(snapshot.c_str());
++    });
++}
+diff --git a/android/filament-android/src/main/java/com/google/android/filament/Renderer.java b/android/filament-android/src/main/java/com/google/android/filament/Renderer.java
+--- a/android/filament-android/src/main/java/com/google/android/filament/Renderer.java
++++ b/android/filament-android/src/main/java/com/google/android/filament/Renderer.java
+@@ -812,6 +812,21 @@
+         return nGetSolumV1ShadingReuseStats(getNativeObject());
+     }
+ 
++    /** Arms exact-compatible directional Shadow History V1 for one target View. */
++    public void setSolumShadowHistory(@Nullable View targetView, boolean enabled,
++            boolean dependenciesKnown, long lightRevision, long casterRevision,
++            long settingsRevision) {
++        nSetSolumShadowHistory(getNativeObject(),
++                targetView == null ? 0 : targetView.getNativeObject(), enabled,
++                dependenciesKnown, lightRevision, casterRevision, settingsRevision);
++    }
++
++    /** Returns exact native Shadow History V1 lifecycle/readback. */
++    @NonNull
++    public String getSolumShadowHistoryStats() {
++        return nGetSolumShadowHistoryStats(getNativeObject());
++    }
++
+     public long getNativeObject() {
+         if (mNativeObject == 0) {
+             throw new IllegalStateException("Calling method on destroyed Renderer");
+@@ -872,4 +887,8 @@
+             boolean enabled);
+     private static native String nGetSolumMaskAwareCoverageStats(long nativeObject);
+     private static native String nGetSolumV1ShadingReuseStats(long nativeObject);
++    private static native void nSetSolumShadowHistory(long nativeObject, long nativeView,
++            boolean enabled, boolean dependenciesKnown, long lightRevision,
++            long casterRevision, long settingsRevision);
++    private static native String nGetSolumShadowHistoryStats(long nativeObject);
+ }
+

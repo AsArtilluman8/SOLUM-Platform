@@ -1,0 +1,230 @@
+--- a/filament/src/FrameHistory.h
++++ b/filament/src/FrameHistory.h
+@@ -59,6 +59,8 @@
+         FrameGraphTexture::Descriptor desc;
+         uint64_t cameraKey = 0;
+         uint64_t sceneKey = 0;
++        uint64_t generation = 0;
++        uint64_t sourceFrame = 0;
+         uint64_t commands = 0;
+         uint64_t primitives = 0;
+         bool valid = false;
+--- a/filament/include/filament/CardinalManager.h
++++ b/filament/include/filament/CardinalManager.h
+@@ -145,6 +145,14 @@
+         uint64_t structureFallbackCount = 0;
+         FallbackReason structureFallbackReason = FallbackReason::NONE;
+         uint64_t structureReuseActual = 0;
++        uint64_t structureHistoryAllocated = 0;
++        uint64_t structureHistoryValid = 0;
++        uint64_t structureHistoryGeneration = 0;
++        uint64_t structureHistoryReadGeneration = 0;
++        uint64_t structureHistoryWriteGeneration = 0;
++        uint64_t structureHistorySourceFrame = 0;
++        uint64_t structureHistoryAgePresentedFrames = 0;
++        FallbackReason structureHistoryInvalidationReason = FallbackReason::NONE;
+         uint64_t materialSourceCommands = 0;
+         uint64_t materialMidHqCommands = 0;
+         uint64_t materialMidCommands = 0;
+--- a/filament/src/details/CardinalManager.h
++++ b/filament/src/details/CardinalManager.h
+@@ -57,6 +57,12 @@
+     bool structureDecisionSafe() const noexcept;
+     void recordStructureReuse(uint64_t commands, uint64_t triangles) noexcept;
+     void recordStructureFallback(FallbackReason reason) noexcept;
++    uint64_t getFrameId() const noexcept;
++    void recordStructureHistoryInspection(bool allocated, bool valid, bool consumed,
++            uint64_t generation, uint64_t sourceFrame, uint64_t agePresentedFrames,
++            FallbackReason invalidationReason) noexcept;
++    void recordStructureHistoryPublication(bool allocated, bool valid,
++            uint64_t generation, uint64_t sourceFrame) noexcept;
+ 
+ private:
+     struct EntityEntry {
+--- a/filament/src/details/CardinalManager.cpp
++++ b/filament/src/details/CardinalManager.cpp
+@@ -386,6 +386,40 @@
+     mCounters.structureFallbackReason = reason;
+ }
+ 
++uint64_t FCardinalManager::getFrameId() const noexcept {
++    std::lock_guard<std::mutex> lock(mMutex);
++    return mFrameId;
++}
++
++void FCardinalManager::recordStructureHistoryInspection(bool const allocated,
++        bool const valid, bool const consumed, uint64_t const generation,
++        uint64_t const sourceFrame,
++        uint64_t const agePresentedFrames,
++        FallbackReason const invalidationReason) noexcept {
++    std::lock_guard<std::mutex> lock(mMutex);
++    mCounters.structureHistoryAllocated = allocated ? 1u : 0u;
++    mCounters.structureHistoryValid = valid ? 1u : 0u;
++    mCounters.structureHistoryGeneration = generation;
++    mCounters.structureHistoryReadGeneration = consumed ? generation : 0u;
++    mCounters.structureHistoryWriteGeneration = 0u;
++    mCounters.structureHistorySourceFrame = sourceFrame;
++    mCounters.structureHistoryAgePresentedFrames = agePresentedFrames;
++    mCounters.structureHistoryInvalidationReason = invalidationReason;
++}
++
++void FCardinalManager::recordStructureHistoryPublication(bool const allocated,
++        bool const valid, uint64_t const generation,
++        uint64_t const sourceFrame) noexcept {
++    std::lock_guard<std::mutex> lock(mMutex);
++    mCounters.structureHistoryAllocated = allocated ? 1u : 0u;
++    mCounters.structureHistoryValid = valid ? 1u : 0u;
++    mCounters.structureHistoryGeneration = generation;
++    mCounters.structureHistoryWriteGeneration = valid && allocated ? generation : 0u;
++    mCounters.structureHistorySourceFrame = sourceFrame;
++    mCounters.structureHistoryInvalidationReason = valid && allocated
++            ? FallbackReason::NONE : FallbackReason::STRUCTURE_HISTORY_MISSING;
++}
++
+ CardinalManager::Readback FCardinalManager::getReadback() const noexcept {
+     std::lock_guard<std::mutex> lock(mMutex);
+     Readback out = mCounters;
+--- a/filament/src/PostProcessManager.cpp
++++ b/filament/src/PostProcessManager.cpp
+@@ -615,6 +615,13 @@
+             reuse = true;
+         }
+     }
++    uint64_t const cardinalFrameId = cardinal.getFrameId();
++    uint64_t const historyAge = previous.valid && previous.depth.handle &&
++            cardinalFrameId >= previous.sourceFrame
++            ? cardinalFrameId - previous.sourceFrame : 0u;
++    cardinal.recordStructureHistoryInspection(bool(previous.depth.handle), previous.valid, reuse,
++            previous.generation, previous.sourceFrame, historyAge,
++            reuseRequested && !reuse ? fallback : CardinalManager::FallbackReason::NONE);
+ 
+     FrameGraphId<FrameGraphTexture> depth;
+     FrameGraphId<FrameGraphTexture> staticDepth;
+@@ -824,6 +831,12 @@
+     if (categorySplitAllowed) {
+         uint64_t const reusedCommands = previous.commands;
+         uint64_t const reusedPrimitives = previous.primitives;
++        uint64_t const publishedGeneration = reuse
++                ? previous.generation : cardinalFrameId;
++        uint64_t const publishedSourceFrame = reuse
++                ? previous.sourceFrame : cardinalFrameId;
++        FCardinalManager* const cardinalOwner = &cardinal;
++        FrameHistory* const historyOwner = &frameHistory;
+         struct ExportCardinalStructureData {
+             FrameGraphId<FrameGraphTexture> depth;
+         };
+@@ -831,28 +844,34 @@
+                 [&](FrameGraph::Builder& builder, auto& data) {
+                     builder.sideEffect();
+                     data.depth = builder.sample(staticDepth);
+-                }, [&, reuse, cameraKey, sceneKey, reusedCommands, reusedPrimitives](
++                }, [cardinalOwner, historyOwner, reuse, cameraKey, sceneKey,
++                        reusedCommands, reusedPrimitives, structureStateSafe,
++                        publishedGeneration, publishedSourceFrame](
+                         FrameGraphResources const& resources,
+                         auto const& data) {
+                     // This side-effect pass executes only when the graph actually consumes and
+                     // exports Cardinal Structure history. Keep counters on this native execution
+                     // boundary rather than reporting a graph-construction candidate as reuse.
+                     if (reuse) {
+-                        cardinal.recordStructureReuse(reusedCommands, reusedPrimitives);
++                        cardinalOwner->recordStructureReuse(reusedCommands, reusedPrimitives);
+                     }
+                     if (reuse) {
+-                        frameHistory.getPrevious().cardinalStructure.depth = {};
++                        historyOwner->getPrevious().cardinalStructure.depth = {};
+                     }
+-                    auto& current = frameHistory.getCurrent().cardinalStructure;
+-                    CardinalManager::Readback const readback = cardinal.getReadback();
++                    auto& current = historyOwner->getCurrent().cardinalStructure;
++                    CardinalManager::Readback const readback = cardinalOwner->getReadback();
+                     current.cameraKey = cameraKey;
+                     current.sceneKey = sceneKey;
++                    current.generation = publishedGeneration;
++                    current.sourceFrame = publishedSourceFrame;
+                     current.commands = reuse ? reusedCommands
+                             : readback.structureStaticCandidateCommands;
+                     current.primitives = reuse ? reusedPrimitives
+                             : readback.structureStaticCandidatePrimitives;
+                     current.valid = structureStateSafe;
+                     resources.detach(data.depth, &current.depth, &current.desc);
++                    cardinalOwner->recordStructureHistoryPublication(bool(current.depth.handle),
++                            current.valid, current.generation, current.sourceFrame);
+                 });
+     }
+ 
+--- a/android/filament-android/src/main/cpp/CardinalManager.cpp
++++ b/android/filament-android/src/main/cpp/CardinalManager.cpp
+@@ -126,7 +126,7 @@
+ Java_com_google_android_filament_CardinalManager_nGetReadback(JNIEnv* env, jclass,
+         jlong nativeManager) {
+     auto const r = reinterpret_cast<CardinalManager*>(nativeManager)->getReadback();
+-    jlong values[46] = {
++    jlong values[54] = {
+         jlong(r.requestedMode), jlong(r.actualMode), jlong(r.modeRevision),
+         jlong(r.decisionBufferRevision), jlong(r.presentedModeRevision),
+         jlong(r.presentedDecisionBufferRevision), jlong(r.fallbackReason),
+@@ -143,13 +143,17 @@
+         jlong(r.structureStaticCandidatePrimitives),
+         jlong(r.structureBaselineCommands), jlong(r.structureBaselinePrimitives),
+         jlong(r.structureFallbackCount), jlong(r.structureFallbackReason),
+-        jlong(r.structureReuseActual), jlong(r.materialSourceCommands),
++        jlong(r.structureReuseActual), jlong(r.structureHistoryAllocated),
++        jlong(r.structureHistoryValid), jlong(r.structureHistoryGeneration),
++        jlong(r.structureHistoryReadGeneration), jlong(r.structureHistoryWriteGeneration),
++        jlong(r.structureHistorySourceFrame), jlong(r.structureHistoryAgePresentedFrames),
++        jlong(r.structureHistoryInvalidationReason), jlong(r.materialSourceCommands),
+         jlong(r.materialMidHqCommands), jlong(r.materialMidCommands),
+         jlong(r.materialFarCommands), jlong(r.actualMaterialVariantMask),
+         jlong(r.materialVariantFallbackCommands),
+         jlong(r.javaSceneAdds), jlong(r.javaSceneRemoves), jlong(r.generationCount)
+     };
+-    jlongArray result = env->NewLongArray(46);
+-    if (result) env->SetLongArrayRegion(result, 0, 46, values);
++    jlongArray result = env->NewLongArray(54);
++    if (result) env->SetLongArrayRegion(result, 0, 54, values);
+     return result;
+ }
+--- a/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
++++ b/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
+@@ -137,7 +137,7 @@
+     }
+ 
+     public static final class Readback {
+-        static final int VALUE_COUNT = 46;
++        static final int VALUE_COUNT = 54;
+         public final int requestedMode;
+         public final int actualMode;
+         public final long modeRevision;
+@@ -157,6 +157,11 @@
+             structureBaselineCommands, structureBaselinePrimitives, structureFallbackCount;
+         public final int structureFallbackReason;
+         public final boolean structureReuseActual;
++        public final boolean structureHistoryAllocated, structureHistoryValid;
++        public final long structureHistoryGeneration, structureHistoryReadGeneration,
++            structureHistoryWriteGeneration, structureHistorySourceFrame,
++            structureHistoryAgePresentedFrames;
++        public final int structureHistoryInvalidationReason;
+         public final long materialSourceCommands, materialMidHqCommands,
+             materialMidCommands, materialFarCommands, actualMaterialVariantMask,
+             materialVariantFallbackCommands;
+@@ -178,10 +183,15 @@
+             structureStaticCandidatePrimitives = v[31]; structureBaselineCommands = v[32];
+             structureBaselinePrimitives = v[33]; structureFallbackCount = v[34];
+             structureFallbackReason = (int)v[35]; structureReuseActual = v[36] != 0;
+-            materialSourceCommands = v[37]; materialMidHqCommands = v[38];
+-            materialMidCommands = v[39]; materialFarCommands = v[40];
+-            actualMaterialVariantMask = v[41]; materialVariantFallbackCommands = v[42];
+-            javaSceneAdds = v[43]; javaSceneRemoves = v[44]; generationCount = v[45];
++            structureHistoryAllocated = v[37] != 0; structureHistoryValid = v[38] != 0;
++            structureHistoryGeneration = v[39]; structureHistoryReadGeneration = v[40];
++            structureHistoryWriteGeneration = v[41]; structureHistorySourceFrame = v[42];
++            structureHistoryAgePresentedFrames = v[43];
++            structureHistoryInvalidationReason = (int)v[44];
++            materialSourceCommands = v[45]; materialMidHqCommands = v[46];
++            materialMidCommands = v[47]; materialFarCommands = v[48];
++            actualMaterialVariantMask = v[49]; materialVariantFallbackCommands = v[50];
++            javaSceneAdds = v[51]; javaSceneRemoves = v[52]; generationCount = v[53];
+         }
+     }
+ 

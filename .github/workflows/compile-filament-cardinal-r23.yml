@@ -1,4 +1,4 @@
-name: Filament v1.71.4 SOLUM Cardinal R23 V1
+name: Filament v1.71.4 SOLUM Shadow History R24 V1
 
 on:
   workflow_call:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: filament-v1714-solum-cardinal-r23-${{ github.ref }}
+  group: filament-v1714-solum-shadow-history-r24-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,6 +21,9 @@ jobs:
       LOG_DIR: filament-ci-logs
       R22_PATCH: third_party/filament-solum/patches/0015-solum-instance-buffer-android-bridge.patch
       R23_PATCH: third_party/filament-solum/patches/0016-solum-cardinal-native-r23.patch
+      R23_V2_PATCH: third_party/filament-solum/patches/0017-solum-cardinal-full-v1-r23-v2.patch
+      R23_V3_PATCH: third_party/filament-solum/patches/0018-solum-cardinal-structure-history-r23-v3.patch
+      R24_PATCH: third_party/filament-solum/patches/0019-solum-shadow-history-r24-v1.patch
 
     steps:
       - name: Checkout wrapper repository
@@ -35,7 +38,7 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Apply exact R22 plus Cardinal R23
+      - name: Apply exact R23 V3 stack plus bounded Shadow History R24 V1
         shell: bash
         run: |
           set -euxo pipefail
@@ -57,8 +60,8 @@ jobs:
             "$PATCH_DIR/0013-solum-perf-v3-mask-aware-coverage.patch"
             "$PATCH_DIR/0014-solum-perf-v3-mask-aware-r21-correctness.patch"
           )
-          for patch in "${PATCHES[@]}" "$R22_PATCH" "$R23_PATCH"; do test -f "$patch"; done
-          sha256sum "${PATCHES[@]}" "$R22_PATCH" "$R23_PATCH" \
+          for patch in "${PATCHES[@]}" "$R22_PATCH" "$R23_PATCH" "$R23_V2_PATCH" "$R23_V3_PATCH" "$R24_PATCH"; do test -f "$patch"; done
+          sha256sum "${PATCHES[@]}" "$R22_PATCH" "$R23_PATCH" "$R23_V2_PATCH" "$R23_V3_PATCH" "$R24_PATCH" \
             | tee filament-solum-patches.sha256
           for index in 0 1 2 3 4 5 6 7; do
             git -C "$FILAMENT_DIR" apply --check "$GITHUB_WORKSPACE/${PATCHES[$index]}"
@@ -78,6 +81,12 @@ jobs:
           git -C "$FILAMENT_DIR" apply --recount "$GITHUB_WORKSPACE/$R22_PATCH"
           git -C "$FILAMENT_DIR" apply --check "$GITHUB_WORKSPACE/$R23_PATCH"
           git -C "$FILAMENT_DIR" apply "$GITHUB_WORKSPACE/$R23_PATCH"
+          git -C "$FILAMENT_DIR" apply --check "$GITHUB_WORKSPACE/$R23_V2_PATCH"
+          git -C "$FILAMENT_DIR" apply "$GITHUB_WORKSPACE/$R23_V2_PATCH"
+          git -C "$FILAMENT_DIR" apply --check "$GITHUB_WORKSPACE/$R23_V3_PATCH"
+          git -C "$FILAMENT_DIR" apply "$GITHUB_WORKSPACE/$R23_V3_PATCH"
+          git -C "$FILAMENT_DIR" apply --check "$GITHUB_WORKSPACE/$R24_PATCH"
+          git -C "$FILAMENT_DIR" apply "$GITHUB_WORKSPACE/$R24_PATCH"
           git -C "$FILAMENT_DIR" add -N \
             android/filament-android/src/main/cpp/InstanceBuffer.cpp \
             android/filament-android/src/main/java/com/google/android/filament/InstanceBuffer.java \
@@ -88,9 +97,17 @@ jobs:
           git -C "$FILAMENT_DIR" diff --check
           git -C "$FILAMENT_DIR" diff --stat | tee filament-cardinal-r23-diff-stat.txt
           ! git -C "$FILAMENT_DIR" diff | grep -E 'flushAndWait|waitForGpu|fenceWait'
-          git -C "$FILAMENT_DIR" diff | grep -F 'CARDINAL_NATIVE_STRUCTURE_REUSE'
+          git -C "$FILAMENT_DIR" diff | grep -F 'CARDINAL_FULL_V1'
+          git -C "$FILAMENT_DIR" diff | grep -F 'CARDINAL_STRUCTURE_STATIC_ONLY'
+          git -C "$FILAMENT_DIR" diff | grep -F 'CARDINAL_VALIDITY_REVISION'
+          git -C "$FILAMENT_DIR" diff | grep -F 'reuseConsumer'
+          git -C "$FILAMENT_DIR" diff | grep -F 'materialMidCommands'
+          git -C "$FILAMENT_DIR" diff | grep -F 'materialVariantFallbackCommands'
+          git -C "$FILAMENT_DIR" diff | grep -F 'actualCardinalMaterialVariant'
           git -C "$FILAMENT_DIR" diff | grep -F 'resolveEntity'
           git -C "$FILAMENT_DIR" diff | grep -F 'commandsRemoved'
+          git -C "$FILAMENT_DIR" diff | grep -F 'FRenderer_renderJob_directional_atlas'
+          git -C "$FILAMENT_DIR" diff | grep -F 'CAMERA_CURRENT_VIEW_CHANGED'
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -147,7 +164,7 @@ jobs:
             2>&1 | tee "../$LOG_DIR/build-android-arm64-release.log"
           echo "$(( $(date +%s) - START_EPOCH ))" > ../filament-build-duration-seconds.txt
 
-      - name: Prove Java and JNI Cardinal API
+      - name: Prove Java and JNI Cardinal API plus Shadow History
         shell: bash
         run: |
           set -euxo pipefail
@@ -162,13 +179,19 @@ jobs:
           readelf -Ws "$JNI_SO" | tee "$LOG_DIR/filament-jni-symbols.txt"
           grep -F 'CardinalManager_nPublishDecisions' "$LOG_DIR/filament-jni-symbols.txt"
           grep -F 'CardinalManager_nGetReadback' "$LOG_DIR/filament-jni-symbols.txt"
+          javap -classpath /tmp/filament-cardinal-r23-classes.jar \
+            com.google.android.filament.Renderer | tee "$LOG_DIR/shadow-history-api.txt"
+          grep -F 'setSolumShadowHistory' "$LOG_DIR/shadow-history-api.txt"
+          grep -F 'getSolumShadowHistoryStats' "$LOG_DIR/shadow-history-api.txt"
+          grep -F 'Renderer_nSetSolumShadowHistory' "$LOG_DIR/filament-jni-symbols.txt"
+          grep -F 'Renderer_nGetSolumShadowHistoryStats' "$LOG_DIR/filament-jni-symbols.txt"
 
       - name: Collect checksummed artifacts
         if: always()
         shell: bash
         run: |
           set -euxo pipefail
-          ARTIFACT_DIR="filament-solum-cardinal-r23-artifacts"
+          ARTIFACT_DIR="filament-solum-shadow-history-r24-artifacts"
           mkdir -p "$ARTIFACT_DIR/logs" "$ARTIFACT_DIR/aars" "$ARTIFACT_DIR/native"
           cp -R "$LOG_DIR"/. "$ARTIFACT_DIR/logs/" || true
           cp filament-solum-patches.sha256 filament-cardinal-r23-diff-stat.txt \
@@ -180,14 +203,14 @@ jobs:
           find "$FILAMENT_DIR" -type f -path '*/arm64-v8a/*.so' \
             -print -exec cp -v {} "$ARTIFACT_DIR/native/" \; || true
           printf '%s\n' "$FILAMENT_COMMIT" > "$ARTIFACT_DIR/filament-source-commit.txt"
-          printf '%s\n' '1.71.4-ci-perf-r23-cardinal-v1' > "$ARTIFACT_DIR/fork-version.txt"
+          printf '%s\n' '1.71.4-ci-perf-r24-shadow-history-v1' > "$ARTIFACT_DIR/fork-version.txt"
           find "$ARTIFACT_DIR" -type f ! -name SHA256SUMS.txt -print0 \
             | sort -z | xargs -0 sha256sum > "$ARTIFACT_DIR/SHA256SUMS.txt"
 
-      - name: Upload R23 build evidence
+      - name: Upload R24 build evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: filament-v1714-solum-cardinal-r23-arm64
-          path: filament-solum-cardinal-r23-artifacts/**
+          name: filament-v1714-solum-shadow-history-r24-v1-arm64
+          path: filament-solum-shadow-history-r24-artifacts/**
           if-no-files-found: error

@@ -26,7 +26,7 @@ android {
 
 
 dependencies {
-    implementation "com.solum.filament:filament-android:1.71.4-ci"
-    implementation "com.solum.filament:gltfio-android:1.71.4-ci"
-    implementation "com.solum.filament:filament-utils-android:1.71.4-ci"
+    implementation "com.solum.filament:filament-android:1.71.4-ci-perf-r24-shadow-history-v1"
+    implementation "com.solum.filament:gltfio-android:1.71.4-ci-perf-r24-shadow-history-v1"
+    implementation "com.solum.filament:filament-utils-android:1.71.4-ci-perf-r24-shadow-history-v1"
 }

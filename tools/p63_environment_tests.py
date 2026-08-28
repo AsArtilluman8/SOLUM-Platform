@@ -664,10 +664,18 @@ def compile_and_run_core() -> None:
     sources = [path for path in JAVA.glob("*.java") if path.name not in {
         "SolumEnvironmentPackageLoader.java", "SolumFilamentEnvironmentAdapter.java", "SolumEnvironmentAudioSystem.java",
         "SolumAnalyticSkyRenderer.java", "SolumAnalyticSkyResources.java",
+        "SolumShadowHistoryProfile.java",
     }]
     sources.append(ROOT / "tools/p63_tests/SolumEnvironmentCoreTest.java")
     run([javac, "-encoding", "UTF-8", "-d", str(output), *map(str, sources)], "P63 pure Java compile")
     run([java, "-cp", str(output), "com.solum.engine.environment.p63.SolumEnvironmentCoreTest"], "P63 pure Java runtime")
+
+
+def validate_shadow_history_r24_contract() -> None:
+    run(
+        [sys.executable, "tools/build_solum_shadow_history_contract.py", "--self-test"],
+        "Patch 4B bounded native Shadow History R24 contract",
+    )
 
 
 def run_legacy_environment_regression() -> None:
@@ -688,6 +696,7 @@ def main() -> None:
     validate_ibl_assets()
     validate_ui_preservation()
     validate_runtime_wiring()
+    validate_shadow_history_r24_contract()
     compile_and_run_core()
     run_legacy_environment_regression()
     print("P63_ENVIRONMENT_TESTS=PASS p63_9=true presets=15 weatherPresets=13 aurora=true smartWeather=true vfxFailClosed=true analyticSky=true oldIblScaled=true dynamicIbl=false")

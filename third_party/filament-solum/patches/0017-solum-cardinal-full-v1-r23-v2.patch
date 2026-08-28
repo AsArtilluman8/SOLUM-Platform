@@ -1,0 +1,876 @@
+diff --git a/android/filament-android/src/main/cpp/CardinalManager.cpp b/android/filament-android/src/main/cpp/CardinalManager.cpp
+index 4011865..6e0e3a2 100644
+--- a/android/filament-android/src/main/cpp/CardinalManager.cpp
++++ b/android/filament-android/src/main/cpp/CardinalManager.cpp
+@@ -126,7 +126,7 @@ extern "C" JNIEXPORT jlongArray JNICALL
+ Java_com_google_android_filament_CardinalManager_nGetReadback(JNIEnv* env, jclass,
+         jlong nativeManager) {
+     auto const r = reinterpret_cast<CardinalManager*>(nativeManager)->getReadback();
+-    jlong values[35] = {
++    jlong values[46] = {
+         jlong(r.requestedMode), jlong(r.actualMode), jlong(r.modeRevision),
+         jlong(r.decisionBufferRevision), jlong(r.presentedModeRevision),
+         jlong(r.presentedDecisionBufferRevision), jlong(r.fallbackReason),
+@@ -139,10 +139,17 @@ Java_com_google_android_filament_CardinalManager_nGetReadback(JNIEnv* env, jclas
+         jlong(r.primitivesRemoved), jlong(r.structureCandidateCommands),
+         jlong(r.structureReusedCommands), jlong(r.structureEmittedCommands),
+         jlong(r.structureCandidatePrimitives), jlong(r.structureAvoidedPrimitives),
++        jlong(r.structureStaticCandidateCommands),
++        jlong(r.structureStaticCandidatePrimitives),
++        jlong(r.structureBaselineCommands), jlong(r.structureBaselinePrimitives),
+         jlong(r.structureFallbackCount), jlong(r.structureFallbackReason),
++        jlong(r.structureReuseActual), jlong(r.materialSourceCommands),
++        jlong(r.materialMidHqCommands), jlong(r.materialMidCommands),
++        jlong(r.materialFarCommands), jlong(r.actualMaterialVariantMask),
++        jlong(r.materialVariantFallbackCommands),
+         jlong(r.javaSceneAdds), jlong(r.javaSceneRemoves), jlong(r.generationCount)
+     };
+-    jlongArray result = env->NewLongArray(35);
+-    if (result) env->SetLongArrayRegion(result, 0, 35, values);
++    jlongArray result = env->NewLongArray(46);
++    if (result) env->SetLongArrayRegion(result, 0, 46, values);
+     return result;
+ }
+diff --git a/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java b/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
+index c8ce683..a2d9339 100644
+--- a/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
++++ b/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
+@@ -14,7 +14,8 @@ import java.nio.ByteOrder;
+ public final class CardinalManager {
+     public static final int MODE_BASELINE_SOURCE = 0;
+     public static final int MODE_CARDINAL_NATIVE = 1;
+-    public static final int MODE_CARDINAL_NATIVE_STRUCTURE_REUSE = 2;
++    public static final int MODE_CARDINAL_FULL_V1 = 2;
++    public static final int MODE_CARDINAL_NATIVE_STRUCTURE_REUSE = MODE_CARDINAL_FULL_V1;
+ 
+     public static final int REPRESENTATION_SOURCE = 0;
+     public static final int REPRESENTATION_MID_HQ = 1;
+@@ -23,8 +24,10 @@ public final class CardinalManager {
+     public static final int REPRESENTATION_SKIP = 4;
+ 
+     public static final int MATERIAL_SOURCE = 0;
+-    public static final int MATERIAL_MID = 1;
+-    public static final int MATERIAL_FAR = 2;
++    public static final int MATERIAL_MID_HQ = 1;
++    public static final int MATERIAL_MID = 2;
++    public static final int MATERIAL_FAR = 3;
++    public static final int RESIDENT_MATERIAL_VARIANT_MASK = 0x3;
+ 
+     public static final int VISIBILITY_RENDER = 0;
+     public static final int VISIBILITY_PROVEN_OUTSIDE_FRUSTUM = 1;
+@@ -45,7 +48,7 @@ public final class CardinalManager {
+     }
+ 
+     public void requestMode(@IntRange(from = 0, to = 2) int mode, long modeRevision) {
+-        if (mode < MODE_BASELINE_SOURCE || mode > MODE_CARDINAL_NATIVE_STRUCTURE_REUSE) {
++        if (mode < MODE_BASELINE_SOURCE || mode > MODE_CARDINAL_FULL_V1) {
+             throw new IllegalArgumentException("Unknown Cardinal mode " + mode);
+         }
+         nRequestMode(mNativeObject, mode, modeRevision);
+@@ -134,7 +137,7 @@ public final class CardinalManager {
+     }
+ 
+     public static final class Readback {
+-        static final int VALUE_COUNT = 35;
++        static final int VALUE_COUNT = 46;
+         public final int requestedMode;
+         public final int actualMode;
+         public final long modeRevision;
+@@ -150,8 +153,13 @@ public final class CardinalManager {
+         public final long candidatePrimitives, emittedPrimitives, primitivesRemoved;
+         public final long structureCandidateCommands, structureReusedCommands,
+             structureEmittedCommands, structureCandidatePrimitives, structureAvoidedPrimitives,
+-            structureFallbackCount;
++            structureStaticCandidateCommands, structureStaticCandidatePrimitives,
++            structureBaselineCommands, structureBaselinePrimitives, structureFallbackCount;
+         public final int structureFallbackReason;
++        public final boolean structureReuseActual;
++        public final long materialSourceCommands, materialMidHqCommands,
++            materialMidCommands, materialFarCommands, actualMaterialVariantMask,
++            materialVariantFallbackCommands;
+         public final long javaSceneAdds, javaSceneRemoves, generationCount;
+ 
+         Readback(long[] v) {
+@@ -166,9 +174,14 @@ public final class CardinalManager {
+             candidatePrimitives = v[22]; emittedPrimitives = v[23]; primitivesRemoved = v[24];
+             structureCandidateCommands = v[25]; structureReusedCommands = v[26];
+             structureEmittedCommands = v[27]; structureCandidatePrimitives = v[28];
+-            structureAvoidedPrimitives = v[29]; structureFallbackCount = v[30];
+-            structureFallbackReason = (int)v[31]; javaSceneAdds = v[32]; javaSceneRemoves = v[33];
+-            generationCount = v[34];
++            structureAvoidedPrimitives = v[29]; structureStaticCandidateCommands = v[30];
++            structureStaticCandidatePrimitives = v[31]; structureBaselineCommands = v[32];
++            structureBaselinePrimitives = v[33]; structureFallbackCount = v[34];
++            structureFallbackReason = (int)v[35]; structureReuseActual = v[36] != 0;
++            materialSourceCommands = v[37]; materialMidHqCommands = v[38];
++            materialMidCommands = v[39]; materialFarCommands = v[40];
++            actualMaterialVariantMask = v[41]; materialVariantFallbackCommands = v[42];
++            javaSceneAdds = v[43]; javaSceneRemoves = v[44]; generationCount = v[45];
+         }
+     }
+ 
+diff --git a/filament/include/filament/CardinalManager.h b/filament/include/filament/CardinalManager.h
+index bc8d027..81bca20 100644
+--- a/filament/include/filament/CardinalManager.h
++++ b/filament/include/filament/CardinalManager.h
+@@ -24,7 +24,8 @@ public:
+     enum class Mode : uint8_t {
+         BASELINE_SOURCE = 0,
+         CARDINAL_NATIVE = 1,
+-        CARDINAL_NATIVE_STRUCTURE_REUSE = 2
++        CARDINAL_FULL_V1 = 2,
++        CARDINAL_NATIVE_STRUCTURE_REUSE = CARDINAL_FULL_V1
+     };
+ 
+     enum class Representation : uint8_t {
+@@ -37,8 +38,9 @@ public:
+ 
+     enum class MaterialVariant : uint8_t {
+         SOURCE = 0,
+-        MID = 1,
+-        FAR = 2
++        MID_HQ = 1,
++        MID = 2,
++        FAR = 3
+     };
+ 
+     enum class Visibility : uint8_t {
+@@ -69,6 +71,10 @@ public:
+         STRUCTURE_STATIC_SAFE = 0x4u
+     };
+ 
++    enum ResidentFlags : uint32_t {
++        RESIDENT_MATERIAL_VARIANT_MASK = 0x3u
++    };
++
+     /** Fixed 96-byte native record; Android wire format uses these exact field offsets. */
+     struct Decision {
+         uint32_t stableChunkId = 0;
+@@ -132,8 +138,19 @@ public:
+         uint64_t structureEmittedCommands = 0;
+         uint64_t structureCandidatePrimitives = 0;
+         uint64_t structureAvoidedPrimitives = 0;
++        uint64_t structureStaticCandidateCommands = 0;
++        uint64_t structureStaticCandidatePrimitives = 0;
++        uint64_t structureBaselineCommands = 0;
++        uint64_t structureBaselinePrimitives = 0;
+         uint64_t structureFallbackCount = 0;
+         FallbackReason structureFallbackReason = FallbackReason::NONE;
++        uint64_t structureReuseActual = 0;
++        uint64_t materialSourceCommands = 0;
++        uint64_t materialMidHqCommands = 0;
++        uint64_t materialMidCommands = 0;
++        uint64_t materialFarCommands = 0;
++        uint64_t actualMaterialVariantMask = 0;
++        uint64_t materialVariantFallbackCommands = 0;
+         uint64_t javaSceneAdds = 0;
+         uint64_t javaSceneRemoves = 0;
+         uint64_t generationCount = 0;
+diff --git a/filament/src/PostProcessManager.cpp b/filament/src/PostProcessManager.cpp
+index 78a9b96..df92dfd 100644
+--- a/filament/src/PostProcessManager.cpp
++++ b/filament/src/PostProcessManager.cpp
+@@ -594,11 +594,14 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+             previous.desc.levels == targetDesc.levels &&
+             previous.desc.format == targetDesc.format;
+     bool reuse = false;
++    bool const categorySplitAllowed = reuseRequested && config.reuseConsumer &&
++            !config.picking &&
++            structureStateSafe && cardinal.structureDecisionSafe();
+     CardinalManager::FallbackReason fallback = CardinalManager::FallbackReason::NONE;
+     if (reuseRequested) {
+         if (config.picking) {
+             fallback = CardinalManager::FallbackReason::STRUCTURE_PICKING_INCOMPATIBLE;
+-        } else if (!structureStateSafe || !cardinal.structureDecisionSafe()) {
++        } else if (!categorySplitAllowed) {
+             fallback = CardinalManager::FallbackReason::STRUCTURE_DYNAMIC_UNSAFE;
+         } else if (!previous.valid || !previous.depth.handle) {
+             fallback = CardinalManager::FallbackReason::STRUCTURE_HISTORY_MISSING;
+@@ -611,18 +614,117 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+         } else {
+             reuse = true;
+         }
+-        if (reuse) {
+-            cardinal.recordStructureReuse(previous.commands, previous.primitives);
+-        } else {
+-            cardinal.recordStructureFallback(fallback);
+-        }
+     }
+ 
+     FrameGraphId<FrameGraphTexture> depth;
++    FrameGraphId<FrameGraphTexture> staticDepth;
+     FrameGraphId<FrameGraphTexture> picking;
+     if (reuse) {
+-        depth = fg.import("Cardinal Structure History", previous.desc,
++        staticDepth = fg.import("Cardinal Static Structure History", previous.desc,
+                 FrameGraphTexture::Usage::SAMPLEABLE, previous.depth);
++    } else if (categorySplitAllowed) {
++        auto const& staticPass = fg.addPass<StructurePassData>(
++                "Cardinal Static Structure Pass",
++                [&](FrameGraph::Builder& builder, auto& data) {
++                    data.depth = builder.createTexture("Cardinal Static Structure", targetDesc);
++                    data.depth = builder.write(data.depth,
++                            FrameGraphTexture::Usage::DEPTH_ATTACHMENT);
++                    builder.declareRenderPass("Cardinal Static Structure Target", {
++                            .attachments = { .depth = data.depth },
++                            .clearFlags = TargetBufferFlags::DEPTH
++                    });
++                },
++                [=, this, passBuilder = passBuilder](FrameGraphResources const& resources,
++                        auto const&, DriverApi& driver) mutable {
++                    if (fallback != CardinalManager::FallbackReason::NONE) {
++                        mEngine.getCardinalManager().recordStructureFallback(fallback);
++                    }
++                    Variant structureVariant(Variant::DEPTH_VARIANT);
++                    getStructureDescriptorSet().bind(driver);
++                    bindPerRenderableDescriptorSet(driver);
++                    passBuilder.renderFlags(structureRenderFlags);
++                    passBuilder.variant(structureVariant);
++                    passBuilder.commandTypeFlags(RenderPass::CommandTypeFlags(
++                            uint32_t(RenderPass::CommandTypeFlags::SSAO) |
++                            uint32_t(RenderPass::CommandTypeFlags::
++                                    CARDINAL_STRUCTURE_STATIC_ONLY)));
++                    RenderPass pass{ passBuilder.build(mEngine, driver) };
++                    pass.finalize(mEngine, driver);
++                    auto const out = resources.getRenderPassInfo();
++                    driver.beginRenderPass(out.target, out.params);
++                    pass.getExecutor().execute(mEngine, driver);
++                    driver.endRenderPass();
++                    unbindAllDescriptorSets(driver);
++                });
++        staticDepth = staticPass->depth;
++    }
++
++    if (categorySplitAllowed) {
++        struct CardinalStructureComposeData {
++            FrameGraphId<FrameGraphTexture> input;
++            FrameGraphId<FrameGraphTexture> depth;
++        };
++        auto const& composed = fg.addPass<CardinalStructureComposeData>(
++                "Cardinal Static Structure Compose",
++                [&](FrameGraph::Builder& builder, auto& data) {
++                    data.input = builder.sample(staticDepth);
++                    data.depth = builder.createTexture("Structure Buffer", targetDesc);
++                    data.depth = builder.write(data.depth,
++                            FrameGraphTexture::Usage::DEPTH_ATTACHMENT);
++                    builder.declareRenderPass("Cardinal Structure Compose Target", {
++                            .attachments = { .depth = data.depth }
++                    });
++                },
++                [=, this](FrameGraphResources const& resources,
++                        auto const& data, DriverApi& driver) {
++                    getStructureDescriptorSet().bind(driver);
++                    bindPerRenderableDescriptorSet(driver);
++                    auto const source = resources.getTexture(data.input);
++                    auto const out = resources.getRenderPassInfo();
++                    PostProcessMaterial const& material =
++                            getPostProcessMaterial("blitDepth");
++                    FMaterialInstance* const mi =
++                            getMaterialInstance(mEngine, driver, material);
++                    mi->setParameter("depth", source, SamplerParams{
++                            .filterMag = SamplerMagFilter::NEAREST,
++                            .filterMin = SamplerMinFilter::NEAREST });
++                    mi->setParameter("viewport", float4{ 0.0f, 0.0f, 1.0f, 1.0f });
++                    commitAndRenderFullScreenQuad(driver, out, mi);
++                    unbindAllDescriptorSets(driver);
++                });
++        depth = composed->depth;
++
++        auto const& baselinePass = fg.addPass<StructurePassData>(
++                "Cardinal Dynamic Structure Pass",
++                [&](FrameGraph::Builder& builder, auto& data) {
++                    data.depth = builder.read(depth,
++                            FrameGraphTexture::Usage::DEPTH_ATTACHMENT);
++                    data.depth = builder.write(data.depth,
++                            FrameGraphTexture::Usage::DEPTH_ATTACHMENT);
++                    builder.declareRenderPass("Cardinal Dynamic Structure Target", {
++                            .attachments = { .depth = data.depth }
++                    });
++                },
++                [=, this, passBuilder = passBuilder](FrameGraphResources const& resources,
++                        auto const&, DriverApi& driver) mutable {
++                    Variant structureVariant(Variant::DEPTH_VARIANT);
++                    getStructureDescriptorSet().bind(driver);
++                    bindPerRenderableDescriptorSet(driver);
++                    passBuilder.renderFlags(structureRenderFlags);
++                    passBuilder.variant(structureVariant);
++                    passBuilder.commandTypeFlags(RenderPass::CommandTypeFlags(
++                            uint32_t(RenderPass::CommandTypeFlags::SSAO) |
++                            uint32_t(RenderPass::CommandTypeFlags::
++                                    CARDINAL_STRUCTURE_BASELINE_ONLY)));
++                    RenderPass pass{ passBuilder.build(mEngine, driver) };
++                    pass.finalize(mEngine, driver);
++                    auto const out = resources.getRenderPassInfo();
++                    driver.beginRenderPass(out.target, out.params);
++                    pass.getExecutor().execute(mEngine, driver);
++                    driver.endRenderPass();
++                    unbindAllDescriptorSets(driver);
++                });
++        depth = baselinePass->depth;
+     } else {
+         // Baseline path. It is also the strict fallback for every incompatible category/state.
+         auto const& structurePass = fg.addPass<StructurePassData>("Structure Pass",
+@@ -647,6 +749,10 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+                 },
+                 [=, this, passBuilder = passBuilder](FrameGraphResources const& resources,
+                         auto const&, DriverApi& driver) mutable {
++                    if (reuseRequested &&
++                            fallback != CardinalManager::FallbackReason::NONE) {
++                        mEngine.getCardinalManager().recordStructureFallback(fallback);
++                    }
+                     Variant structureVariant(Variant::DEPTH_VARIANT);
+                     structureVariant.setPicking(config.picking);
+                     getStructureDescriptorSet().bind(driver);
+@@ -674,7 +780,7 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+         FrameGraphId<FrameGraphTexture> depth;
+     };
+ 
+-    if (!reuse) fg.addPass<StructureMipmapData>("StructureMipmap",
++    fg.addPass<StructureMipmapData>("StructureMipmap",
+             [&](FrameGraph::Builder& builder, auto& data) {
+                 data.depth = builder.sample(depth);
+                 for (size_t i = 1; i < levelCount; i++) {
+@@ -715,7 +821,7 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+                 unbindAllDescriptorSets(driver);
+             });
+ 
+-    if (reuseRequested) {
++    if (categorySplitAllowed) {
+         uint64_t const reusedCommands = previous.commands;
+         uint64_t const reusedPrimitives = previous.primitives;
+         struct ExportCardinalStructureData {
+@@ -724,10 +830,16 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+         fg.addPass<ExportCardinalStructureData>("Export Cardinal Structure History",
+                 [&](FrameGraph::Builder& builder, auto& data) {
+                     builder.sideEffect();
+-                    data.depth = builder.sample(depth);
++                    data.depth = builder.sample(staticDepth);
+                 }, [&, reuse, cameraKey, sceneKey, reusedCommands, reusedPrimitives](
+                         FrameGraphResources const& resources,
+                         auto const& data) {
++                    // This side-effect pass executes only when the graph actually consumes and
++                    // exports Cardinal Structure history. Keep counters on this native execution
++                    // boundary rather than reporting a graph-construction candidate as reuse.
++                    if (reuse) {
++                        cardinal.recordStructureReuse(reusedCommands, reusedPrimitives);
++                    }
+                     if (reuse) {
+                         frameHistory.getPrevious().cardinalStructure.depth = {};
+                     }
+@@ -736,9 +848,9 @@ PostProcessManager::StructurePassOutput PostProcessManager::structure(FrameGraph
+                     current.cameraKey = cameraKey;
+                     current.sceneKey = sceneKey;
+                     current.commands = reuse ? reusedCommands
+-                            : readback.structureEmittedCommands;
++                            : readback.structureStaticCandidateCommands;
+                     current.primitives = reuse ? reusedPrimitives
+-                            : readback.structureCandidatePrimitives;
++                            : readback.structureStaticCandidatePrimitives;
+                     current.valid = structureStateSafe;
+                     resources.detach(data.depth, &current.depth, &current.desc);
+                 });
+diff --git a/filament/src/PostProcessManager.h b/filament/src/PostProcessManager.h
+index 56a0cdb..c586bbe 100644
+--- a/filament/src/PostProcessManager.h
++++ b/filament/src/PostProcessManager.h
+@@ -90,6 +90,7 @@ public:
+     struct StructurePassConfig {
+         float scale = 0.5f;
+         bool picking{};
++        bool reuseConsumer{};
+     };
+ 
+     explicit PostProcessManager(FEngine& engine) noexcept;
+diff --git a/filament/src/RenderPass.cpp b/filament/src/RenderPass.cpp
+index 233f5fb..045e50f 100644
+--- a/filament/src/RenderPass.cpp
++++ b/filament/src/RenderPass.cpp
+@@ -71,6 +71,22 @@ namespace filament {
+ 
+ using namespace backend;
+ 
++static CardinalManager::MaterialVariant actualCardinalMaterialVariant(
++        FMaterial const* material) noexcept {
++    char const* const name = material ? material->getName().c_str() : nullptr;
++    if (!name) return CardinalManager::MaterialVariant::SOURCE;
++    if (strstr(name, "SolumSensusMidHq") != nullptr) {
++        return CardinalManager::MaterialVariant::MID_HQ;
++    }
++    if (strstr(name, "SolumSensusMid") != nullptr) {
++        return CardinalManager::MaterialVariant::MID;
++    }
++    if (strstr(name, "SolumSensusFar") != nullptr) {
++        return CardinalManager::MaterialVariant::FAR;
++    }
++    return CardinalManager::MaterialVariant::SOURCE;
++}
++
+ RenderPassBuilder& RenderPassBuilder::customCommand(
+         uint8_t channel,
+         RenderPass::Pass pass,
+@@ -172,16 +188,45 @@ RenderPass::RenderPass(FEngine const& engine, backend::DriverApi& driver,
+ 
+     uint64_t cardinalCommands = 0;
+     uint64_t cardinalTriangles = 0;
++    uint64_t cardinalMaterialSource = 0;
++    uint64_t cardinalMaterialMidHq = 0;
++    uint64_t cardinalMaterialMid = 0;
++    uint64_t cardinalMaterialFar = 0;
++    uint64_t cardinalMaterialFallbacks = 0;
+     for (Command const* command = commandBegin; command != commandEnd; ++command) {
+         if ((command->key & CUSTOM_MASK) == uint64_t(CustomCommand::PASS) &&
+                 command->info.rfu[0] != 0) {
+             cardinalCommands++;
+             cardinalTriangles += uint64_t(command->info.indexCount / 3u) *
+                     uint64_t(command->info.instanceCount);
++            if (bool(builder.mCommandTypeFlags & CommandTypeFlags::COLOR) &&
++                    !Variant::isSSRVariant(builder.mVariant)) {
++                uint32_t const packedMaterial = command->info.rfu[1];
++                auto const actualMaterial = CardinalManager::MaterialVariant(
++                        packedMaterial & 0xffu);
++                auto const expectedMaterial = CardinalManager::MaterialVariant(
++                        (packedMaterial >> 8u) & 0xffu);
++                switch (actualMaterial) {
++                    case CardinalManager::MaterialVariant::SOURCE:
++                        cardinalMaterialSource++; break;
++                    case CardinalManager::MaterialVariant::MID_HQ:
++                        cardinalMaterialMidHq++; break;
++                    case CardinalManager::MaterialVariant::MID:
++                        cardinalMaterialMid++; break;
++                    case CardinalManager::MaterialVariant::FAR:
++                        cardinalMaterialFar++; break;
++                }
++                cardinalMaterialFallbacks += actualMaterial != expectedMaterial;
++            }
+         }
+     }
+     FCardinalManager::PassKind cardinalPass = FCardinalManager::PassKind::OTHER;
+-    if (builder.mCommandTypeFlags == CommandTypeFlags::SSAO) {
++    if (bool(builder.mCommandTypeFlags & CommandTypeFlags::CARDINAL_STRUCTURE_STATIC_ONLY)) {
++        cardinalPass = FCardinalManager::PassKind::STRUCTURE_STATIC;
++    } else if (bool(builder.mCommandTypeFlags &
++            CommandTypeFlags::CARDINAL_STRUCTURE_BASELINE_ONLY)) {
++        cardinalPass = FCardinalManager::PassKind::STRUCTURE_BASELINE;
++    } else if (builder.mCommandTypeFlags == CommandTypeFlags::SSAO) {
+         cardinalPass = FCardinalManager::PassKind::STRUCTURE;
+     } else if (builder.mCommandTypeFlags == CommandTypeFlags::SHADOW) {
+         cardinalPass = FCardinalManager::PassKind::SHADOW;
+@@ -191,6 +236,11 @@ RenderPass::RenderPass(FEngine const& engine, backend::DriverApi& driver,
+     }
+     const_cast<FCardinalManager&>(engine.getCardinalManager()).recordPassCommands(
+             cardinalPass, cardinalCommands, cardinalTriangles);
++    if (cardinalPass == FCardinalManager::PassKind::MAIN) {
++        const_cast<FCardinalManager&>(engine.getCardinalManager()).recordMaterialCommands(
++                cardinalMaterialSource, cardinalMaterialMidHq,
++                cardinalMaterialMid, cardinalMaterialFar, cardinalMaterialFallbacks);
++    }
+ 
+     // these are `const` from this point on...
+     mCommandBegin = commandBegin;
+@@ -563,6 +613,12 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+     bool const depthOnlyAlphaMaskedObjects =
+             bool(extraFlags & CommandTypeFlags::DEPTH_ONLY_ALPHA_MASKED_OBJECTS);
+ 
++    bool const cardinalStructureStaticOnly =
++            bool(extraFlags & CommandTypeFlags::CARDINAL_STRUCTURE_STATIC_ONLY);
++
++    bool const cardinalStructureBaselineOnly =
++            bool(extraFlags & CommandTypeFlags::CARDINAL_STRUCTURE_BASELINE_ONLY);
++
+     bool const hasShadowing =
+             renderFlags & HAS_SHADOWING;
+ 
+@@ -587,6 +643,10 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+     auto const* const UTILS_RESTRICT soaInstanceInfo    = soa.data<FScene::INSTANCES>();
+     auto const* const UTILS_RESTRICT soaDescriptorSet   = soa.data<FScene::DESCRIPTOR_SET_HANDLE>();
+     auto const* const UTILS_RESTRICT soaCardinalGroup   = soa.data<FScene::CARDINAL_GROUP_ID>();
++    auto const* const UTILS_RESTRICT soaCardinalStructureClass =
++            soa.data<FScene::CARDINAL_STRUCTURE_CLASS>();
++    auto const* const UTILS_RESTRICT soaCardinalMaterialVariant =
++            soa.data<FScene::CARDINAL_MATERIAL_VARIANT>();
+ 
+     Command cmd;
+ 
+@@ -605,6 +665,14 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+         if (UTILS_UNLIKELY(!(soaVisibilityMask[i] & visibilityMask))) {
+             continue;
+         }
++        if (UTILS_UNLIKELY(cardinalStructureStaticOnly &&
++                soaCardinalStructureClass[i] == 0u)) {
++            continue;
++        }
++        if (UTILS_UNLIKELY(cardinalStructureBaselineOnly &&
++                soaCardinalStructureClass[i] != 0u)) {
++            continue;
++        }
+ 
+         // Signed distance from camera plane to object's center. Positive distances are in front of
+         // the camera. Some objects with a center behind the camera can still be visible
+@@ -687,7 +755,7 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+         // a per-renderable one, depending on for e.g. skinning/morphing/instancing.
+         cmd.info.dsh = soaDescriptorSet[i];
+         cmd.info.rfu[0] = soaCardinalGroup[i];
+-        cmd.info.rfu[1] = 0;
++        cmd.info.rfu[1] = uint32_t(soaCardinalMaterialVariant[i]) << 8u;
+ 
+         // always set the skinningOffset, even when skinning is off, this doesn't cost anything.
+         cmd.info.skinningOffset = soaSkinning[i].offset * sizeof(PerRenderableBoneUib::BoneData);
+@@ -718,6 +786,10 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+             //       skinning or morphing.
+ 
+             FMaterial const* const ma = mi->getMaterial();
++            if (soaCardinalGroup[i] != 0u) {
++                cmd.info.rfu[1] = (uint32_t(soaCardinalMaterialVariant[i]) << 8u) |
++                        uint32_t(actualCardinalMaterialVariant(ma));
++            }
+             cmd.info.mi = mi;
+             cmd.info.rph = primitive.getHwHandle();
+             cmd.info.vbih = primitive.getVertexBufferInfoHandle();
+diff --git a/filament/src/RenderPass.h b/filament/src/RenderPass.h
+index ecb7a13..9da9607 100644
+--- a/filament/src/RenderPass.h
++++ b/filament/src/RenderPass.h
+@@ -209,6 +209,11 @@ public:
+         // SOLUM T3: only depth-writing masked SURFACE commands with exact depth variants.
+         DEPTH_ONLY_ALPHA_MASKED_OBJECTS = 0x20,
+ 
++        // Cardinal V1 category split: these are mutually exclusive Structure filters. They
++        // partition the original pass; neither creates a second vegetation raster.
++        CARDINAL_STRUCTURE_STATIC_ONLY = 0x40,
++        CARDINAL_STRUCTURE_BASELINE_ONLY = 0x80,
++
+         // generate commands for shadow map
+         SHADOW = DEPTH | DEPTH_CONTAINS_SHADOW_CASTERS,
+         // generate commands for SSAO
+diff --git a/filament/src/details/CardinalManager.cpp b/filament/src/details/CardinalManager.cpp
+index 3e01e3b..552ca5e 100644
+--- a/filament/src/details/CardinalManager.cpp
++++ b/filament/src/details/CardinalManager.cpp
+@@ -70,7 +70,8 @@ std::shared_ptr<FCardinalManager::Generation> FCardinalManager::buildGeneration(
+         MaterialVariant const expectedMaterial = selected == Representation::FAR
+                 ? MaterialVariant::FAR
+                 : selected == Representation::MID ? MaterialVariant::MID
+-                                                   : MaterialVariant::SOURCE;
++                : selected == Representation::MID_HQ ? MaterialVariant::MID_HQ
++                                                     : MaterialVariant::SOURCE;
+         if (selected != Representation::SKIP && material != expectedMaterial) {
+             generation->valid = false;
+             generation->invalidReason = FallbackReason::MATERIAL_VARIANT_MISMATCH;
+@@ -100,7 +101,8 @@ std::shared_ptr<FCardinalManager::Generation> FCardinalManager::buildGeneration(
+                 (selected != Representation::SKIP &&
+                     (selectedPos == generation->entities.end() ||
+                      selectedPos->second.stableChunkId != decision.stableChunkId ||
+-                     selectedPos->second.tier != selected))) {
++                     selectedPos->second.tier != selected ||
++                     selectedPos->second.material != material))) {
+             generation->valid = false;
+             generation->invalidReason = FallbackReason::SELECTED_HANDLE_TIER_MISMATCH;
+             break;
+@@ -144,13 +146,20 @@ bool FCardinalManager::publishResidents(Resident const* residents, size_t const
+     for (size_t i = 0; i < count; ++i) {
+         Resident const& resident = residents[i];
+         if (!resident.stableChunkId || !resident.entity ||
+-                resident.representation > uint32_t(Representation::FAR)) return false;
++                resident.representation > uint32_t(Representation::FAR) ||
++                (resident.flags & ~uint32_t(RESIDENT_MATERIAL_VARIANT_MASK)) != 0u ||
++                !validMaterialVariant(resident.flags & RESIDENT_MATERIAL_VARIANT_MASK)) {
++            return false;
++        }
+         EntityEntry const entry{ resident.stableChunkId,
+-                Representation(resident.representation), false,
++                Representation(resident.representation),
++                MaterialVariant(resident.flags & RESIDENT_MATERIAL_VARIANT_MASK), false,
+                 Representation(resident.representation) == Representation::SOURCE };
+         auto const pos = next.find(resident.entity);
+         if (pos != next.end() && (pos->second.stableChunkId != entry.stableChunkId ||
+-                pos->second.tier != entry.tier)) return false;
++                pos->second.tier != entry.tier || pos->second.material != entry.material)) {
++            return false;
++        }
+         next[resident.entity] = entry;
+     }
+     mResidents = std::move(next);
+@@ -256,7 +265,18 @@ FCardinalManager::EntityResolution FCardinalManager::resolveEntity(
+             emit = !skipped && entityId == decision.selectedEntity;
+         }
+     }
+-    return { entry.stableChunkId, true, emit, entry.source };
++    bool structureStaticSafe = false;
++    uint64_t validityRevision = 0;
++    if (emit && mActualMode == Mode::CARDINAL_FULL_V1 && mActive && mActive->valid) {
++        auto const decisionPos = mActive->records.find(entry.stableChunkId);
++        structureStaticSafe = decisionPos != mActive->records.end() &&
++                (decisionPos->second.flags & STRUCTURE_STATIC_SAFE) != 0u;
++        if (decisionPos != mActive->records.end()) {
++            validityRevision = decisionPos->second.validityRevision;
++        }
++    }
++    return { entry.stableChunkId, true, emit, entry.source,
++            structureStaticSafe, validityRevision, entry.material };
+ }
+ 
+ void FCardinalManager::observeResident(uint32_t const entityId,
+@@ -289,26 +309,60 @@ void FCardinalManager::recordPassCommands(PassKind const kind,
+         mCounters.structureCandidateCommands = mCounters.candidateCommands;
+         mCounters.structureCandidatePrimitives = mCounters.candidatePrimitives;
+         mCounters.structureEmittedCommands += commands;
++    } else if (kind == PassKind::STRUCTURE_STATIC) {
++        mCounters.structureStaticCandidateCommands += commands;
++        mCounters.structureStaticCandidatePrimitives += triangles;
++        mCounters.structureCandidateCommands = mCounters.structureStaticCandidateCommands +
++                mCounters.structureBaselineCommands;
++        mCounters.structureCandidatePrimitives = mCounters.structureStaticCandidatePrimitives +
++                mCounters.structureBaselinePrimitives;
++        mCounters.structureEmittedCommands += commands;
++    } else if (kind == PassKind::STRUCTURE_BASELINE) {
++        mCounters.structureBaselineCommands += commands;
++        mCounters.structureBaselinePrimitives += triangles;
++        mCounters.structureCandidateCommands = mCounters.structureStaticCandidateCommands +
++                mCounters.structureBaselineCommands;
++        mCounters.structureCandidatePrimitives = mCounters.structureStaticCandidatePrimitives +
++                mCounters.structureBaselinePrimitives;
++        mCounters.structureEmittedCommands += commands;
+     }
+ }
+ 
++void FCardinalManager::recordMaterialCommands(uint64_t const source,
++        uint64_t const midHq, uint64_t const mid, uint64_t const far,
++        uint64_t const fallbacks) noexcept {
++    std::lock_guard<std::mutex> lock(mMutex);
++    mCounters.materialSourceCommands += source;
++    mCounters.materialMidHqCommands += midHq;
++    mCounters.materialMidCommands += mid;
++    mCounters.materialFarCommands += far;
++    if (source) mCounters.actualMaterialVariantMask |= 1u << uint32_t(MaterialVariant::SOURCE);
++    if (midHq) mCounters.actualMaterialVariantMask |= 1u << uint32_t(MaterialVariant::MID_HQ);
++    if (mid) mCounters.actualMaterialVariantMask |= 1u << uint32_t(MaterialVariant::MID);
++    if (far) mCounters.actualMaterialVariantMask |= 1u << uint32_t(MaterialVariant::FAR);
++    mCounters.materialVariantFallbackCommands += fallbacks;
++}
++
+ bool FCardinalManager::structureReuseRequested() const noexcept {
+     std::lock_guard<std::mutex> lock(mMutex);
+-    return mActualMode == Mode::CARDINAL_NATIVE_STRUCTURE_REUSE;
++    return mActualMode == Mode::CARDINAL_FULL_V1;
+ }
+ 
+ bool FCardinalManager::structureDecisionSafe() const noexcept {
+     std::lock_guard<std::mutex> lock(mMutex);
+-    if (mActualMode != Mode::CARDINAL_NATIVE_STRUCTURE_REUSE ||
++    if (mActualMode != Mode::CARDINAL_FULL_V1 ||
+             !mActive || !mActive->valid) return false;
++    bool hasStaticSafeWork = false;
+     for (auto const& [unused, decision] : mActive->records) {
+         (void) unused;
+         bool const skipped = Visibility(decision.visibility) ==
+                 Visibility::PROVEN_OUTSIDE_FRUSTUM ||
+                 Representation(decision.selectedRepresentation) == Representation::SKIP;
+-        if (!skipped && !(decision.flags & STRUCTURE_STATIC_SAFE)) return false;
++        if (!skipped && (decision.flags & STRUCTURE_STATIC_SAFE)) {
++            hasStaticSafeWork = true;
++        }
+     }
+-    return true;
++    return hasStaticSafeWork;
+ }
+ 
+ void FCardinalManager::recordStructureReuse(
+@@ -316,6 +370,13 @@ void FCardinalManager::recordStructureReuse(
+     std::lock_guard<std::mutex> lock(mMutex);
+     mCounters.structureReusedCommands += commands;
+     mCounters.structureAvoidedPrimitives += triangles;
++    mCounters.structureStaticCandidateCommands += commands;
++    mCounters.structureStaticCandidatePrimitives += triangles;
++    mCounters.structureCandidateCommands = mCounters.structureStaticCandidateCommands +
++            mCounters.structureBaselineCommands;
++    mCounters.structureCandidatePrimitives = mCounters.structureStaticCandidatePrimitives +
++            mCounters.structureBaselinePrimitives;
++    mCounters.structureReuseActual = commands > 0 && triangles > 0 ? 1u : 0u;
+     mCounters.structureFallbackReason = FallbackReason::NONE;
+ }
+ 
+diff --git a/filament/src/details/CardinalManager.h b/filament/src/details/CardinalManager.h
+index e6116bb..fd289e3 100644
+--- a/filament/src/details/CardinalManager.h
++++ b/filament/src/details/CardinalManager.h
+@@ -24,9 +24,14 @@ public:
+         bool managed = false;
+         bool emit = true;
+         bool source = false;
++        bool structureStaticSafe = false;
++        uint64_t validityRevision = 0;
++        MaterialVariant actualMaterialVariant = MaterialVariant::SOURCE;
+     };
+ 
+-    enum class PassKind : uint8_t { MAIN, STRUCTURE, SHADOW, OTHER };
++    enum class PassKind : uint8_t {
++        MAIN, STRUCTURE, STRUCTURE_STATIC, STRUCTURE_BASELINE, SHADOW, OTHER
++    };
+ 
+     FCardinalManager() noexcept;
+     ~FCardinalManager() noexcept;
+@@ -46,6 +51,8 @@ public:
+             uint64_t triangleCount) noexcept;
+     void recordFrustum(uint32_t stableChunkId, bool visible) noexcept;
+     void recordPassCommands(PassKind kind, uint64_t commands, uint64_t triangles) noexcept;
++    void recordMaterialCommands(uint64_t source, uint64_t midHq,
++            uint64_t mid, uint64_t far, uint64_t fallbacks) noexcept;
+     bool structureReuseRequested() const noexcept;
+     bool structureDecisionSafe() const noexcept;
+     void recordStructureReuse(uint64_t commands, uint64_t triangles) noexcept;
+@@ -55,6 +62,7 @@ private:
+     struct EntityEntry {
+         uint32_t stableChunkId = 0;
+         Representation tier = Representation::SOURCE;
++        MaterialVariant material = MaterialVariant::SOURCE;
+         bool selected = false;
+         bool source = false;
+     };
+diff --git a/filament/src/details/Renderer.cpp b/filament/src/details/Renderer.cpp
+index 1830254..2da94ef 100644
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -1510,23 +1510,33 @@ void FRenderer::renderJob(DriverApi& driver, RootArenaScope& rootArenaScope, FVi
+             engine.getCardinalManager().getReadback();
+     hashBytes(cardinalSceneKey, &cardinalReadback.actualMode,
+             sizeof(cardinalReadback.actualMode));
+-    hashBytes(cardinalSceneKey, &cardinalReadback.decisionBufferRevision,
+-            sizeof(cardinalReadback.decisionBufferRevision));
+-    auto const materialGlobals = view.getMaterialGlobals();
+-    hashBytes(cardinalSceneKey, materialGlobals.data(),
+-            materialGlobals.size() * sizeof(materialGlobals[0]));
++    // The conductor republishes equivalent decisions as its control revision advances.
++    // Hash actual resident/representation state below, not publication identity, otherwise
++    // byte-equivalent static Meadow work invalidates Structure history every frame.
+     auto const& cardinalSoa = scene.getRenderableData();
+     auto const cardinalRange = view.getVisibleRenderables();
+     auto const* cardinalEntities = cardinalSoa.data<FScene::ENTITY_ID>();
+     auto const* cardinalGroups = cardinalSoa.data<FScene::CARDINAL_GROUP_ID>();
++    auto const* cardinalStructureClasses =
++            cardinalSoa.data<FScene::CARDINAL_STRUCTURE_CLASS>();
++    auto const* cardinalValidityRevisions =
++            cardinalSoa.data<FScene::CARDINAL_VALIDITY_REVISION>();
++    auto const* cardinalMaterialVariants =
++            cardinalSoa.data<FScene::CARDINAL_MATERIAL_VARIANT>();
+     auto const* cardinalTransforms = cardinalSoa.data<FScene::WORLD_TRANSFORM>();
+     auto const* cardinalVisibility = cardinalSoa.data<FScene::VISIBILITY_STATE>();
+     auto const* cardinalSkinning = cardinalSoa.data<FScene::SKINNING_STATE>();
+     auto const* cardinalInstances = cardinalSoa.data<FScene::INSTANCES>();
+-    bool cardinalStructureStateSafe = true;
++    bool cardinalStructureStateSafe = false;
+     for (uint32_t i = cardinalRange.first; i < cardinalRange.last; ++i) {
++        if (cardinalStructureClasses[i] == 0u) continue;
++        cardinalStructureStateSafe = true;
+         hashBytes(cardinalSceneKey, &cardinalEntities[i], sizeof(cardinalEntities[i]));
+         hashBytes(cardinalSceneKey, &cardinalGroups[i], sizeof(cardinalGroups[i]));
++        hashBytes(cardinalSceneKey, &cardinalValidityRevisions[i],
++                sizeof(cardinalValidityRevisions[i]));
++        hashBytes(cardinalSceneKey, &cardinalMaterialVariants[i],
++                sizeof(cardinalMaterialVariants[i]));
+         hashBytes(cardinalSceneKey, &cardinalTransforms[i], sizeof(cardinalTransforms[i]));
+         hashBytes(cardinalSceneKey, &cardinalVisibility[i], sizeof(cardinalVisibility[i]));
+         hashBytes(cardinalSceneKey, &cardinalInstances[i].count,
+@@ -1534,13 +1544,15 @@ void FRenderer::renderJob(DriverApi& driver, RootArenaScope& rootArenaScope, FVi
+         if (cardinalSkinning[i].skinning ||
+                 cardinalSkinning[i].morphType != FRenderableManager::MorphType::NONE) {
+             cardinalStructureStateSafe = false;
++            break;
+         }
+     }
+ 
+     const auto [structure, picking_] = ppm.structure(fg,
+             passBuilder, renderFlags, svp.width, svp.height, {
+             .scale = aoOptions.resolution,
+-            .picking = view.hasPicking() && !view.isTransparentPickingEnabled()
++            .picking = view.hasPicking() && !view.isTransparentPickingEnabled(),
++            .reuseConsumer = aoOptions.enabled || ssReflectionsOptions.enabled
+     }, view.getFrameHistory(), cardinalCameraKey, cardinalSceneKey,
+             cardinalStructureStateSafe);
+     auto picking = picking_;
+diff --git a/filament/src/details/Scene.cpp b/filament/src/details/Scene.cpp
+index e91d6a9..80e705f 100644
+--- a/filament/src/details/Scene.cpp
++++ b/filament/src/details/Scene.cpp
+@@ -107,6 +107,9 @@ void FScene::prepare(JobSystem& js,
+         TransformManager::Instance ti;
+         uint32_t entityId;
+         uint32_t cardinalGroupId;
++        uint8_t cardinalStructureClass;
++        uint64_t cardinalValidityRevision;
++        uint8_t cardinalMaterialVariant;
+     };
+     using RenderableInstanceContainer = FixedCapacityVector<RenderableContainerData,
+             STLAllocator< RenderableContainerData, LinearAllocatorArena >, false>;
+@@ -163,7 +166,10 @@ void FScene::prepare(JobSystem& js,
+                 }
+                 if (!cardinal.managed || cardinal.emit) {
+                     renderableInstances.emplace_back(RenderableContainerData{
+-                            ri, ti, e.getId(), cardinal.stableChunkId });
++                            ri, ti, e.getId(), cardinal.stableChunkId,
++                            uint8_t(cardinal.structureStaticSafe ? 1u : 0u),
++                            cardinal.validityRevision,
++                            uint8_t(cardinal.actualMaterialVariant) });
+                 }
+             }
+         }
+@@ -220,7 +226,9 @@ void FScene::prepare(JobSystem& js,
+         FILAMENT_TRACING_NAME(FILAMENT_TRACING_CATEGORY_FILAMENT, "renderableWork");
+ 
+         for (size_t i = 0; i < c; i++) {
+-            auto const [ri, ti, entityId, cardinalGroupId] = p[i];
++            auto const [ri, ti, entityId, cardinalGroupId,
++                    cardinalStructureClass, cardinalValidityRevision,
++                    cardinalMaterialVariant] = p[i];
+ 
+             // this is where we go from double to float for our transforms
+             const mat4f shaderWorldTransform{
+@@ -248,6 +256,16 @@ void FScene::prepare(JobSystem& js,
+             sceneData.elementAt<RENDERABLE_INSTANCE>(index) = ri;
+             sceneData.elementAt<ENTITY_ID>(index)           = entityId;
+             sceneData.elementAt<CARDINAL_GROUP_ID>(index)   = cardinalGroupId;
++            auto const skinningState = rcm.getSkinning(ri);
++            bool const structurallyStatic = cardinalStructureClass != 0u &&
++                    !skinningState.skinning &&
++                    skinningState.morphType == FRenderableManager::MorphType::NONE;
++            sceneData.elementAt<CARDINAL_STRUCTURE_CLASS>(index) =
++                    uint8_t(structurallyStatic ? 1u : 0u);
++            sceneData.elementAt<CARDINAL_VALIDITY_REVISION>(index) =
++                    cardinalValidityRevision;
++            sceneData.elementAt<CARDINAL_MATERIAL_VARIANT>(index) =
++                    cardinalMaterialVariant;
+             sceneData.elementAt<WORLD_TRANSFORM>(index)     = shaderWorldTransform;
+             sceneData.elementAt<VISIBILITY_STATE>(index)    = visibility;
+             sceneData.elementAt<SKINNING_BUFFER>(index)     = rcm.getSkinningBufferInfo(ri);
+@@ -264,7 +282,7 @@ void FScene::prepare(JobSystem& js,
+             sceneData.elementAt<USER_DATA>(index)           = scale;
+ 
+ 
+-            sceneData.elementAt<SKINNING_STATE>(index) = rcm.getSkinning(ri);
++            sceneData.elementAt<SKINNING_STATE>(index) = skinningState;
+         }
+     };
+ 
+diff --git a/filament/src/details/Scene.h b/filament/src/details/Scene.h
+index 233c9d0..eba515d 100644
+--- a/filament/src/details/Scene.h
++++ b/filament/src/details/Scene.h
+@@ -82,6 +82,9 @@ public:
+         RENDERABLE_INSTANCE,    //   4 | instance of the Renderable component
+         ENTITY_ID,              //   4 | exact resident Entity identity
+         CARDINAL_GROUP_ID,      //   4 | zero for unmanaged renderables
++        CARDINAL_STRUCTURE_CLASS,//  1 | 1 only for selected static-safe Cardinal work
++        CARDINAL_VALIDITY_REVISION,// 8 | invalidates Structure on WPO/control changes
++        CARDINAL_MATERIAL_VARIANT,//  1 | actual resident material variant
+         WORLD_TRANSFORM,        //  16 | instance of the Transform component
+         VISIBILITY_STATE,       //   2 | visibility data of the component
+         SKINNING_STATE,         //   1 | skinning data of the component
+@@ -110,6 +113,9 @@ public:
+             utils::EntityInstance<RenderableManager>,   // RENDERABLE_INSTANCE
+             uint32_t,                                   // ENTITY_ID
+             uint32_t,                                   // CARDINAL_GROUP_ID
++            uint8_t,                                    // CARDINAL_STRUCTURE_CLASS
++            uint64_t,                                   // CARDINAL_VALIDITY_REVISION
++            uint8_t,                                    // CARDINAL_MATERIAL_VARIANT
+             math::mat4f,                                // WORLD_TRANSFORM
+             FRenderableManager::Visibility,             // VISIBILITY_STATE
+             FRenderableManager::Skinning,               // SKINNING_STATE

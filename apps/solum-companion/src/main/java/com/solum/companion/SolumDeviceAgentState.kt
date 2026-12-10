@@ -199,6 +199,52 @@ object SolumDeviceAgentState {
         }
     }
 
+    fun readBytesViaSaf(
+        context: Context,
+        treeUri: Uri,
+        relativePath: String,
+        maxBytes: Int = 4 * 1024 * 1024,
+    ): ByteArray? {
+        if (maxBytes <= 0) return null
+        return try {
+            val parts = relativePath.split('/').filter { it.isNotBlank() }
+            if (parts.isEmpty()) return null
+            val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
+            var current = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
+            for ((index, part) in parts.withIndex()) {
+                val mime = if (index == parts.lastIndex) {
+                    "application/octet-stream"
+                } else {
+                    DocumentsContract.Document.MIME_TYPE_DIR
+                }
+                current = findChildDocument(context, treeUri, current, part, mime) ?: return null
+            }
+            context.contentResolver.openInputStream(current)?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > maxBytes) return null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun readTextViaSaf(
+        context: Context,
+        treeUri: Uri,
+        relativePath: String,
+        maxBytes: Int = 4 * 1024 * 1024,
+    ): String? = readBytesViaSaf(context, treeUri, relativePath, maxBytes)
+        ?.toString(Charsets.UTF_8)
+
     fun writeVisualDiagnosticsManifestViaSaf(
         context: Context,
         treeUri: Uri?,

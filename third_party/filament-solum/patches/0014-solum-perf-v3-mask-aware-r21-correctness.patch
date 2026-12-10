@@ -1,0 +1,104 @@
+diff --git a/filament/src/RenderPass.cpp b/filament/src/RenderPass.cpp
+index 1531c36..c229f76 100644
+--- a/filament/src/RenderPass.cpp
++++ b/filament/src/RenderPass.cpp
+@@ -874,8 +874,8 @@ void RenderPass::Executor::overrideSolumOpaqueStencil(
+     mSolumStencilState = stencilState;
+ }
+ 
+-void RenderPass::Executor::overrideSolumMaskAwareDepthEqual() noexcept {
+-    mSolumMaskAwareDepthEqual = true;
++void RenderPass::Executor::overrideSolumMaskAwareDepthReadOnly() noexcept {
++    mSolumMaskAwareDepthReadOnly = true;
+ }
+ 
+ void RenderPass::Executor::execute(FEngine const& engine, DriverApi& driver) const noexcept {
+@@ -966,7 +966,7 @@ void RenderPass::Executor::execute(FEngine const& engine, DriverApi& driver,
+         bool const hasSolumDrawScissor = mHasSolumDrawScissor;
+         bool const hasSolumStencilOverride = mHasSolumStencilOverride;
+         bool const solumStencilOpaqueOnly = mSolumStencilOpaqueOnly;
+-        bool const solumMaskAwareDepthEqual = mSolumMaskAwareDepthEqual;
++        bool const solumMaskAwareDepthReadOnly = mSolumMaskAwareDepthReadOnly;
+         backend::Viewport const fullPassScissor = hasScissorViewport ? mScissor :
+                 backend::Viewport{ 0, 0, INT32_MAX, INT32_MAX };
+         if (UTILS_UNLIKELY(hasScissorViewport || hasScissorOverride)) {
+@@ -1175,10 +1175,13 @@ void RenderPass::Executor::execute(FEngine const& engine, DriverApi& driver,
+                         (!solumStencilOpaqueOnly || solumEligibleOpaque))) {
+                     pipeline.stencilState = mSolumStencilState;
+                 }
+-                if (UTILS_UNLIKELY(solumMaskAwareDepthEqual &&
++                if (UTILS_UNLIKELY(solumMaskAwareDepthReadOnly &&
+                         solumEligibleMaskedCoverage)) {
+                     pipeline.rasterState.depthWrite = false;
+-                    pipeline.rasterState.depthFunc = SamplerCompareFunc::E;
++                    // Filament uses reversed-Z. GE preserves the current masked prepass hit while
++                    // allowing the color shader's derivative-filtered edge where the raw depth
++                    // mask did not write. EQUAL produced missing edge samples.
++                    pipeline.rasterState.depthFunc = SamplerCompareFunc::GE;
+                 }
+ 
+                 pipeline.program = mi->getProgram(info.materialVariant);
+@@ -1235,7 +1238,7 @@ RenderPass::Executor::Executor(RenderPass const& pass, Command const* b, Command
+           mHasSolumDrawScissor(false),
+           mHasSolumStencilOverride(false),
+           mSolumStencilOpaqueOnly(false),
+-          mSolumMaskAwareDepthEqual(false) {
++          mSolumMaskAwareDepthReadOnly(false) {
+     mHasScissorViewport = mScissor != backend::Viewport{ 0, 0, INT32_MAX, INT32_MAX };
+     assert_invariant(b >= pass.begin());
+     assert_invariant(e <= pass.end());
+@@ -1249,7 +1252,7 @@ RenderPass::Executor::Executor() noexcept
+           mHasSolumDrawScissor(false),
+           mHasSolumStencilOverride(false),
+           mSolumStencilOpaqueOnly(false),
+-          mSolumMaskAwareDepthEqual(false) {
++          mSolumMaskAwareDepthReadOnly(false) {
+ }
+ 
+ RenderPass::Executor::Executor(Executor&& rhs) noexcept = default;
+diff --git a/filament/src/RenderPass.h b/filament/src/RenderPass.h
+index ebcef2a..ecb7a13 100644
+--- a/filament/src/RenderPass.h
++++ b/filament/src/RenderPass.h
+@@ -380,7 +380,7 @@ public:
+         bool mHasSolumDrawScissor : 1;
+         bool mHasSolumStencilOverride : 1;
+         bool mSolumStencilOpaqueOnly : 1;
+-        bool mSolumMaskAwareDepthEqual : 1;
++        bool mSolumMaskAwareDepthReadOnly : 1;
+ 
+         Executor(RenderPass const& pass, Command const* b, Command const* e) noexcept;
+ 
+@@ -422,8 +422,8 @@ public:
+         // surfaces. Masked, transparent, double-sided/hair, water and VFX stay current.
+         void overrideSolumOpaqueStencil(backend::StencilState const& stencilState) noexcept;
+ 
+-        // T3 fixed-function early depth rejection for coverage-pass eligible masked surfaces.
+-        void overrideSolumMaskAwareDepthEqual() noexcept;
++        // T3 uses conservative reversed-Z GE/read-only depth for eligible masked surfaces.
++        void overrideSolumMaskAwareDepthReadOnly() noexcept;
+ 
+         void execute(FEngine const& engine, backend::DriverApi& driver) const noexcept;
+     };
+diff --git a/filament/src/details/Renderer.cpp b/filament/src/details/Renderer.cpp
+index baf1267..bb2f637 100644
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -2184,7 +2184,7 @@ void FRenderer::renderJob(DriverApi& driver, RootArenaScope& rootArenaScope, FVi
+                     solumMaskAwareCoveragePass->getExecutor());
+             baselineOrRegionalConfig.clearFlags &=
+                     ~(TargetBufferFlags::DEPTH | TargetBufferFlags::STENCIL);
+-            baselineOrMaskAwareExecutor.overrideSolumMaskAwareDepthEqual();
++            baselineOrMaskAwareExecutor.overrideSolumMaskAwareDepthReadOnly();
+             ++mSolumMaskAwareCoverage.coveragePassFrames;
+         }
+         if (mSolumV1.regionalEnabled && solumV1RegionalResourcesReady) {
+@@ -2778,7 +2778,7 @@ utils::CString FRenderer::getSolumMaskAwareCoverageStats() const {
+         << ",\"fail_closed_frames\":" << mSolumMaskAwareCoverage.failClosedFrames
+         << ",\"current_visibility_required\":true"
+         << ",\"current_full_resolution_depth\":true"
+-        << ",\"masked_color_depth_equal_read_only\":true"
++        << ",\"masked_color_depth_ge_read_only\":true"
+         << ",\"double_sided_preserved\":true"
+         << ",\"last_reason\":\"" << mSolumMaskAwareCoverage.lastReason << "\"}";
+     return utils::CString(out.str().c_str());

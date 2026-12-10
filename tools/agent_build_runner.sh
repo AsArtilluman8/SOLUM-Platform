@@ -188,7 +188,7 @@ if [ -f "./gradlew" ]; then
   if [ ! -x "./gradlew" ]; then
     chmod +x ./gradlew 2>/dev/null || true
   fi
-  BUILD_CMD="./gradlew assembleDebug"
+  BUILD_CMD="./gradlew assembleDebug :apps:engine:assembleDebugAndroidTest"
   GRADLE_VALIDATION_STATUS="valid_gradlew"
 elif [ "$HAS_GRADLE_MARKERS" -eq 1 ] && command -v gradle >/dev/null 2>&1; then
   log "gradle_project_validation=gradle -q projects"
@@ -198,7 +198,7 @@ elif [ "$HAS_GRADLE_MARKERS" -eq 1 ] && command -v gradle >/dev/null 2>&1; then
   set -e
 
   if [ "$GRADLE_VALIDATION_CODE" -eq 0 ]; then
-    BUILD_CMD="gradle assembleDebug"
+    BUILD_CMD="gradle assembleDebug :apps:engine:assembleDebugAndroidTest"
     GRADLE_VALIDATION_STATUS="valid_global_gradle"
   else
     GRADLE_VALIDATION_STATUS="invalid_global_gradle"
@@ -244,8 +244,48 @@ else
     short "aapt2=not found"
   fi
 
+  P63_TEST_CODE=0
+  if [ -f "tools/p63_3_sky_truth_audit.py" ]; then
+    log "p63_truth_command=python3 tools/p63_3_sky_truth_audit.py"
+    set +e
+    python3 tools/p63_3_sky_truth_audit.py 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
+    P63_TEST_CODE=${PIPESTATUS[0]}
+    set -e
+    if [ "$P63_TEST_CODE" -eq 0 ]; then
+      short "P63_SKY_TRUTH_AUDIT=PASS"
+    else
+      short "P63_SKY_TRUTH_AUDIT=FAILED"
+    fi
+  fi
+
+  if [ "$P63_TEST_CODE" -eq 0 ] && [ -f "tools/compile_p63_3_sky_material.sh" ]; then
+    log "p63_material_command=bash tools/compile_p63_3_sky_material.sh"
+    set +e
+    bash tools/compile_p63_3_sky_material.sh 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
+    P63_TEST_CODE=${PIPESTATUS[0]}
+    set -e
+    if [ "$P63_TEST_CODE" -eq 0 ]; then
+      short "P63_ANALYTIC_SKY_MATERIAL=PASS"
+    else
+      short "P63_ANALYTIC_SKY_MATERIAL=FAILED"
+    fi
+  fi
+
+  if [ "$P63_TEST_CODE" -eq 0 ] && [ -f "tools/p63_environment_tests.py" ]; then
+    log "p63_test_command=python3 tools/p63_environment_tests.py"
+    set +e
+    python3 tools/p63_environment_tests.py 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
+    P63_TEST_CODE=${PIPESTATUS[0]}
+    set -e
+    if [ "$P63_TEST_CODE" -eq 0 ]; then
+      short "P63_ENVIRONMENT_TESTS=PASS"
+    else
+      short "P63_ENVIRONMENT_TESTS=FAILED"
+    fi
+  fi
+
   NATIVE_CODE=0
-  if [ -x "tools/build_native_engine.sh" ]; then
+  if [ "$P63_TEST_CODE" -eq 0 ] && [ -x "tools/build_native_engine.sh" ]; then
     log "native_command=bash tools/build_native_engine.sh"
     set +e
     bash tools/build_native_engine.sh 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
@@ -257,8 +297,11 @@ else
       short "NATIVE_ENGINE_BUILD=FAILED"
       short "Native build log=$OUTROOT/reports/latest/P04_native_build.log"
     fi
-  else
+  elif [ "$P63_TEST_CODE" -eq 0 ]; then
     short "NATIVE_ENGINE_BUILD=not_available"
+  else
+    NATIVE_CODE="$P63_TEST_CODE"
+    short "NATIVE_ENGINE_BUILD=skipped_p63_tests_failed"
   fi
 
   set +e

@@ -1,0 +1,29 @@
+SOLUM Filament Bounded Shadow History R24 V1 artifact pack
+Version: 1.71.4-ci-perf-r24-shadow-history-v1
+R23 base version: 1.71.4-ci-perf-r23-cardinal-v3
+Source: google/filament v1.71.4
+Source commit: a0ecdbbeba5f1005bbad0a4c8b2fe6955788cdee
+R23 composed patch stack: 0001 through 0018, unchanged
+R23 base manifest SHA-256: 68362bdbad156baa7e5ffdfee41fd6b5a6a727bb0c4ae6af364dbe8db79eea9f
+Shadow History R24 patch SHA-256: 19e31d3631886fc6bd5dcfc2d2ca4e1454981b9776bc5f55b523a509a6253626
+Wrapper branch: patch/perf-v3-t3-r20
+Wrapper source HEAD before Session B: c01b62a2ed4cb58eae469fda17d5e972c5d830dc
+Build authority: LOCAL_TERMUX_EXACT_PATCH_CHAIN_INCREMENTAL
+Compiler: Termux clang 21.1.8; Android NDK r25b; arm64-v8a API 26
+Native build count: 1 core build plus 1 permitted trivial JNI relink correction
+Native full build duration: UNKNOWN_INTERRUPTED_AGENT_DID_NOT_PRESERVE_LOG
+Correction relink duration: approximately 2.4 seconds
+Native change owner: FRenderer::renderJob directional non-VSM shadow atlas and FView FrameHistory
+Validity: exact camera/projection/viewport, light, caster, Cardinal representation, settings and atlas descriptor
+Camera truth: directional CSM is camera-dependent; camera-key mismatch renders CURRENT
+Fallback: unknown, moving, changed, point/spot, VSM and incompatible state render current SOURCE shadow path
+Quality truth: no shadow disable, resolution/cascade/light/caster reduction, render-scale change or T3 path
+filament core arm64 static SHA-256: 08d4df497125a018e2e5013e1949d74b29d5cc74f0181c9752360b3828b5a394
+filament-android AAR SHA-256: f45d53bad364febb2ee1569bbf0ef4b29e5423eb09220fc81abe625886ea26d4
+filament-utils-android AAR SHA-256: 10f0c6877a5e5a77d7251c3af716e90f81a8110325c3f3c589e407d64ef0079c
+gltfio-android AAR SHA-256: 3c5b8b080f3a87df92a527202d95d377e351d52283fb263de6c237b85c1aa87f
+filament classes.jar SHA-256: e0fbef168ef0cdd10841aa2dc6f559adfc01e635426c10943ee3b6f01bc58080
+filament AAR stripped arm64 JNI SHA-256: c3484be85e9b9d441602d571a54ad1d472a242dc79402b55b6043d1013c88a06
+filament arm64 JNI Build ID: ef61beb5244a3cd5f8ae3e9285128c00c83ed83b
+JNI closure: Shadow History public methods and JNI symbols present; C++ methods linked locally, no unresolved ShadowHistory symbol
+Status: HOST_NATIVE_AND_JNI_READY_APK_AND_DEVICE_GATE_REQUIRED

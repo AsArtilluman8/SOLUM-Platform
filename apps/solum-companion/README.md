@@ -1,6 +1,32 @@
 # SOLUM Companion
 
-`apps/solum-companion` is the Android Accessibility companion for SOLUM device evidence routes.
+`apps/solum-companion` is the separate Android companion for SOLUM local Agent Hub and device evidence routes.
+
+## Agent Hub MVP
+
+The launcher is a local-first chat workspace for the existing Termux/Ubuntu Codex profiles. It does
+not copy or expose `auth.json`. The first registered profiles are `old`, `plus5`, and `plus9`; a
+display-name edit never changes or re-authenticates that stable profile key.
+
+Host-implemented through `HUB-01`:
+
+- separate projects, project paths, chat archives and explicit cross-project read permission;
+- document/image attachments copied into the selected external `SOLUMCreative/agent_hub` tree;
+- account selection with requested model/reasoning separated from actual readback truth;
+- fresh/stale/error-aware limits, including non-5-hour windows exposed by the local Codex backend;
+- one process-verified writer lock per repo plus isolated parallel read-only jobs;
+- finite launch/runtime timeouts and an in-app Termux preflight;
+- `plusN` device-code linking through an allowlisted Termux command;
+- explicit JSON backup outside app-private storage and confirmed local delete/restore flows;
+- resume polling for an Agent Hub job after Activity recreation;
+- the older SOLUM diagnostics screen remains available under `Ещё`.
+
+One-time Android/Termux setup is still required: grant `com.termux.permission.RUN_COMMAND`, enable
+`allow-external-apps=true` in Termux, then choose the `SOLUMCreative` folder in the app. Normal chat
+use after that does not require entering shell commands. The MVP still uses background `codex exec`
+and local session ids. Actual model/reasoning readback is shown as unknown with an explicit reason
+because this transport does not report it reliably. Full app-server streaming and Allow/Deny UI
+belong to `HUB-03`, not `HUB-01`.
 
 P01H implements real route methods for status, screenshot, UI tree, action log and visual manifest. It is still intentionally narrow and does not implement tap/gesture automation.
 

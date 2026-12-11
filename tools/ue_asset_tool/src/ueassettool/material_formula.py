@@ -13,6 +13,7 @@ bodies are returned verbatim in ``custom_code``.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 SCHEMA = "ueassettool.material-formula/v1"
@@ -56,6 +57,22 @@ _CALLS: dict[str, tuple[str, tuple[str, ...]]] = {
     "Cosine": ("cos", ("Input",)),
     "Tangent": ("tan", ("Input",)),
     "If": ("if_cmp", ("A", "B", "AGreaterThanB", "AEqualsB", "ALessThanB")),
+}
+
+# UE does not serialize properties equal to the class default, so an
+# unconnected input whose Const* attribute is absent uses these constructor
+# defaults (UMaterialExpression* constructors, UE 5.x).
+_DEFAULTS: dict[tuple[str, str], float] = {
+    ("Add", "A"): 0.0, ("Add", "B"): 1.0,
+    ("Subtract", "A"): 1.0, ("Subtract", "B"): 1.0,
+    ("Multiply", "A"): 0.0, ("Multiply", "B"): 1.0,
+    ("Divide", "A"): 1.0, ("Divide", "B"): 2.0,
+    ("LinearInterpolate", "A"): 0.0, ("LinearInterpolate", "B"): 1.0, ("LinearInterpolate", "Alpha"): 0.5,
+    ("Clamp", "Min"): 0.0, ("Clamp", "Max"): 1.0,
+    ("Power", "Exponent"): 2.0,
+    ("Max", "A"): 0.0, ("Max", "B"): 1.0, ("Min", "A"): 0.0, ("Min", "B"): 1.0,
+    ("Step", "Y"): 0.0, ("Step", "X"): 1.0,
+    ("SmoothStep", "Min"): 0.0, ("SmoothStep", "Max"): 1.0, ("SmoothStep", "Value"): 0.0,
 }
 
 _LEAVES = {
@@ -174,6 +191,9 @@ class _Printer:
         for key in (f"Const{slot}", f"{slot}Default", f"Default{slot}", f"Const{slot}Value"):
             if key in attrs:
                 return format_value(attrs[key])
+        class_default = _DEFAULTS.get((_short(node.get("class")), slot))
+        if class_default is not None:
+            return format_value(class_default)
         return format_value(default) if default is not None else f"<{slot}?>"
 
     # -- printing ------------------------------------------------------
@@ -284,8 +304,10 @@ class _Printer:
         if short in _CALLS:
             name, slots = _CALLS[short]
             args = [self._slot(node, slot, depth) for slot in slots]
-            if short in ("Sine", "Cosine") and attrs.get("Period") not in (None, 0, 0.0):
-                args = [f"{args[0]} * 6.28319 / {format_value(attrs['Period'])}"]
+            # UE Sine/Cosine: sin(x * 2pi / Period); Period defaults to 1, 0 means radians.
+            period = attrs.get("Period", 1.0)
+            if short in ("Sine", "Cosine") and period not in (0, 0.0):
+                args = [f"{args[0]} * 6.28319" + (f" / {format_value(period)}" if period != 1.0 else "")]
             return f"{name}({', '.join(args)})"
         if short == "ComponentMask":
             channels = "".join(axis.lower() for axis in "RGBA" if attrs.get(axis))
@@ -366,6 +388,9 @@ def _function_output_roots(contract: dict[str, Any]) -> list[tuple[str, dict[str
 
 def material_formulas(contract: dict[str, Any], *, inline_depth: int = 6) -> dict[str, Any]:
     """Return statements/outputs/parameters for one material contract."""
+    # Long expression chains recurse once per node; large water materials
+    # exceed the default limit of 1000 Python frames.
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 20000))
     graph = contract.get("graph") or {}
     roots: list[tuple[str, dict[str, Any]]] = [
         (str(item.get("slot")), item)

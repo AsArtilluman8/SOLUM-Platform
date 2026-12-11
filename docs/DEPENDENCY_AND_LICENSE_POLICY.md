@@ -1,89 +1,89 @@
-# DEPENDENCY_AND_LICENSE_POLICY — external code and license rules
+# DEPENDENCY_AND_LICENSE_POLICY — правила использования внешнего кода и лицензий
 
-SOLUM will study proven open-source repositories, but must not blindly copy code or add risky dependencies.
+SOLUM будет изучать проверенные репозитории с открытым кодом, но не должен без разбора копировать код или добавлять рискованные зависимости.
 
-## Reference vs dependency
+## Эталон или зависимость
 
-There are different levels of usage:
-
-```text
-reference only
-small code slice
-adapter layer
-direct dependency
-fork/submodule
-```
-
-Default for most repos:
+Уровни использования:
 
 ```text
-reference only
+только как эталон
+небольшой фрагмент кода
+слой адаптации
+прямая зависимость
+форк / подмодуль
 ```
 
-A direct dependency requires explicit decision.
+Для большинства репозиториев по умолчанию:
 
-## License check rule
+```text
+только как эталон
+```
 
-Before copying code or adding a dependency, agent must check license.
+Прямая зависимость требует явного решения.
 
-Do not add unknown-license code.
+## Проверка лицензии
 
-Do not add GPL/copyleft dependency without explicit user approval and ADR.
+Перед копированием кода или добавлением зависимости агент должен проверить лицензию.
 
-Prefer permissive licenses where possible:
+Не добавляйте код с неизвестной лицензией.
+
+Не добавляйте зависимости под GPL или другой copyleft-лицензией без явного одобрения пользователя и записи об архитектурном решении (ADR).
+
+По возможности предпочитайте разрешительные лицензии и общественное достояние:
 
 - MIT;
 - BSD;
 - Apache-2.0;
 - zlib;
-- public domain where valid.
+- общественное достояние, если этот статус применим.
 
-## Required documentation
+## Обязательная документация
 
-If external repo influences code, write a research note:
+Если внешний репозиторий повлиял на код, оформите исследовательскую заметку:
 
 ```text
 docs/research/NOTE_XXXX_topic.md
 ```
 
-If external code becomes dependency, write ADR:
+Если внешний код становится зависимостью, оформите ADR:
 
 ```text
 docs/decisions/ADR_XXXX_dependency_name.md
 ```
 
-ADR must include:
+В ADR укажите:
 
-- repo name;
-- license;
-- why needed;
-- build impact on Termux/Android;
-- size impact;
-- maintenance risk;
-- alternative considered;
-- integration mode.
+- название репозитория;
+- лицензию;
+- зачем нужна зависимость;
+- влияние на сборку для Termux/Android;
+- влияние на размер;
+- риски сопровождения;
+- рассмотренную альтернативу;
+- способ интеграции.
 
-## Forbidden
+## Запрещено
 
-- Copy large external code without license note.
-- Add GPL/copyleft dependency casually.
-- Import huge framework without Android/Termux build proof.
-- Replace SOLUM architecture with external engine.
-- Paste code from unknown source.
+- Копировать большие объёмы внешнего кода без заметки о лицензии.
+- Добавлять зависимости под GPL или другой copyleft-лицензией без явного одобрения пользователя и ADR.
+- Импортировать крупный фреймворк без подтверждения, что он собирается для Android/Termux.
+- Заменять архитектуру SOLUM внешним движком.
+- Вставлять код из неизвестного источника.
 
-## The Forge / Filament / bgfx rule
+## Правило для The Forge, Filament и bgfx
 
-These are primarily architecture references unless explicitly approved as dependency/slice.
+Используйте их прежде всего как архитектурные эталоны, если явно не одобрено подключение в качестве зависимости или заимствование фрагмента кода.
 
-Use them to study:
+Изучайте в них:
 
-- patterns;
-- architecture;
-- resource management;
-- material model;
-- render graph concepts.
+- шаблоны проектирования;
+- архитектуру;
+- управление ресурсами;
+- модель материалов;
+- принципы построения графа рендеринга.
 
-Do not blindly import whole frameworks.
+Не импортируйте фреймворки целиком без разбора.
 
 ## Чужие ассеты и доноры (ASSET_REFERENCE_POLICY)
 
@@ -99,16 +99,16 @@ Do not blindly import whole frameworks.
   что, когда, каким сравнением подтверждено.
 - Forma (FormFrame) — AGPL-3.0: только идеи, код не копируем.
 
-## Dependency acceptance checklist
+## Чек-лист приёмки зависимости
 
-Before accepting dependency:
+Перед принятием зависимости:
 
 ```text
-[ ] License checked
-[ ] Android/Termux build path understood
-[ ] Size impact acceptable
-[ ] No conflict with SOLUM architecture
-[ ] Diagnostics/test plan exists
-[ ] ADR written
-[ ] User approved if risk is high
+[ ] Лицензия проверена
+[ ] Понятно, как собрать зависимость для Android/Termux
+[ ] Влияние на размер приемлемо
+[ ] Нет конфликта с архитектурой SOLUM
+[ ] Есть план диагностики и тестирования
+[ ] ADR оформлен
+[ ] При высоком риске получено одобрение пользователя
 ```

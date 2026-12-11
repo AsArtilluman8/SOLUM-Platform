@@ -63,6 +63,16 @@ docs/decisions/ADR_XXXX_dependency_name.md
 - рассмотренную альтернативу;
 - способ интеграции.
 
+## Зафиксированная зависимость Anvil: xatlas
+
+- Источник: [jpcy/xatlas](https://github.com/jpcy/xatlas). Версия (нет release-тегов):
+  [`f700c7790aaa030e794b52ba7791a05c085faf0c`](https://github.com/jpcy/xatlas/commit/f700c7790aaa030e794b52ba7791a05c085faf0c).
+- SHA-256 исходного архива GitHub: `57b56dbedab3bf0a487e4c0ed3cc3fe79210d4a008d59a8326af59196a3487eb`.
+- Лицензия MIT: [уведомления xatlas и включённого кода](../third_party/notices/xatlas_MIT.txt).
+  Компилируется только ядро; примеры, viewer и их зависимости не подключаются.
+- [ADR 0008](decisions/ADR_0008_xatlas_dependency.md),
+  [фиксация и проверка хеша в CMake](../tools/creator_core/cmake/Xatlas.cmake).
+
 ## Запрещено
 
 - Копировать большие объёмы внешнего кода без заметки о лицензии.

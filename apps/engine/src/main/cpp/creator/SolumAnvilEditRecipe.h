@@ -5,6 +5,7 @@
 // better than raw indices; raw indices are still accepted for exact replays.
 #include "SolumAnvilEditMesh.h"
 #include "SolumCreatorContract.h"
+#include <algorithm>
 #include <chrono>
 
 namespace solum::creator::anvil {
@@ -295,6 +296,127 @@ inline RecipeResult evalRecipe(const Json& r) {
     }
     out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return out;
+}
+
+// One current recipe, shared by every caller; history holds only validated revisions.
+// Zero-based indices: add inserts before index (size appends); move's `to` is
+// the final index after removal. A same-index move is a no-op, not an undo step.
+class RecipeEdits {
+public:
+    static constexpr unsigned MaxHistory = 32;
+    static constexpr unsigned MaxActions = 64;
+    static constexpr std::size_t MaxBytes = 1024 * 1024;
+
+    explicit RecipeEdits(const Json& recipe) {
+        encodeRecipe(recipe);
+        evalRecipe(recipe);
+        static_cast<Json&>(current_) = ownedCopy(recipe, current_.GetAllocator());
+    }
+
+    const Json& recipe() const { return current_; }
+    std::string encode() const { return encodeRecipe(current_); }
+
+    void apply(const Json& action) {
+        require(action.IsObject() && has(action, "action"), "RECIPE_EDIT_ACTION");
+        const auto kind = string(action["action"], 3, 8);
+        if (kind == "undo" || kind == "redo") {
+            fields(action, {"action"});
+            if (kind == "undo") restore(undo_, redo_, "RECIPE_UNDO_EMPTY");
+            else restore(redo_, undo_, "RECIPE_REDO_EMPTY");
+            return;
+        }
+        if (kind == "add") fields(action, {"action", "target", "index", "value"});
+        else if (kind == "remove") fields(action, {"action", "target", "index"});
+        else if (kind == "move") fields(action, {"action", "target", "index", "to"});
+        else require(false, "RECIPE_EDIT_ACTION");
+        const auto target = string(action["target"], 3, 9);
+        require(target == "ops" || target == "modifiers", "RECIPE_EDIT_TARGET");
+        const auto size = current_[target.c_str()].Size();
+        const bool insert = kind == "add";
+        require(insert || size > 0, "RECIPE_EDIT_INDEX");
+        const auto index = uint(action["index"], 0, insert ? size : size - 1, "RECIPE_EDIT_INDEX");
+        const auto to = kind == "move" ? uint(action["to"], 0, size - 1, "RECIPE_EDIT_INDEX") : index;
+        if (kind == "move" && index == to) return;
+        if (insert) require(size < (target == "ops" ? MaxRecipeOps : 32), "RECIPE_EDIT_LIST_LIMIT");
+
+        rapidjson::Document candidate;
+        auto& alloc = candidate.GetAllocator();
+        candidate.CopyFrom(current_, alloc);
+        auto list = candidate[target.c_str()].GetArray();
+        if (insert) {
+            auto value = ownedCopy(action["value"], alloc);
+            list.PushBack(value, alloc);
+            std::rotate(list.Begin() + index, list.End() - 1, list.End());
+        } else if (kind == "remove") {
+            list.Erase(list.Begin() + index);
+        } else if (index < to) {
+            std::rotate(list.Begin() + index, list.Begin() + index + 1, list.Begin() + to + 1);
+        } else {
+            std::rotate(list.Begin() + to, list.Begin() + index, list.Begin() + index + 1);
+        }
+        // A later step can depend on topology produced by an earlier one.
+        // Reject an invalid candidate before touching either history or current.
+        encodeRecipe(candidate);
+        evalRecipe(candidate);
+        remember(undo_);
+        current_.Swap(candidate);
+        redo_.clear();
+    }
+
+private:
+    using History = std::vector<rapidjson::Document>;
+    rapidjson::Document current_;
+    History undo_, redo_;
+
+    // RapidJSON CopyFrom can retain StringRef/insitu pointers from callers.
+    static Json ownedCopy(const Json& value, rapidjson::Document::AllocatorType& alloc) {
+        Json copy;
+        if (value.IsString()) {
+            copy.SetString(value.GetString(), value.GetStringLength(), alloc);
+        } else if (value.IsArray()) {
+            copy.SetArray();
+            copy.Reserve(value.Size(), alloc);
+            for (const auto& item : value.GetArray()) copy.PushBack(ownedCopy(item, alloc), alloc);
+        } else if (value.IsObject()) {
+            copy.SetObject();
+            for (const auto& member : value.GetObject())
+                copy.AddMember(ownedCopy(member.name, alloc), ownedCopy(member.value, alloc), alloc);
+        } else {
+            copy.CopyFrom(value, alloc);
+        }
+        return copy;
+    }
+
+    static std::string encodeRecipe(const Json& recipe) {
+        rapidjson::StringBuffer buffer;
+        JsonWriter writer(buffer);
+        require(recipe.Accept(writer), "RECIPE_EDIT_ENCODING");
+        require(buffer.GetSize() <= MaxBytes, "RECIPE_EDIT_BYTE_BUDGET");
+        return {buffer.GetString(), buffer.GetSize()};
+    }
+
+    void remember(History& history) {
+        history.emplace_back(); // allocate before swapping the current revision out
+        history.back().Swap(current_);
+        if (history.size() > MaxHistory) history.erase(history.begin());
+    }
+
+    void restore(History& from, History& to, const char* empty) {
+        require(!from.empty(), empty);
+        remember(to);
+        current_.Swap(from.back());
+        from.pop_back();
+    }
+};
+
+// Common stateless transport for editor and MCP: run a batch against the supplied
+// recipe, return a candidate only if the entire batch succeeds. Native callers
+// that already own an editing session can apply individual actions directly.
+inline std::string editRecipe(const Json& recipe, const Json& actions) {
+    require(actions.IsArray() && actions.Size() <= RecipeEdits::MaxActions, "RECIPE_EDIT_ACTIONS");
+    RecipeEdits edits(recipe);
+    for (const auto& action : actions.GetArray()) edits.apply(action);
+    return edits.encode();
 }
 
 inline void writeRecipeResult(JsonWriter& w, const RecipeResult& r, bool withMesh) {

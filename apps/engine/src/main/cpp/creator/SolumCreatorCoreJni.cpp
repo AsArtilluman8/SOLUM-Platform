@@ -1,3 +1,4 @@
+#include "SolumAnvilEditRecipe.h"
 #include "SolumGameplayDocument.h"
 #include "SolumCreatorEngineBindings.h"
 #include <jni.h>
@@ -11,6 +12,13 @@ using namespace solum::creator::game;
 std::mutex sessionsMutex;
 std::map<jlong, std::unique_ptr<Runtime>> sessions;
 jlong nextSession = 0;
+std::map<jlong, std::unique_ptr<anvil::RecipeEdits>> recipeSessions;
+
+anvil::RecipeEdits& recipeSession(jlong handle) {
+    const auto found = recipeSessions.find(handle);
+    require(found != recipeSessions.end(), "RECIPE_SESSION_STALE");
+    return *found->second;
+}
 
 Runtime& session(jlong handle) {
     auto found = sessions.find(handle);
@@ -26,8 +34,8 @@ std::string input(JNIEnv* env, jbyteArray bytes, std::size_t limit) {
     require(!env->ExceptionCheck(), "CREATOR_TRANSPORT_READ_FAILED");
     return result;
 }
-jbyteArray output(JNIEnv* env, const std::string& value) {
-    require(value.size() <= 65536, "CREATOR_TRANSPORT_OUTPUT_BUDGET");
+jbyteArray output(JNIEnv* env, const std::string& value, std::size_t limit = 65536) {
+    require(value.size() <= limit, "CREATOR_TRANSPORT_OUTPUT_BUDGET");
     auto bytes = env->NewByteArray(static_cast<jsize>(value.size()));
     if (bytes && !value.empty())
         env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(value.size()),
@@ -207,4 +215,35 @@ Java_com_solum_engine_creator_SolumGameplayCore_nSubscribe(JNIEnv* env, jclass, 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_solum_engine_creator_SolumGameplayCore_nUnsubscribe(JNIEnv* env, jclass, jlong handle, jlong token) {
     return boundary<jboolean>(env, JNI_FALSE, [&] {return session(handle).unsubscribe(token) ? JNI_TRUE : JNI_FALSE;});
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nOpen(JNIEnv* env, jclass, jbyteArray bytes) {
+    return boundary<jlong>(env, 0, [&] {
+        require(recipeSessions.size() < 4 && nextSession < std::numeric_limits<jlong>::max(),
+                "RECIPE_SESSION_LIMIT");
+        auto recipe = parse(input(env, bytes, anvil::RecipeEdits::MaxBytes), anvil::RecipeEdits::MaxBytes);
+        auto edits = std::make_unique<anvil::RecipeEdits>(recipe);
+        const auto handle = ++nextSession;
+        recipeSessions.emplace(handle, std::move(edits));
+        return handle;
+    });
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nApply(JNIEnv* env, jclass, jlong handle, jbyteArray bytes) {
+    boundary<bool>(env, false, [&] {
+        auto action = parse(input(env, bytes, anvil::RecipeEdits::MaxBytes), anvil::RecipeEdits::MaxBytes);
+        recipeSession(handle).apply(action);
+        return true;
+    });
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nRead(JNIEnv* env, jclass, jlong handle) {
+    return boundary<jbyteArray>(env, nullptr, [&] {
+        return output(env, recipeSession(handle).encode(), anvil::RecipeEdits::MaxBytes);
+    });
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nClose(JNIEnv* env, jclass, jlong handle) {
+    boundary<bool>(env, false, [&] { return recipeSessions.erase(handle) != 0; });
 }

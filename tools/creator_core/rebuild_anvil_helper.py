@@ -10,12 +10,13 @@ names = ("SolumAnvilProfile.h", "SolumAnvilCharacter.h", "SolumAnvilMaterial.h",
          "SolumAnvilOutfit.h", "SolumAnvilHair.h", "SolumAnvilBaseShape.h", "SolumAnvilSkin.h")
 files = [a.SOURCE, *(a.NATIVE / p for p in names), *sorted((a.INCLUDE / "rapidjson").rglob("*.h"))]
 impl = sorted(a.POLY2TRI.rglob("*.cc")); files += impl + sorted(a.POLY2TRI.rglob("*.h"))
-extra = ["-DSOLUM_ANVIL_HAS_POLY2TRI", "-isystem", str(a.POLY2TRI), *map(str, impl)]
+extra = ["-DSOLUM_ANVIL_HAS_POLY2TRI", "-isystem", str(a.POLY2TRI), *map(str, impl)] if impl else []
 c = shutil.which("clang++")
 key = a.sha(json.dumps([subprocess.check_output([c, "--version"], text=True, timeout=5), a.FLAGS, extra,
-                        {str(p.relative_to(a.ROOT)): a.sha(p.read_bytes()) for p in files}], sort_keys=True).encode())
+                        {str(p.relative_to(a.ROOT) if p.is_relative_to(a.ROOT) else p): a.sha(p.read_bytes()) for p in files}], sort_keys=True).encode())
+a.CACHE.mkdir(parents=True, exist_ok=True)
 b = a.CACHE / "native-profile.build"
-r = subprocess.run([c, *a.FLAGS, "-isystem", str(a.INCLUDE), *extra, str(a.SOURCE), "-o", str(b)], capture_output=True)
+r = subprocess.run([c, *a.FLAGS, *a.INCLUDE_FLAGS, *extra, str(a.SOURCE), "-o", str(b)], capture_output=True)
 if r.returncode:
     print(r.stderr.decode()[-4000:]); raise SystemExit(1)
 os.replace(b, a.CACHE / "native-profile")

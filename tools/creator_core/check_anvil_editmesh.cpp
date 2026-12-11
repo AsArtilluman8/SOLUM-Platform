@@ -26,10 +26,16 @@ static void writeObj(const Mesh& m, const std::string& path) {
     const auto t = triangulate(m, 35);
     std::ofstream o(path);
     for (const auto& p : t.pos) o << "v " << p[0] << ' ' << p[1] << ' ' << p[2] << "\n";
+    for (const auto& uv : t.uv) o << "vt " << uv[0] << ' ' << uv[1] << "\n";
     for (const auto& n : t.nrm) o << "vn " << n[0] << ' ' << n[1] << ' ' << n[2] << "\n";
-    for (std::size_t i = 0; i < t.idx.size(); i += 3)
-        o << "f " << t.idx[i] + 1 << "//" << t.idx[i] + 1 << ' ' << t.idx[i + 1] + 1 << "//" << t.idx[i + 1] + 1 << ' '
-          << t.idx[i + 2] + 1 << "//" << t.idx[i + 2] + 1 << "\n";
+    for (std::size_t i = 0; i < t.idx.size(); i += 3) {
+        o << "f";
+        for (std::size_t j = i; j < i + 3; ++j) {
+            const auto v = t.idx[j] + 1;
+            o << ' ' << v << '/' << v << '/' << v;
+        }
+        o << '\n';
+    }
 }
 static void record(const std::string& name, const Mesh& m, double ms, const std::string& dir, bool expectClosed) {
     const auto s = stats(m);
@@ -61,9 +67,45 @@ static void cutAt(Mesh& m, int axis, double c) {
     loopCut(m, a, b, (c - m.verts[a][axis]) / (m.verts[b][axis] - m.verts[a][axis]));
 }
 
+static void checkBoxUv() {
+    // Unequal sides and a non-origin center catch face-size normalization and recentering.
+    Mesh m = box({2, 3, 5}, {7, -4, 9});
+    cutAt(m, 0, 7);
+    const auto t = triangulate(m), rerun = triangulate(m, 180);
+    check(t.pos == rerun.pos && t.idx == rerun.idx && t.uv == rerun.uv,
+          "box UV repeatable and independent of normal smoothing");
+    check(t.uv.size() == t.pos.size(), "one UV per output vertex");
+    if (t.uv.size() != t.pos.size()) return;
+    constexpr double maxRelativeDistortion = 1e-12;
+    for (std::size_t i = 0; i < t.idx.size(); i += 3) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            const auto a = t.idx[i + j], b = t.idx[i + (j + 1) % 3];
+            const double meters = length(t.pos[b] - t.pos[a]);
+            const double uvLength = std::hypot(t.uv[b][0] - t.uv[a][0], t.uv[b][1] - t.uv[a][1]);
+            check(std::abs(uvLength / meters - 1) <= maxRelativeDistortion, "axis-aligned UV distortion");
+        }
+        const auto a = t.idx[i], b = t.idx[i + 1], c = t.idx[i + 2];
+        const double signedArea2 = (t.uv[b][0] - t.uv[a][0]) * (t.uv[c][1] - t.uv[a][1])
+                                 - (t.uv[b][1] - t.uv[a][1]) * (t.uv[c][0] - t.uv[a][0]);
+        check(signedArea2 > 0, "box UV preserves winding on all signed axes");
+    }
+
+    // Two +Z faces, with a coplanar sharp edge (1, 2). The chart coordinates
+    // still match in meters, but each side owns separate UV indices at both ends.
+    Mesh panel{{{3, 4, 0}, {4, 4, 0}, {4, 6, 0}, {3, 6, 0}, {5, 4, 0}, {5, 6, 0}},
+               {{{0, 1, 2, 3}}, {{1, 4, 5, 2}}}, {edgeKey(1, 2)}};
+    const auto seam = triangulate(panel);
+    check(seam.uv == std::vector<Vec2>{{3, 4}, {4, 4}, {4, 6}, {3, 6},
+                                       {4, 4}, {5, 4}, {5, 6}, {4, 6}}, "coplanar box UV in meters");
+    check(seam.idx.size() == 12 && std::all_of(seam.idx.begin(), seam.idx.begin() + 6, [](auto v) { return v < 4; })
+          && std::all_of(seam.idx.begin() + 6, seam.idx.end(), [](auto v) { return v >= 4 && v < 8; }),
+          "sharp edge has independent UV indices on each side");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : ".";
     try {
+        checkBoxUv();
         // 1. Recessed wall panel: inset + negative extrude (the a08 wall detail as direct editing).
         {
             Mesh m;
@@ -265,12 +307,130 @@ int main(int argc, char** argv) {
             check(code({{0, 7}}, .1, 1) == "EDITMESH_BEVEL_EDGE", "non-edge -> EDITMESH_BEVEL_EDGE");
             check(code({}, .1, 1) == "EDITMESH_SELECTION_EMPTY", "empty -> EDITMESH_SELECTION_EMPTY");
             check(m.faces.size() == 6 && m.verts.size() == 8 && stats(m).closed, "failed bevel leaves mesh untouched");
+        }
+        // 15. A two-face ridge may end at the rim, but the rim itself is not a selectable bevel edge.
+        for (unsigned seg : {1u, 3u}) {
+            Mesh m = grid(2, 1, 2, 1);
+            for (auto& p : m.verts) p[1] = -std::abs(p[0]);
+            m.sharp.insert(edgeKey(0, 1));
+            const double ms = timed([&] { bevelEdges(m, {{1, 4}}, .1, seg); });
+            record("15_open_ridge_" + std::to_string(seg), m, ms, dir, false);
+            const auto s = stats(m);
+            check(!s.closed && s.euler == 1 && s.boundaryEdges == 6 + 2 * seg && s.faces == 2 + seg,
+                  "open ridge: strip ends follow the rim");
+            const auto crease = m.sharp.empty() ? edgeKey(0, 1) : *m.sharp.begin();
+            check(m.sharp.size() == 1 &&
+                  std::abs(length(m.verts[crease >> 32] - m.verts[std::uint32_t(crease)]) - (std::sqrt(2.) - .1)) < 1e-9,
+                  "open ridge: boundary crease follows the slid endpoint");
+        }
+        {
+            Mesh m = grid(1, 1, 2, 2);
+            auto expectError = [&](const EdgeList& edges, const std::string& expected) {
+                std::string code = "OK";
+                try { bevelEdges(m, edges, .1, 1); } catch (const std::invalid_argument& ex) { code = ex.what(); }
+                check(code == expected, "open bevel: expected " + expected + ", got " + code);
+            };
+            expectError({{0, 1}}, "EDITMESH_BEVEL_EDGE");
+            m.verts.insert(m.verts.end(), {{0, 1, 0}, {1, 1, 0}});
+            m.faces.push_back({{1, 9, 10}});  // disconnected fan sharing the selected endpoint
+            expectError({{1, 4}}, "EDITMESH_BEVEL_NONMANIFOLD");
+            check(m.verts.size() == 11 && m.faces.size() == 5, "rejected open bevel leaves mesh untouched");
+        }
+        {
+            Mesh m = grid(1, 1, 2, 1);
+            m.faces[1].v = {1, 2, 5};
+            m.faces.push_back({{1, 5, 4}});
+            m.verts[5][1] = .25;
+            bevelEdges(m, {{1, 4}, {1, 5}}, .05, 3);
+            const auto s = stats(m);
+            check(!s.closed && s.euler == 1 && s.faces == 9 && !triangulate(m).idx.empty(),
+                  "open three-face fan with two bevels: no cap across the rim");
+        }
+        // 16. Single edge at flat valence-4 ends, including a mixed open/closed fan pair.
+        for (unsigned seg : {1u, 2u, 3u, 16u}) {
             Mesh open = grid(1, 1, 2, 2);
-            const auto openVerts = open.verts.size();
-            std::string c = "OK";  // inner edge 1-4 of a 2x2 grid: vertex 1 lies on the open border
-            try { bevelEdges(open, {{1, 4}}, .1, 1); } catch (const std::invalid_argument& ex) { c = ex.what(); }
-            check(c == "EDITMESH_BEVEL_OPEN_VERTEX", "open-border vertex -> EDITMESH_BEVEL_OPEN_VERTEX, got " + c);
-            check(open.verts.size() == openVerts, "rejected open bevel leaves mesh untouched");
+            bevelEdges(open, {{4, 1}}, .1, seg);
+            const auto os = stats(open);
+            check(os.euler == 1 && !os.closed && os.boundaryEdges == 8 + seg && os.faces == 4 + seg &&
+                  std::abs(os.area - 1) < 1e-9 && !triangulate(open).idx.empty(), "flat grid with one open endpoint");
+
+            Mesh rimFan = grid(1, 1, 2, 2);
+            rimFan.faces[1].v = {1, 2, 5};
+            rimFan.faces.push_back({{1, 5, 4}});  // three faces at the boundary vertex 1
+            bevelEdges(rimFan, {{1, 4}}, .1, seg);
+            const auto rs = stats(rimFan);
+            check(rs.euler == 1 && !rs.closed && rs.faces == 5 + seg &&
+                  std::abs(rs.area - 1) < 1e-9 && !triangulate(rimFan).idx.empty(), "flat three-face boundary fan");
+
+            Mesh closed = grid(1, 1, 3, 2);
+            // Split a quad diagonally, so vertex 5 has valence 5 with an oblique wing.
+            closed.faces[1].v = {1, 2, 5};
+            closed.faces.push_back({{2, 6, 5}});
+            solidify(closed, .2);
+            const auto before = stats(closed);
+            bevelEdges(closed, {{5, 6}}, .1, seg);
+            const auto cs = stats(closed);
+            check(cs.euler == 2 && cs.closed && cs.faces == before.faces + seg &&
+                  std::abs(cs.area - before.area) < 1e-9 && std::abs(cs.volume - before.volume) < 1e-9 &&
+                  !triangulate(closed).idx.empty(), "flat closed mesh: no cap, unchanged area and volume");
+        }
+        // 17. lint: a deliberately broken mesh shows all five defect kinds, each with its face index.
+        {
+            const auto faceOf = [](const LintReport& r, const std::string& code) {
+                for (const auto& f : r.findings)
+                    if (f.code == code) return long(f.face);
+                return -1L;
+            };
+            check(lint(box({1, 1, 1})).clean(), "lint: clean box has no findings");
+            check(lint(grid(1, 1, 3, 2)).count("EDITMESH_FLIPPED_NORMAL") == 0, "lint: open grid not flipped");
+
+            Mesh m = box({1, 1, 1});
+            std::reverse(m.faces[2].v.begin(), m.faces[2].v.end());  // 2: flipped
+            const auto add = [&](std::initializer_list<Vec3> pts) {
+                Face f;
+                for (const auto& p : pts) {
+                    f.v.push_back(std::uint32_t(m.verts.size()));
+                    m.verts.push_back(p);
+                }
+                m.faces.push_back(f);
+            };
+            add({{3, 0, 0}, {4, 0, 0}, {3, 1, 0}});  // 6: lone triangle, 3 open edges
+            const auto p = std::uint32_t(m.verts.size());  // 7..9: three fins on one edge
+            m.verts.insert(m.verts.end(), {{6, 0, 0}, {7, 0, 0}, {6.5, 1, 0}, {6.5, -1, 0}, {6.5, 0, 1}});
+            m.faces.push_back({{p, p + 1, p + 2}});
+            m.faces.push_back({{p + 1, p, p + 3}});
+            m.faces.push_back({{p, p + 1, p + 4}});
+            add({{9, 0, 0}, {10, 0, 0}, {11, 0, 0}});           // 10: collinear -> degenerate
+            add({{12, 0, 0}, {12.00005, 0, 0}, {12, .00005, 0}});  // 11: 0.05 mm -> below MinFeature
+            const auto r = lint(m);
+            for (const auto& f : r.findings) std::printf("lint %-28s face=%u\n", f.code.c_str(), f.face);
+            check(r.count("EDITMESH_FLIPPED_NORMAL") == 1 && faceOf(r, "EDITMESH_FLIPPED_NORMAL") == 2, "lint: flipped face 2");
+            check(r.count("EDITMESH_NON_MANIFOLD_EDGE") == 1 && faceOf(r, "EDITMESH_NON_MANIFOLD_EDGE") == 7,
+                  "lint: non-manifold edge at face 7");
+            check(r.count("EDITMESH_DEGENERATE_FACE") == 1 && faceOf(r, "EDITMESH_DEGENERATE_FACE") == 10,
+                  "lint: degenerate face 10");
+            check(r.count("EDITMESH_BELOW_MIN_FEATURE") == 1 && faceOf(r, "EDITMESH_BELOW_MIN_FEATURE") == 11,
+                  "lint: below MinFeature face 11");
+            check(r.count("EDITMESH_OPEN_EDGE") == 15 && faceOf(r, "EDITMESH_OPEN_EDGE") == 6, "lint: 15 open edges from face 6");
+            check(r.count("EDITMESH_OPEN_EDGE") == r.stats.boundaryEdges &&
+                  r.count("EDITMESH_NON_MANIFOLD_EDGE") == r.stats.nonManifoldEdges, "lint agrees with stats()");
+            for (const auto& f : r.findings) check(f.face < m.faces.size(), "lint: finding has a face index");
+
+            Mesh inside = box({1, 1, 1});
+            for (auto& f : inside.faces) std::reverse(f.v.begin(), f.v.end());
+            check(lint(inside).count("EDITMESH_FLIPPED_NORMAL") == 6, "lint: inside-out box -> 6 flipped faces");
+
+            Mesh openFlip = grid(1, 1, 3, 1);
+            std::reverse(openFlip.faces[0].v.begin(), openFlip.faces[0].v.end());
+            const auto of = lint(openFlip);
+            check(of.count("EDITMESH_FLIPPED_NORMAL") == 1 && faceOf(of, "EDITMESH_FLIPPED_NORMAL") == 0,
+                  "lint: open grid minority face flipped");
+
+            Mesh bad = box({1, 1, 1});
+            bad.faces.push_back({{0, 1, 99}});
+            const auto br = lint(bad);
+            check(br.count("EDITMESH_FACE_INDEX") == 1 && faceOf(br, "EDITMESH_FACE_INDEX") == 6 &&
+                  br.count("EDITMESH_FLIPPED_NORMAL") == 0, "lint: bad index reported, not crashed");
         }
     } catch (const std::exception& e) {
         std::cerr << "EXCEPTION " << e.what() << "\n";

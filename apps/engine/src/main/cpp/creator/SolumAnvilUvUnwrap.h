@@ -10,8 +10,12 @@
 
 namespace solum::creator::uv {
 namespace em = solum::creator::editmesh;
+using em::operator+;
+using em::operator-;
+using em::operator*;
 
 constexpr std::size_t MaxUvTriangles = 200000;
+constexpr std::uint32_t NoChart = UINT32_MAX;  // vertex of a face xatlas ignored (zero area)
 
 struct UnwrapOptions {
     std::uint32_t resolution = 1024;  // target atlas side, texels
@@ -80,12 +84,13 @@ inline Unwrap unwrap(const em::Mesh& m, const UnwrapOptions& o = {}) {
     out.chartCount = atlas->chartCount;
     for (std::uint32_t i = 0; i < mesh.vertexCount; ++i) {
         const auto& v = mesh.vertexArray[i];
-        em::need(v.xref < m.verts.size() && v.atlasIndex >= 0 && std::uint32_t(v.atlasIndex) < out.atlasCount &&
-                 v.chartIndex >= 0, "UV_VERTEX_MAPPING");
+        // xatlas leaves vertices of ignored (zero-area) faces outside every chart: index -1.
+        em::need(v.xref < m.verts.size() && v.atlasIndex >= -1 && v.atlasIndex < std::int32_t(out.atlasCount) &&
+                 v.chartIndex >= -1, "UV_VERTEX_MAPPING");
         out.pos.push_back(m.verts[v.xref]);
         out.xref.push_back(v.xref);
-        out.chart.push_back(std::uint32_t(v.chartIndex));
-        out.atlas.push_back(std::uint32_t(v.atlasIndex));
+        out.chart.push_back(v.chartIndex < 0 ? NoChart : std::uint32_t(v.chartIndex));
+        out.atlas.push_back(v.atlasIndex < 0 ? NoChart : std::uint32_t(v.atlasIndex));
         out.texel.push_back({double(v.uv[0]), double(v.uv[1])});
         out.uv.push_back({double(v.uv[0]) / out.width, double(v.uv[1]) / out.height});
     }
@@ -142,6 +147,12 @@ inline Quality measure(const Unwrap& u) {
     double total3 = 0, totalUv = 0;
     for (std::size_t t = 0; t < q.triangles; ++t) {
         const auto i0 = u.idx[3 * t], i1 = u.idx[3 * t + 1], i2 = u.idx[3 * t + 2];
+        if (u.chart[i0] == NoChart || u.chart[i1] == NoChart || u.chart[i2] == NoChart) {
+            // Ignored by xatlas: acceptable only for a truly zero-area triangle.
+            bad[t] = 1;
+            if (em::length(em::cross(u.pos[i1] - u.pos[i0], u.pos[i2] - u.pos[i0])) > 1e-15) ++q.invalid;
+            continue;
+        }
         bool ok = u.chart[i0] == u.chart[i1] && u.chart[i0] == u.chart[i2] &&
                   u.atlas[i0] == u.atlas[i1] && u.atlas[i0] == u.atlas[i2];
         for (auto i : {i0, i1, i2})

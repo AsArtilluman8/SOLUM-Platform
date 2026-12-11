@@ -44,7 +44,7 @@ if [[ "$1" != manifold ]]; then
 fi
 if [[ "$1" == host ]]; then
     cmake -G Ninja -S tools/creator_core -B "$build" -DCMAKE_BUILD_TYPE=Release "${xatlas_args[@]}"
-    cmake --build "$build" --target check_xatlas --parallel 3
+    cmake --build "$build" --target check_xatlas check_anvil_uv_unwrap --parallel 3
     ctest --test-dir "$build" --output-on-failure
     exit
 fi

@@ -1,0 +1,6 @@
+{"expect": "reject", "code_suffix": "_OP1", "recipe": {
+  "schema": "solum.anvil.mesh_recipe", "version": 1,
+  "base": {"primitive": "box", "size": [1, 1, 1], "center": [0, 0, 0]},
+  "ops": [{"op": "subdivide", "levels": 1}, {"op": "inset", "faces": {"indices": [0]}, "amount": 0.6}],
+  "modifiers": []
+}}

@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix='solum-editor-shell-') as folder:
         if compile.returncode:raise RuntimeError('EDITOR_SHELL_COMPILE_SEE_LOG')
         os.replace(temp/'shell',binary);cache.write_text(cpp_key)
     try:
-        run=subprocess.run([str(binary),str(temp/'EditorShell.qml'),str(OUT)]+(['--loading-only'] if args.loading_only else []),env=env,capture_output=True,text=True,timeout=90)
+        run=subprocess.run([str(binary),str(temp/'EditorShell.qml'),str(OUT)]+(['--loading-only'] if args.loading_only else []),env=env,capture_output=True,text=True,timeout=60 if args.loading_only else 150)
     except subprocess.TimeoutExpired as error:
         def decoded(value):return value.decode(errors='replace') if isinstance(value,bytes) else value or ''
         (OUT/'trace.txt').write_text((decoded(error.stdout)+decoded(error.stderr))[-30000:])

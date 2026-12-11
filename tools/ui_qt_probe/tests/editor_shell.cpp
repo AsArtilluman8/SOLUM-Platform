@@ -1228,10 +1228,14 @@ int main(int argc,char** argv) {
         }
         ++stage;
     });
-    // Expanded suite now includes six typed-codec executions and 46 UI stages.
-    // Recorded stage43~13s/stage44~14s showed forward progress, not a deadlock.
-    // Keep per-gesture bounds unchanged; budget the entire UI journey separately.
-    // Additional 80 real-popup layout cases are bounded separately from gestures.
-    timer.start(80);QTimer::singleShot(45000,&app,[]{QCoreApplication::exit(5);});
+    // The full suite includes 80 popup layouts and screenshot captures. Its slower
+    // host budget must not relax the focused run or any individual assertion.
+    timer.start(80);
+    QTimer::singleShot(loadingOnly ? 45000 : 120000, &app, [&] {
+        std::cerr << "SHELL_WATCHDOG stage=" << stage
+                  << " popup=" << popupCase << "/" << popupNames.size() * popupSizes.size()
+                  << " resources_step=" << resourcesPreviewStep << '\n';
+        QCoreApplication::exit(5);
+    });
     return app.exec();
 }

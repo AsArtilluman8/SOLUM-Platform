@@ -47,15 +47,26 @@ Java compilation, C++ syntax-only, все17 native signatures против сг�
 header, constructor descriptor Result DTO, реальный Java fail-closed при отсутствующей библиотеке.
 Receipt: `_work/creator_core_checks/jni_source/receipt.json`.
 
-Не проверены: NDK shared-library linkage, загрузка `.so` в Android, JNI execution,
+Проверка NDK shared-library linkage выделена ниже. Не проверены: загрузка `.so` в Android, JNI execution,
 Activity lifecycle, scene/physics/VFX bindings. Они не становятся PASS от syntax-check.
 
-## Будущая сборка — НЕ запускать в текущей source-only mission
+## Изолированная сборка creator и smoke-тест xatlas
 
-`tools/creator_core/CMakeLists.txt` задаёт отдельный Android target. При будущей authority нужны
-NDK toolchain, ABI arm64-v8a и platform android-26 (текущий app minSdk26),
-`SOLUM_RAPIDJSON_INCLUDE` на имеющиеся лицензированные headers, проверенная STL strategy.
-Не скачивать зависимости и не подменять существующий libc++_shared из другого NDK молча.
+Из корня engine, на Ubuntu x86_64:
+
+```bash
+bash tools/creator_core/check_xatlas.sh host
+bash tools/creator_core/check_xatlas.sh ndk
+bash tools/creator_core/check_xatlas.sh manifold
+bash tools/creator_core/check_xatlas.sh android
+```
+
+Host smoke-тест вызывает xatlas на индексированном квадрате и проверяет UV и связь с
+исходными вершинами. Android-проверка собирает creator с Manifold и xatlas под
+arm64-v8a / API 26 со статической libc++ и проверяет ELF-заголовок `.so`. Шаг `ndk`
+загружает архив r27c и извлекает в `_work` только файлы для проверки arm64; с готовым NDK можно пропустить этот шаг и задать
+`ANDROID_NDK_HOME`. Для сборки нужны CMake, Ninja, компилятор C++, curl, unzip,
+Python 3, readelf (binutils) и заголовки `rapidjson-dev`. Это не проверка runtime и не сборка APK.
 
 Настроить `SOLUM_CREATOR_PACKAGING_DIR` на
 `_work/creator_core_artifacts/packaging`; build выдаст
@@ -67,5 +78,4 @@ NDK toolchain, ABI arm64-v8a и platform android-26 (текущий app minSdk26
 
 Сейчас Gradle не изменён: копирование C++ **не включает эту библиотеку** в следующий APK.
 Java source войдёт в обычную будущую компиляцию, но без проверенной `.so` available=false.
-Эта граница намеренная: owner запретил сборку/установку сейчас; отсутствующую библиотеку
-нельзя выдавать за уже подключённую игровую функцию.
+Изолированную сборку нельзя выдавать за уже подключённую игровую функцию.

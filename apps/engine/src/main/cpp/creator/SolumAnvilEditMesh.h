@@ -18,6 +18,7 @@
 
 namespace solum::creator::editmesh {
 
+using Vec2 = std::array<double, 2>;
 using Vec3 = std::array<double, 3>;
 inline Vec3 operator+(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
 inline Vec3 operator-(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
@@ -929,18 +930,23 @@ inline void solidify(Mesh& m, double thickness) {
     m.validate();
 }
 
-// ---------------------------------------------------------------- output: triangles with split normals
+// ---------------------------------------------------------------- output: triangles with split normals and UVs
 struct TriMesh {
     std::vector<Vec3> pos, nrm;
     std::vector<std::uint32_t> idx, group;  // group per triangle
+    std::vector<Vec2> uv;  // one per pos, in mesh-local meters; not packed into an atlas
 };
+inline int dominantAxis(const Vec3& n) {
+    int ax = 0;  // ties (including a zero normal): X, then Y, then Z
+    for (int k = 1; k < 3; ++k)
+        if (std::abs(n[k]) > std::abs(n[ax])) ax = k;
+    return ax;
+}
 inline std::vector<std::array<std::uint32_t, 3>> triangulateFace(const Mesh& m, const Face& f) {
     std::vector<std::array<std::uint32_t, 3>> out;
     if (f.v.size() == 3) return {{f.v[0], f.v[1], f.v[2]}};
     const auto n = faceNormal(m, f);
-    int ax = 0;
-    for (int k = 1; k < 3; ++k)
-        if (std::abs(n[k]) > std::abs(n[ax])) ax = k;
+    const int ax = dominantAxis(n);
     const int u = (ax + 1) % 3, w = (ax + 2) % 3;
     const double s = n[ax] >= 0 ? 1 : -1;
     std::vector<std::uint32_t> poly = f.v;
@@ -1003,12 +1009,19 @@ inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35) {
     for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
         const auto& fv = m.faces[fi].v;
         const auto start = std::uint32_t(t.pos.size());
+        const int ax = dominantAxis(fn[fi]);
+        const int u = (ax + 1) % 3, w = (ax + 2) % 3;
+        const double sign = fn[fi][ax] < 0 ? -1 : 1;
+        // Per-face corners already have independent indices: never weld UVs across sharp
+        // edges, even if a coplanar crease has identical coordinates on both sides.
+        // Non-sharp faces on the same signed axis agree in UV space.
         for (auto v : fv) {
             Vec3 n{0, 0, 0};
             for (auto g : vFaces[v])
                 if (dot(fn[g], fn[fi]) >= cosLimit && (creaseNb.empty() || g == fi || !sharesCrease(v, fi, g))) n = n + fn[g];
             t.pos.push_back(m.verts[v]);
             t.nrm.push_back(normalized(n));
+            t.uv.push_back({m.verts[v][u], sign * m.verts[v][w]});
         }
         for (const auto& tri : triangulateFace(m, m.faces[fi])) {
             for (auto v : tri)

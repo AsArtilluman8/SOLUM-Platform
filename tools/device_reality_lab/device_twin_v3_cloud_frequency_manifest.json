@@ -1,0 +1,17 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R27_CLOUD_STATIC_DIRTY_FREQUENCY_REUSE",
+  "declaredVariable": "STATIC_VALIDATED_COMPLETE_CLOUDFRAME_REUSE_INSTEAD_OF_THREE_CURRENT_VIEWS",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinCloudFrequencyExperiment*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinCloudFrequencyExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": { "sceneEntityDelta": 0, "sceneRenderableDelta": 0 },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

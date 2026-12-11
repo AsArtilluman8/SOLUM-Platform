@@ -1,0 +1,29 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CLOUD_MOMENT_LIGHTING_V1_CORRECTED_HYBRID",
+  "declaredVariable": "EIGHT_NODE_COHERENCE_CERTIFIED_MOMENT_LIGHTING_WITH_EXACT_SOURCE_FALLBACK_FOR_COMPLEX_INTERVALS",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [],
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinHeadlessRunner*.class",
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [
+    {
+      "source": "_work/research_cache/fast_optimization/cloud_moment_lighting_v1_corrected/cloud_composite_mobile.filamat",
+      "target": "env/p63/cloud_composite_mobile.filamat",
+      "sha256": "70b0ed2f7039dd67c9fb432724c7818a45e0bd7018ad5b31be4dfcf75cfc3b6d"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "",
+  "experimentConfig": {},
+  "requireExperimentEffective": false,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

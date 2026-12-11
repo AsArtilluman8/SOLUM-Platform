@@ -1,0 +1,51 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "QUINN_EQUIPMENT_DESTRUCTIVE_COST_ORACLE_V1",
+  "declaredVariable": "ONE_QUINN_OR_EQUIPMENT_RENDERABLE_CLASS_REMOVED_PER_SAME_PROCESS_WINDOW",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinCharacterCostExperiment*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinCharacterCostExperiment",
+  "experimentConfig": {
+    "finalMode": "KEEP_SWORD"
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": -3,
+    "sceneRenderableDelta": -3,
+    "experimentExact": {
+      "oracleOnly": true,
+      "productionAcceptable": false,
+      "assetNamesUsedForSelection": true,
+      "requested": true,
+      "actual": true,
+      "effective": true,
+      "healthy": true,
+      "fallback": false,
+      "duplicateExecution": 0,
+      "finalMode": "KEEP_SWORD",
+      "finalChangedCount": 3,
+      "restorePreflightPassed": true,
+      "tournamentComplete": true,
+      "sceneEntityDelta": -3,
+      "sceneRenderableDelta": -3,
+      "resourcesResident": true,
+      "geometryUnchanged": true,
+      "materialsUnchanged": true,
+      "renderScaleUnchanged": true
+    }
+  },
+  "scenario": {
+    "id": "CAMERA_ORBIT",
+    "deltaSeconds": 0.0,
+    "centerX": 0.0,
+    "centerY": 3.3,
+    "centerZ": 0.0,
+    "eyeY": 3.3,
+    "radius": 3.6,
+    "startDegrees": 0.0,
+    "degreesPerFrame": 0.0
+  }
+}

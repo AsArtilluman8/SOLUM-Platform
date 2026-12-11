@@ -1,0 +1,200 @@
+#version 450
+
+// PROBE only: semantic motion-aware Tessera. Persistent data is a world-space
+// material/light basis, never a previous screen RGB value. Camera/view residual
+// and the moving foreground are evaluated CURRENT in SOURCE and candidate.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(constant_id = 0) const uint TEST_MODE = 22u;
+
+layout(std430, binding = 0) buffer OracleData {
+    uint words[];
+} data;
+layout(binding = 1) uniform sampler2D materialA;
+layout(binding = 2) uniform sampler2D materialB;
+layout(binding = 3) uniform sampler2D materialC;
+
+layout(push_constant) uniform TesseraPush {
+    uint frame;
+    uint scenario;
+    uint parity;
+    uint generation;
+} pc;
+
+const uint PIXEL_COUNT = 512u * 512u;
+const uint SURFACE_COUNT = 256u * 256u;
+const uint RECORD_WORDS = 12u;
+const uint SOURCE_OUTPUT = 1048576u;
+const uint CANDIDATE_OUTPUT = SOURCE_OUTPUT + PIXEL_COUNT;
+const uint SOURCE_RECEIPT = CANDIDATE_OUTPUT + PIXEL_COUNT;
+const uint CANDIDATE_RECEIPT = SOURCE_RECEIPT + PIXEL_COUNT;
+const uint UPDATE_RECEIPT = CANDIDATE_RECEIPT + PIXEL_COUNT;
+
+struct StableBasis {
+    vec3 normal;
+    float roughness;
+    vec3 albedo;
+    float ao;
+    vec3 irradiance;
+};
+
+uint hashBits(uint v) {
+    v ^= v >> 16;
+    v *= 0x7feb352du;
+    v ^= v >> 15;
+    v *= 0x846ca68bu;
+    return v ^ (v >> 16);
+}
+
+StableBasis evaluateStableBasis(uint surfaceId) {
+    uvec2 cell = uvec2(surfaceId & 255u, surfaceId >> 8u);
+    vec2 uv = (vec2(cell) + vec2(0.37, 0.63)) / 256.0;
+    vec4 accum = vec4(0.0);
+    // Representative stable material filtering. Both SOURCE and the cache producer
+    // execute this exact function; candidate consumers never substitute a cheaper look.
+    for (uint i = 0u; i < 4u; ++i) {
+        vec2 d = vec2(float(i * 13u + 3u), float(i * 7u + 5u)) / 1024.0;
+        accum.xy += textureLod(materialA, uv + d, 0.0).rg;
+        accum.z += textureLod(materialB, uv - d.yx, 0.0).r;
+        accum.w += textureLod(materialC, uv + vec2(d.y, -d.x), 0.0).r;
+    }
+    accum *= 0.25;
+    StableBasis s;
+    s.normal = normalize(vec3(accum.xy * 2.0 - 1.0, accum.z + 0.35));
+    s.roughness = clamp(0.14 + accum.w * 0.72, 0.08, 0.92);
+    s.albedo = vec3(accum.x, accum.z, accum.y) * vec3(0.82, 0.91, 0.76) + 0.04;
+    s.ao = 0.55 + 0.45 * accum.w;
+    vec3 n = s.normal;
+    s.irradiance = max(vec3(0.55, 0.65, 0.75)
+        + vec3(0.12, 0.09, 0.07) * n.y
+        + vec3(0.08, 0.11, 0.16) * n.z
+        + vec3(-0.04, 0.02, 0.05) * n.x
+        + vec3(0.08, 0.04, 0.02) * (n.y*n.x)
+        + vec3(0.03, 0.05, 0.07) * (n.y*n.z)
+        + vec3(0.07, 0.04, 0.03) * (3.0*n.z*n.z-1.0)
+        + vec3(0.02, 0.05, 0.04) * (n.z*n.x)
+        + vec3(0.06, 0.03, 0.02) * (n.x*n.x-n.y*n.y), vec3(0.0));
+    return s;
+}
+
+void storeBasis(uint id, StableBasis s) {
+    uint p = id * RECORD_WORDS;
+    data.words[p+0u] = floatBitsToUint(s.normal.x);
+    data.words[p+1u] = floatBitsToUint(s.normal.y);
+    data.words[p+2u] = floatBitsToUint(s.normal.z);
+    data.words[p+3u] = floatBitsToUint(s.roughness);
+    data.words[p+4u] = floatBitsToUint(s.albedo.x);
+    data.words[p+5u] = floatBitsToUint(s.albedo.y);
+    data.words[p+6u] = floatBitsToUint(s.albedo.z);
+    data.words[p+7u] = floatBitsToUint(s.ao);
+    data.words[p+8u] = floatBitsToUint(s.irradiance.x);
+    data.words[p+9u] = floatBitsToUint(s.irradiance.y);
+    data.words[p+10u] = floatBitsToUint(s.irradiance.z);
+    data.words[p+11u] = pc.generation;
+}
+
+StableBasis loadBasis(uint id, out bool valid) {
+    uint p = id * RECORD_WORDS;
+    StableBasis s;
+    s.normal = uintBitsToFloat(uvec3(data.words[p], data.words[p+1u], data.words[p+2u]));
+    s.roughness = uintBitsToFloat(data.words[p+3u]);
+    s.albedo = uintBitsToFloat(uvec3(data.words[p+4u], data.words[p+5u], data.words[p+6u]));
+    s.ao = uintBitsToFloat(data.words[p+7u]);
+    s.irradiance = uintBitsToFloat(uvec3(data.words[p+8u], data.words[p+9u], data.words[p+10u]));
+    valid = data.words[p+11u] == pc.generation;
+    return s;
+}
+
+ivec2 cameraOffset() {
+    if (pc.scenario == 0u) return ivec2(0);
+    int f = int(pc.frame);
+    if (pc.scenario == 2u) {
+        int leg = f % 16;
+        int signedStep = leg <= 8 ? leg : 16 - leg;
+        return ivec2(signedStep * 7, signedStep * 3);
+    }
+    return ivec2(f * 7, f * 3);
+}
+
+uint surfaceForPixel(uvec2 pixel) {
+    ivec2 world = (ivec2(pixel) + cameraOffset()) & ivec2(511);
+    uvec2 cell = uvec2(world) >> 1u;
+    return cell.y * 256u + cell.x;
+}
+
+bool dynamicPixel(uvec2 pixel) {
+    if (pc.scenario != 3u) return false;
+    int cx = 72 + int((pc.frame * 29u) % 368u);
+    int cy = 256 + int(((pc.frame * 17u) % 129u)) - 64;
+    ivec2 d = ivec2(pixel) - ivec2(cx, cy);
+    return abs(d.x) < 48 && abs(d.y) < 80;
+}
+
+vec3 resolveCurrent(StableBasis s, uint pixelIndex, bool dynamic) {
+    float phase = float(pc.frame) * 0.071;
+    vec3 view = normalize(vec3(sin(phase) * 0.72 + 0.08, 0.28 + cos(phase)*0.09, 1.0));
+    vec3 light = normalize(vec3(0.22, 0.81, 0.43));
+    vec3 h = normalize(view + light);
+    float nl = max(dot(s.normal, light), 0.0);
+    float nv = max(dot(s.normal, view), 0.001);
+    float nh = max(dot(s.normal, h), 0.0);
+    float lh = max(dot(light, h), 0.0);
+    float a = s.roughness * s.roughness;
+    float a2 = a*a;
+    float denom = nh*nh*(a2-1.0)+1.0;
+    float distribution = a2 / max(3.14159265*denom*denom, 0.0001);
+    float visibility = 0.5 / max(nl*sqrt(nv*nv*(1.0-a2)+a2)
+        + nv*sqrt(nl*nl*(1.0-a2)+a2), 0.0001);
+    vec3 f0 = mix(vec3(0.04), s.albedo, dynamic ? 0.18 : 0.04);
+    vec3 fresnel = f0 + (1.0-f0)*pow(1.0-lh, 5.0);
+    float currentShadow = ((pixelIndex + pc.frame*19u) & 31u) < 9u ? 0.28 : 1.0;
+    vec3 color = s.albedo*s.irradiance*s.ao
+        + (s.albedo/3.14159265 + distribution*visibility*fresnel)*nl*currentShadow;
+    if (dynamic) {
+        float pulse = 0.82 + 0.18*sin(float(pixelIndex & 63u)*0.17 + phase*7.0);
+        color = color.bgr * vec3(1.08, 0.72, 0.86) * pulse;
+    }
+    return color;
+}
+
+uint packColor(vec3 color) {
+    uvec3 c = uvec3(round(clamp(color, vec3(0.0), vec3(1.0)) * 255.0));
+    return c.r | (c.g << 8u) | (c.b << 16u) | 0xff000000u;
+}
+
+void main() {
+    uint invocation = gl_GlobalInvocationID.x;
+    if (TEST_MODE == 23u) {
+        if (invocation < SURFACE_COUNT) {
+            storeBasis(invocation, evaluateStableBasis(invocation));
+            data.words[UPDATE_RECEIPT + invocation] = 0u;
+        }
+        return;
+    }
+    if (TEST_MODE == 24u) {
+        if (invocation < SURFACE_COUNT && (invocation & 1u) == pc.parity) {
+            storeBasis(invocation, evaluateStableBasis(invocation));
+            data.words[UPDATE_RECEIPT + invocation] = pc.frame + 1u;
+        }
+        return;
+    }
+    if (invocation >= PIXEL_COUNT) return;
+    uvec2 pixel = uvec2(invocation & 511u, invocation >> 9u);
+    uint surfaceId = surfaceForPixel(pixel);
+    bool dynamic = dynamicPixel(pixel);
+    StableBasis basis;
+    uint receipt;
+    if (TEST_MODE == 22u || dynamic) {
+        basis = evaluateStableBasis(dynamic ? hashBits(surfaceId ^ pc.frame) & 65535u : surfaceId);
+        receipt = dynamic ? 2u : 1u; // CURRENT dynamic / CURRENT stable SOURCE.
+    } else {
+        bool valid;
+        basis = loadBasis(surfaceId, valid);
+        if (!valid) basis = evaluateStableBasis(surfaceId);
+        receipt = valid ? 4u : 8u; // semantic stable basis / fail-closed CURRENT.
+    }
+    uint packed = packColor(resolveCurrent(basis, invocation, dynamic));
+    uint outputBase = TEST_MODE == 22u ? SOURCE_OUTPUT : CANDIDATE_OUTPUT;
+    uint receipts = TEST_MODE == 22u ? SOURCE_RECEIPT : CANDIDATE_RECEIPT;
+    data.words[outputBase + invocation] = packed;
+    data.words[receipts + invocation] = receipt;
+}

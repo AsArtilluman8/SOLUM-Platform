@@ -1,0 +1,46 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "TESSERA_SHADOW_PAGE_VALUE_INSTRUMENT_V1",
+  "declaredVariable": "ORIGINAL_SHADOW_PLUS_ONE_ROTATING_CAPABILITY_CLASS_SCRATCH_RASTER",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinShadowPageValueExperiment*.class"
+  ],
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/runtime/SolumDeviceTwinHeadlessRunner*.class",
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [
+    {
+      "source": "_work/filament_v1714_patchcheck/out/cmake-filament-jni-arm64-v5/libfilament-jni.shadow-page-value-v1.stripped.so",
+      "target": "libfilament-jni.so",
+      "sha256": "786dee852ac0043c7e7b7c22faf1f2cd8354615b43366acbcaf67d8cad6e6957"
+    }
+  ],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinShadowPageValueExperiment",
+  "experimentConfig": {
+    "diagnosticOnly": true,
+    "shadowPageSize": 128,
+    "rotatingCapabilityClasses": 4
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": {
+    "id": "CAMERA_ORBIT",
+    "deltaSeconds": 0.016666667,
+    "centerX": 0.0,
+    "centerY": 1.2,
+    "centerZ": -2.0,
+    "eyeY": 6.5,
+    "radius": 40.0,
+    "startDegrees": 0.0,
+    "degreesPerFrame": 0.35
+  }
+}

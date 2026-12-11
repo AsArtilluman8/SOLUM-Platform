@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SOLUM — черновик камеры</title>
+<style>
+body{margin:0;background:#15191d;color:#e6eaed;font:14px system-ui}main{max-width:1050px;margin:auto;padding:14px}h1{font-size:19px;font-weight:500}p{color:#abb8c0;line-height:1.4}button,select{background:#28333c;color:white;border:1px solid #53616b;padding:10px;border-radius:6px}input{width:100%}.views{display:flex;gap:12px;align-items:flex-start}.views>div{flex:1;min-width:0}canvas,video{width:100%;background:#090d11;border-radius:5px}#camera{aspect-ratio:9/16}#reference{aspect-ratio:9/16}#top{aspect-ratio:1/1}.caption{padding:8px 0;color:#b5c2ca}#status{min-height:45px}textarea{box-sizing:border-box;width:100%;height:180px;background:#0d141a;color:#b9e5ee;border:1px solid #405460}summary{padding:12px;cursor:pointer}.buttons{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}small{color:#93a6b2}@media(max-width:650px){main{padding:9px}.views{display:grid;grid-template-columns:1fr 1fr;gap:6px}.views>div:last-child{grid-column:1/-1}#top{width:220px}}
+</style>
+<main><h1>Камера и склейки — без VFX</h1>
+<p>Слева — объёмные ориентиры, справа — фрагмент референса. Это быстрый монтажный превиз, не рендер SOLUM. Координаты относительные: проверяем перспективу и ритм, а не выдаём их за исходную камеру автора.</p>
+<div class="views"><div><canvas id="camera" width="360" height="640"></canvas><div class="caption">Вид из камеры</div></div><div><video id="reference" src="reference_camera.mp4" playsinline preload="auto"></video><div class="caption">Референс, от 24,03 секунды</div></div><div><canvas id="top" width="360" height="360"></canvas><div class="caption">Вид сверху: камера и траектория</div><small>Бирюзовый — камера, оранжевый — объект. Ломаная между склейками не является пролётом.</small></div></div>
+<div class="buttons"><button id="play">▶ Вместе с музыкой</button><button id="reset">С начала</button><select id="shot"></select></div>
+<input id="time" type="range" min="0" max="13.8" step="0.016666667" value="0"><p id="status"></p>
+<details><summary>Изменить движения и тайминг без пересъёмки</summary><p>p0/p1 — начало/конец позиции; c1/c2 — две точки кривой Безье [X,Y,Z]; target0/target1 — точка взгляда. Траектория и разгон — разные параметры. FOV постоянный внутри кадра: это перемещение в пространстве, не цифровой кроп.</p><textarea id="editor"></textarea><div class="buttons"><button id="apply">Применить</button><button id="export">Скачать сценарий</button></div></details>
+</main>
+<script>
+'use strict';
+// Shot boundaries inspected on source contacts at 4fps; ±0.125s precision.
+// Relative 3D staging hypothesis, NOT uniquely recovered camera coordinates.
+const initial=[
+ {start:0,end:.633,name:'Наезд на предмет → крупный план',motion:'push',p0:[3.1,2.0,7.5],p1:[1.0,1.35,3.0],target0:[0,.85,0],target1:[0,.85,0],fov:55,ramp:[0,.52]},
+ {start:.633,end:2,name:'Склейка в общий → боковое сопровождение',motion:'track',p0:[-4.5,2.1,7.8],p1:[3.0,2.1,7.2],target0:[0,1,0],target1:[0,1,0],fov:60,ramp:[0,1]},
+ {start:2,end:2.933,name:'Дальний план → короткое приближение',motion:'push',p0:[1.2,2.7,12],p1:[.8,1.8,7],target0:[0,1.0,0],target1:[0,1.0,0],fov:55,ramp:[0,1]},
+ {start:2.933,end:3.733,name:'Крупный план — смена объекта',motion:'detail',p0:[-1.3,1.7,3.6],p1:[-1.0,1.5,3.1],target0:[0,1.15,0],target1:[0,1.15,0],fov:52,ramp:[0,.6]},
+ {start:3.733,end:5.433,name:'Резкий возврат в общий → наезд',motion:'push',p0:[1.2,2.7,12],p1:[.8,1.8,7],target0:[0,1,0],target1:[0,1,0],fov:55,ramp:[0,1]},
+ {start:5.433,end:6.1,name:'Предметная деталь → сильный наезд',motion:'push',p0:[-2.3,1.75,4.5],p1:[-.6,1.4,2.6],target0:[0,.9,0],target1:[0,.9,0],fov:55,ramp:[0,.65]},
+ {start:6.1,end:7.133,name:'Крупный → общий, отъезд',motion:'pull',p0:[1.0,1.35,3.0],p1:[3.1,2.0,7.5],target0:[0,.85,0],target1:[0,.85,0],fov:55,ramp:[0,.65]},
+ {start:7.133,end:8,name:'Боковая смена ракурса',motion:'track',p0:[-3.8,1.8,5.5],p1:[3.0,2.0,6.8],target0:[0,1,0],target1:[0,1,0],fov:60,ramp:[0,.8]},
+ {start:8,end:10.333,name:'Общий → средний, боковое сопровождение',motion:'track',p0:[-4.5,2.1,7.8],p1:[3.0,2.1,7.2],target0:[0,1,0],target1:[0,1,0],fov:60,ramp:[0,1]},
+ {start:10.333,end:11.233,name:'Крупная деталь → быстрый возврат',motion:'pull',p0:[-1.3,1.7,3.6],p1:[-2.5,2.0,5.8],target0:[0,1.15,0],target1:[0,1.15,0],fov:52,ramp:[0,.7]},
+ {start:11.233,end:13.3,name:'Склейка в дальний → приближение',motion:'push',p0:[1.2,2.7,12],p1:[.8,1.8,7],target0:[0,1,0],target1:[0,1,0],fov:55,ramp:[0,1]},
+ {start:13.3,end:13.8,name:'Короткий предметный акцент',motion:'detail',p0:[-.6,1.4,2.7],p1:[-.5,1.4,2.5],target0:[0,.9,0],target1:[0,.9,0],fov:55,ramp:[0,.8]}
+];
+// Distinct spatial paths per shot. Control points are an editable staging
+// hypothesis inferred from visible framing, not original UE/camera metadata.
+const controls=[
+ [[3.4,2.1,6.4],[1.5,1.55,3.8]],
+ [[-2.8,2.45,9.1],[1.2,2.35,8.6]],
+ [[2.0,2.85,10.8],[1.6,2.0,7.6]],
+ [[-1.55,1.8,3.45],[-1.1,1.55,3.15]],
+ [[2.0,2.85,10.8],[1.6,2.0,7.6]],
+ [[-2.1,1.9,3.8],[-.8,1.45,2.8]],
+ [[1.35,1.35,3.8],[3.45,2.2,6.5]],
+ [[-2.6,2.0,7.0],[1.25,2.25,7.8]],
+ [[-2.8,2.45,9.1],[1.2,2.35,8.6]],
+ [[-1.7,1.8,4.1],[-2.6,2.2,5.2]],
+ [[2.0,2.85,10.8],[1.6,2.0,7.6]],
+ [[-.7,1.45,2.65],[-.6,1.4,2.55]]
+];
+initial.forEach((s,i)=>{s.c1=controls[i][0];s.c2=controls[i][1];});
+// Latest user's closer review: dominant grammar is an endless push-in,
+// cut back to a new wide view, then push-in again. Not a pull/push pendulum.
+initial.forEach((s,i)=>{
+ // User correction: no lateral sweep/orbit. Descend forward like a hill,
+ // stop outside the proxy (front Z=.6), then CUT to the next wide shot.
+ s.p0=[0,3.8,8];s.p1=[0,1.35,2.1];
+ s.c1=[0,3.4,6.8];s.c2=[0,1.6,3.2];
+ s.target0=[0,.85,0];s.target1=[0,.95,0];s.fov=55;
+ s.motion='push';s.name='Наезд сверху по дуге → крупный → склейка';s.ramp=[0,1];
+ // Two dance/performance interludes observed in the reference. Proxy stays
+ // still: no fabricated Quinn/VFX animation or added product capability.
+ if(i===2||i===4){s.motion='pause';s.name='Пауза под действие — камера держит план';
+  s.p0=[0,2.5,7.8];s.p1=s.p0.slice();s.c1=s.p0.slice();s.c2=s.p0.slice();}
+});
+const $=id=>document.getElementById(id), canvas=$('camera'), ctx=canvas.getContext('2d'), topCanvas=$('top'), map=topCanvas.getContext('2d'), video=$('reference');
+let shots=structuredClone(initial),playing=false,t=Math.max(0,Math.min(13.8,Number(new URLSearchParams(location.search).get('t'))||0)),last=0;
+video.addEventListener('loadedmetadata',()=>{video.currentTime=t;});
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),add=(a,b)=>a.map((v,i)=>v+b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.sqrt(dot(a,a))),mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),clamp=x=>Math.max(0,Math.min(1,x));
+function bezier(s,u){const v=1-u;return s.p0.map((x,i)=>v*v*v*x+3*v*v*u*s.c1[i]+3*v*u*u*s.c2[i]+u*u*u*s.p1[i]);}
+function state(time){let index=shots.findIndex(s=>time<s.end);if(index<0)index=shots.length-1;const s=shots[index];const phase=clamp((time-s.start)/(s.end-s.start));const u=clamp((phase-s.ramp[0])/(s.ramp[1]-s.ramp[0]));const eased=(1-Math.exp(-6*u))/(1-Math.exp(-6));return {s,index,p:bezier(s,eased),target:mix(s.target0,s.target1,eased)};}
+function projector(st){const forward=unit(sub(st.target,st.p)),right=unit(cross(forward,[0,1,0])),up=cross(right,forward),f=640/(2*Math.tan(st.s.fov*Math.PI/360));return point=>{const d=sub(point,st.p),z=dot(d,forward);return z>.12?[180+dot(d,right)*f/z,320-dot(d,up)*f/z,z]:null;};}
+function line(project,a,b,color,width=1){const pa=project(a),pb=project(b);if(!pa||!pb)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(pa[0],pa[1]);ctx.lineTo(pb[0],pb[1]);ctx.stroke();}
+function box(x,y,z,w,h,d,color){const pts=[];for(const yy of [y,y+h])for(const zz of [z-d/2,z+d/2])for(const xx of [x-w/2,x+w/2])pts.push([xx,yy,zz]);return {pts,color,faces:[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]};}
+function draw(){const st=state(t),project=projector(st);ctx.fillStyle='#0c1218';ctx.fillRect(0,0,360,640);
+ for(let x=-12;x<=12;x++)line(project,[x,0,-12],[x,0,16],x===0?'#53636f':'#24313c');
+ for(let z=-12;z<=16;z++)line(project,[-12,0,z],[12,0,z],z===0?'#53636f':'#24313c');
+ // Depth landmarks reveal true parallax; these are placeholders, not VFX.
+ const objs=[box(0,0,0,1.6,1.8,1.2,'#ba662c'),box(-3,0,-3,.7,3,.7,'#426877'),box(3,0,-4,.7,3,.7,'#426877'),box(-3,0,4,.4,1.6,.4,'#395461'),box(3,0,4,.4,1.6,.4,'#395461')];
+ const faces=[];for(const obj of objs)for(const face of obj.faces){const pts=face.map(i=>project(obj.pts[i]));if(pts.every(Boolean))faces.push({pts,color:obj.color,depth:pts.reduce((a,p)=>a+p[2],0)/4});}
+ faces.sort((a,b)=>b.depth-a.depth);for(const face of faces){ctx.beginPath();face.pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=face.color;ctx.fill();ctx.strokeStyle='#bdd5dd';ctx.lineWidth=.65;ctx.stroke();}
+ ctx.fillStyle='#cee0e8';ctx.font='12px system-ui';ctx.fillText(st.s.motion.toUpperCase()+' · кадр '+(st.index+1),12,25);
+ map.fillStyle='#101923';map.fillRect(0,0,360,360);const xy=p=>[180+p[0]*11,260-p[2]*11];
+ for(let x=0;x<=360;x+=22){map.strokeStyle='#283540';map.beginPath();map.moveTo(x,0);map.lineTo(x,360);map.moveTo(0,x);map.lineTo(360,x);map.stroke();}
+ map.strokeStyle='#54717c';map.beginPath();for(let k=0;k<=48;k++){const q=xy(bezier(st.s,k/48));if(k===0)map.moveTo(...q);else map.lineTo(...q);}map.stroke();
+ const p=xy(st.p),q=xy(st.target);map.strokeStyle='#81d9e7';map.beginPath();map.moveTo(...p);map.lineTo(...q);map.stroke();map.fillStyle='#81d9e7';map.beginPath();map.arc(...p,5,0,Math.PI*2);map.fill();map.fillStyle='#ba662c';map.fillRect(q[0]-7,q[1]-7,14,14);
+ $('time').value=t;$('shot').value=st.index;$('status').textContent=t.toFixed(2)+' с · '+st.s.name+' · камера ['+st.p.map(v=>v.toFixed(1)).join(', ')+']';}
+function refresh(){ $('editor').value=JSON.stringify(shots,null,2);$('shot').innerHTML=shots.map((s,i)=>'<option value="'+i+'">'+(i+1)+'. '+s.name+'</option>').join('');$('time').max=shots.at(-1).end;draw();}
+function pause(){playing=false;video.pause();$('play').textContent='▶ Вместе с музыкой';}
+$('play').onclick=async()=>{if(playing){pause();return;}if(t>=shots.at(-1).end)t=0;video.currentTime=t;try{await video.play();}catch(e){$('status').textContent='Музыка недоступна; камера проигрывается отдельно.';}playing=true;last=performance.now();$('play').textContent='Ⅱ Пауза';};
+$('reset').onclick=()=>{pause();t=0;video.currentTime=0;draw();};$('time').oninput=()=>{pause();t=Number($('time').value);video.currentTime=t;draw();};$('shot').onchange=()=>{pause();t=shots[Number($('shot').value)].start;video.currentTime=t;draw();};
+$('apply').onclick=()=>{try{const data=JSON.parse($('editor').value);if(!Array.isArray(data)||!data.length||data.length>32)throw Error('Количество кадров');let end=0;for(const s of data){if(s.start!==end||!(s.end>s.start)||!Number.isFinite(s.end)||s.end>30||!(s.fov>20&&s.fov<85)||!Array.isArray(s.ramp)||s.ramp.length!==2||!s.ramp.every(Number.isFinite)||s.ramp[1]<=s.ramp[0])throw Error('Тайминг / FOV / easing');for(const key of ['p0','p1','c1','c2','target0','target1'])if(!Array.isArray(s[key])||s[key].length!==3||!s[key].every(Number.isFinite))throw Error('Координаты');for(let k=0;k<=32;k++){const u=k/32,p=bezier(s,u),target=mix(s.target0,s.target1,u),d=sub(p,target);if(Math.sqrt(dot(d,d))<.2||Math.sqrt(d[0]*d[0]+d[2]*d[2])<.1)throw Error('Камера совпала с целью / вертикальный взгляд');}end=s.end;}pause();shots=data;t=0;refresh();}catch(e){$('status').textContent='Не применено: '+e.message;}};
+$('export').onclick=()=>{const blob=new Blob([JSON.stringify({schema:'solum.camera-spatial-previs/v1',authority:'RELATIVE_STAGING_HYPOTHESIS_NOT_AUTHOR_XYZ',reference_window:[24.033333,37.833333],shots},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='camera_spatial_plan.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+function frame(now){if(playing){if(!video.paused&&!video.ended)t=video.currentTime;else t+=(now-last)/1000;if(t>=shots.at(-1).end){t=shots.at(-1).end;pause();}}last=now;draw();requestAnimationFrame(frame);}refresh();requestAnimationFrame(frame);
+</script></html>

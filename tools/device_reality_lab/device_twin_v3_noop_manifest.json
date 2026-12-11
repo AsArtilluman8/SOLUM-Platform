@@ -1,0 +1,24 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "DEVICE_TWIN_V3_NOOP",
+  "declaredVariable": "HARNESS_MECHANICS_ONLY_NO_RENDER_CHANGE",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class"
+  ],
+  "assets": [
+    {
+      "source": "tools/device_reality_lab/fixtures/device_twin_asset_overlay_probe.json",
+      "target": "env/p63/P63_CAPTURE_SCENARIOS.json"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinNoopExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

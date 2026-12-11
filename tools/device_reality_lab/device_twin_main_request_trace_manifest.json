@@ -1,0 +1,20 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "MAIN_REQUEST_TRACE_DIAGNOSTIC_V1",
+  "declaredVariable": "DIAGNOSTIC_COMPILED_FRAGMENT_REQUEST_CAPTURE_NO_PERFORMANCE_CLAIM",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [{
+    "source": "_work/filament_v1714_patchcheck/out/cmake-filament-jni-arm64-v5/libfilament-jni.so",
+    "target": "libfilament-jni.so",
+    "sha256": "06e404db8d81ff4f69d69c9b83f54cd478f4a89594e4b525dea536450d151fe6"
+  }],
+  "requireExperimentEffective": false,
+  "scenario": {"id": "STATIC", "deltaSeconds": 0.0}
+}

@@ -1,0 +1,288 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(constant_id = 0) const uint TEST_MODE = 0u;
+
+layout(std430, binding = 0) buffer OracleData {
+    uint words[];
+} oracleData;
+
+layout(binding = 1) uniform sampler2D r8Nearest2d;
+layout(binding = 2) uniform sampler2D r8Linear2d;
+layout(binding = 3) uniform sampler2D r16fNearest2d;
+layout(binding = 4) uniform sampler2D r16fLinear2d;
+layout(binding = 5) uniform sampler2D rg16fNearest2d;
+layout(binding = 6) uniform sampler2D rg16fLinear2d;
+layout(binding = 7) uniform sampler3D r8Nearest3d;
+layout(binding = 8) uniform sampler3D r8Trilinear3d;
+layout(binding = 9) uniform sampler2DArray r8VolumeSlices;
+layout(std430, binding = 10) readonly buffer SurfaceVectors {
+    uvec4 records[];
+} surfaceVectors;
+layout(binding = 11) uniform usamplerBuffer surfaceTexels;
+
+layout(push_constant) uniform OraclePush {
+    uint innerIterations;
+    uint wordMask;
+    uint stride;
+    uint seed;
+} pc;
+
+uint mixBits(uint value) {
+    value ^= value >> 16;
+    value *= 0x7feb352du;
+    value ^= value >> 15;
+    value *= 0x846ca68bu;
+    return value ^ (value >> 16);
+}
+
+// PROBE: exactly the same LOD0 volume texels, XY filtering and periodic Z neighbours.
+// Hardware filter precision may differ; mode15 measures the difference on the target.
+float sampleVolumeSlices(vec3 uv) {
+    float z = uv.z * 128.0 - 0.5;
+    int layer = int(floor(z));
+    float a = textureLod(r8VolumeSlices, vec3(uv.xy, float(layer & 127)), 0.0).r;
+    float b = textureLod(r8VolumeSlices, vec3(uv.xy, float((layer + 1) & 127)), 0.0).r;
+    return mix(a, b, fract(z));
+}
+
+// Surface-cost PROBE only. The deterministic fixture has discrete surface addresses: it does
+// NOT prove that continuous SOURCE UV/normal/coverage can be resampled without visual error.
+// Tests the actual cost of three filtered material reads + SH preparation versus a 48-byte
+// persistent surface record. Current camera, direct specular, transmission and visibility stay
+// current in BOTH paths. This is neither the whole Filament BRDF nor a production material.
+struct SurfaceBasis {
+    vec3 n;
+    float specular;
+    vec3 albedo;
+    float ao;
+    vec3 irradiance;
+};
+shared SurfaceBasis tileSurfaceBases[64];
+
+uint surfaceRevision(uint id) {
+    return id < pc.wordMask ? 2u : 1u;
+}
+
+SurfaceBasis evaluateSurfaceBasis(uint id, uint revision) {
+    vec2 uv = (vec2(id & 511u, (id >> 9u) & 511u) + vec2(0.37, 0.63)) / 512.0;
+    vec2 a = textureLod(rg16fLinear2d, uv, 0.0).rg;
+    float b = textureLod(r16fLinear2d, uv, 0.0).r;
+    float c = textureLod(r8Linear2d, uv, 0.0).r;
+    SurfaceBasis s;
+    s.n = normalize(vec3(a * 2.0 - 1.0, b + 0.5));
+    s.specular = c * 0.08;
+    s.albedo = vec3(a, b);
+    s.ao = c * 0.5 + 0.5;
+    vec3 n = s.n;
+    // Same nine-term irradiance polynomial structure as Filament's sphericalHarmonics().
+    // Coefficients are a fixture, not an assertion about current UDS/environment data.
+    s.irradiance = max(vec3(0.55, 0.65, 0.75)
+        + vec3(0.12, 0.09, 0.07) * n.y + vec3(0.08, 0.11, 0.16) * n.z
+        + vec3(-0.04, 0.02, 0.05) * n.x + vec3(0.08, 0.04, 0.02) * (n.y*n.x)
+        + vec3(0.03, 0.05, 0.07) * (n.y*n.z)
+        + vec3(0.07, 0.04, 0.03) * (3.0*n.z*n.z-1.0)
+        + vec3(0.02, 0.05, 0.04) * (n.z*n.x)
+        + vec3(0.06, 0.03, 0.02) * (n.x*n.x-n.y*n.y), vec3(0.0));
+    s.irradiance *= revision == 2u ? 1.17 : 1.0;
+    return s;
+}
+
+void storeSurface(uint id, SurfaceBasis s, uint revision) {
+    uint p = id * 12u;
+    oracleData.words[p+0u] = floatBitsToUint(s.n.x);
+    oracleData.words[p+1u] = floatBitsToUint(s.n.y);
+    oracleData.words[p+2u] = floatBitsToUint(s.n.z);
+    oracleData.words[p+3u] = floatBitsToUint(s.specular);
+    oracleData.words[p+4u] = floatBitsToUint(s.albedo.x);
+    oracleData.words[p+5u] = floatBitsToUint(s.albedo.y);
+    oracleData.words[p+6u] = floatBitsToUint(s.albedo.z);
+    oracleData.words[p+7u] = floatBitsToUint(s.ao);
+    oracleData.words[p+8u] = floatBitsToUint(s.irradiance.x);
+    oracleData.words[p+9u] = floatBitsToUint(s.irradiance.y);
+    oracleData.words[p+10u] = floatBitsToUint(s.irradiance.z);
+    oracleData.words[p+11u] = revision;
+}
+
+SurfaceBasis loadSurface(uint id) {
+    uint p = id * 12u;
+    SurfaceBasis s;
+    s.n = vec3(uintBitsToFloat(oracleData.words[p]), uintBitsToFloat(oracleData.words[p+1u]),
+        uintBitsToFloat(oracleData.words[p+2u]));
+    s.specular = uintBitsToFloat(oracleData.words[p+3u]);
+    s.albedo = vec3(uintBitsToFloat(oracleData.words[p+4u]), uintBitsToFloat(oracleData.words[p+5u]),
+        uintBitsToFloat(oracleData.words[p+6u]));
+    s.ao = uintBitsToFloat(oracleData.words[p+7u]);
+    s.irradiance = vec3(uintBitsToFloat(oracleData.words[p+8u]), uintBitsToFloat(oracleData.words[p+9u]),
+        uintBitsToFloat(oracleData.words[p+10u]));
+    return s;
+}
+
+SurfaceBasis loadVectorSurface(uint id, out uint revision) {
+    uvec4 aa, bb, c;
+    if (TEST_MODE == 21u) {
+        aa = texelFetch(surfaceTexels, int(id*3u));
+        bb = texelFetch(surfaceTexels, int(id*3u+1u));
+        c = texelFetch(surfaceTexels, int(id*3u+2u));
+    } else {
+        aa = surfaceVectors.records[id*3u];
+        bb = surfaceVectors.records[id*3u+1u];
+        c = surfaceVectors.records[id*3u+2u];
+    }
+    vec4 a = uintBitsToFloat(aa);
+    vec4 b = uintBitsToFloat(bb);
+    SurfaceBasis s;
+    s.n = a.xyz; s.specular = a.w;
+    s.albedo = b.xyz; s.ao = b.w;
+    s.irradiance = uintBitsToFloat(c.xyz); revision = c.w;
+    return s;
+}
+
+vec3 resolveCurrentSurface(SurfaceBasis s, uint pixel) {
+    // View and visibility deliberately change even though persistent surface identity does not.
+    vec3 view = normalize(vec3(sin(float(pc.seed)*0.13), 0.3, 1.0));
+    vec3 light = normalize(vec3(0.2, 0.8, 0.4));
+    vec3 h = normalize(view + light);
+    float nl = max(dot(s.n, light), 0.0);
+    float nh = max(dot(s.n, h), 0.0);
+    float nv = max(dot(s.n, view), 0.001);
+    float lh = max(dot(light, h), 0.0);
+    float a2 = 0.0625;
+    float denom = nh*nh*(a2-1.0)+1.0;
+    float distribution = a2 / (3.14159265*denom*denom);
+    float visibility = 0.5 / max(nl*sqrt(nv*nv*(1.0-a2)+a2)
+        + nv*sqrt(nl*nl*(1.0-a2)+a2), 0.0001);
+    float fresnel = s.specular + (1.0-s.specular)*pow(1.0-lh, 5.0);
+    float shadow = ((pixel + pc.seed * 19u) & 31u) < 11u ? 0.2 : 1.0;
+    float forwardScatter = exp2(clamp(dot(view, -light), 0.0, 1.0)*12.234-12.234);
+    float backScatter = clamp(nl*0.5+0.5, 0.0, 1.0)*0.5;
+    return s.albedo*s.irradiance*s.ao
+        + (s.albedo/3.14159265+vec3(distribution*visibility*fresnel))*nl*shadow
+        + s.albedo*(mix(backScatter,1.0,forwardScatter)*0.5/3.14159265);
+}
+
+void surfaceProbe(uint invocation) {
+    if (TEST_MODE == 17u) {
+        bool initial = (pc.stride & 256u) != 0u;
+        if (invocation >= (initial ? pc.innerIterations : pc.wordMask)) return;
+        uint revision = initial ? 1u : 2u;
+        storeSurface(invocation, evaluateSurfaceBasis(invocation, revision), revision);
+        return;
+    }
+    uint requestsPerSurface = 262144u / pc.innerIterations;
+    uint address = (pc.stride & 2u) != 0u ? invocation / requestsPerSurface : invocation;
+    uint id = (address + pc.seed*17u) & (pc.innerIterations-1u);
+    if ((pc.stride & 1u) != 0u) id = (id*2654435761u) & (pc.innerIterations-1u);
+    uint revision = surfaceRevision(id);
+    bool fallbackCurrent = false;
+    SurfaceBasis s;
+    if (TEST_MODE == 20u) {
+        uint lane = gl_LocalInvocationID.x;
+        uint leader = (lane / requestsPerSurface) * requestsPerSurface;
+        if (lane == leader) tileSurfaceBases[leader] = evaluateSurfaceBasis(id, revision);
+        barrier();
+        s = tileSurfaceBases[leader];
+    } else if (TEST_MODE == 19u || TEST_MODE == 21u) {
+        uint cachedRevision;
+        s = loadVectorSurface(id, cachedRevision);
+        fallbackCurrent = cachedRevision != revision;
+    } else if (TEST_MODE == 18u) {
+        fallbackCurrent = oracleData.words[id*12u+11u] != revision;
+        if (!fallbackCurrent) s = loadSurface(id);
+    }
+    if (TEST_MODE == 16u || fallbackCurrent) s = evaluateSurfaceBasis(id, revision);
+    vec3 color = resolveCurrentSurface(s, invocation);
+    uint p = (TEST_MODE == 16u ? 3145728u : 4194304u) + invocation*4u;
+    oracleData.words[p+0u] = floatBitsToUint(color.r);
+    oracleData.words[p+1u] = floatBitsToUint(color.g);
+    oracleData.words[p+2u] = floatBitsToUint(color.b);
+    oracleData.words[p+3u] = fallbackCurrent ? 1u : 0u;
+}
+
+void main() {
+    uint invocation = gl_GlobalInvocationID.x;
+    if (TEST_MODE >= 16u) {
+        surfaceProbe(invocation);
+        return;
+    }
+    uint index = invocation & pc.wordMask;
+    uint value = oracleData.words[index] ^ pc.seed;
+
+    if (TEST_MODE == 0u) {
+        // Dependent arithmetic prevents the compiler from reducing this to one closed expression.
+        float f = uintBitsToFloat(0x3f000000u | (value & 0x007fffffu));
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            f = fma(f, 1.000013f, float((i ^ value) & 255u) * 0.000001f);
+        }
+        value = floatBitsToUint(f);
+    } else if (TEST_MODE == 1u) {
+        uint sum = value;
+        uint base = (invocation * pc.stride) & pc.wordMask;
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            sum += oracleData.words[(base + i) & pc.wordMask];
+        }
+        value = sum;
+    } else if (TEST_MODE == 2u) {
+        uint sum = value;
+        uint cursor = mixBits(invocation ^ pc.seed);
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            cursor = mixBits(cursor + i);
+            sum += oracleData.words[cursor & pc.wordMask];
+        }
+        value = sum;
+    } else if (TEST_MODE == 3u) {
+        uint branchValue = value;
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            if (((invocation + i) & 1u) == 0u) {
+                branchValue = mixBits(branchValue + i);
+            } else {
+                branchValue = (branchValue * 1664525u) + 1013904223u;
+            }
+        }
+        value = branchValue;
+    } else if (TEST_MODE == 4u) {
+        value += 1u;
+    } else if (TEST_MODE <= 10u) {
+        vec2 sum = vec2(0.0);
+        uvec2 base = uvec2(invocation & 1023u, (invocation >> 10u) & 1023u);
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            uvec2 texel = uvec2((base.x + i * 17u) & 1023u,
+                                (base.y + i) & 1023u);
+            vec2 uv = (vec2(texel) + vec2(0.37, 0.63)) / 1024.0;
+            if (TEST_MODE == 5u) sum.x += textureLod(r8Nearest2d, uv, 0.0).r;
+            else if (TEST_MODE == 6u) sum.x += textureLod(r8Linear2d, uv, 0.0).r;
+            else if (TEST_MODE == 7u) sum.x += textureLod(r16fNearest2d, uv, 0.0).r;
+            else if (TEST_MODE == 8u) sum.x += textureLod(r16fLinear2d, uv, 0.0).r;
+            else if (TEST_MODE == 9u) sum += textureLod(rg16fNearest2d, uv, 0.0).rg;
+            else sum += textureLod(rg16fLinear2d, uv, 0.0).rg;
+        }
+        value = floatBitsToUint(sum.x + sum.y);
+    } else if (TEST_MODE >= 13u) {
+        float sum = 0.0;
+        uvec3 base = uvec3(invocation & 127u,
+            (invocation >> 7u) & 127u, (invocation >> 14u) & 127u);
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            uvec3 texel = (base + uvec3(i * 5u, i * 3u, i)) & uvec3(127u);
+            vec3 uv = (vec3(texel) + vec3(0.37, 0.63, 0.41)) / 128.0;
+            if (TEST_MODE == 13u) sum += textureLod(r8Trilinear3d, uv, 0.0).r;
+            else if (TEST_MODE == 14u) sum += sampleVolumeSlices(uv);
+            else sum = max(sum, abs(textureLod(r8Trilinear3d, uv, 0.0).r
+                - sampleVolumeSlices(uv)));
+        }
+        value = floatBitsToUint(sum);
+    } else {
+        float sum = 0.0;
+        uvec3 base = uvec3(invocation & 127u,
+                           (invocation >> 7u) & 127u,
+                           (invocation >> 14u) & 127u);
+        for (uint i = 0u; i < pc.innerIterations; ++i) {
+            uvec3 texel = (base + uvec3(i * 5u, i * 3u, i)) & uvec3(127u);
+            vec3 uv = (vec3(texel) + vec3(0.37, 0.63, 0.41)) / 128.0;
+            if (TEST_MODE == 11u) sum += textureLod(r8Nearest3d, uv, 0.0).r;
+            else sum += textureLod(r8Trilinear3d, uv, 0.5).r;
+        }
+        value = floatBitsToUint(sum);
+    }
+
+    oracleData.words[index] = value;
+}

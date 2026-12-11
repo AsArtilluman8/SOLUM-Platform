@@ -1,0 +1,26 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R27_OPAQUE_GRASS_MAIN_COLOR_UNLIT_BASIS",
+  "declaredVariable": "PROVEN_OPAQUE_GRASS_SOURCE_PBR_TO_BASE_COLOR_UNLIT_ONLY",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/render/vegetation/SolumPremiumGrassRenderer*.class"
+  ],
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinMainColorBasisExperiment*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinMainColorBasisExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

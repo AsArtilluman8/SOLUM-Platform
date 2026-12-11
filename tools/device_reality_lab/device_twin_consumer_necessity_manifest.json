@@ -1,0 +1,23 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CONSUMER_SPECIFIC_NECESSITY_V1",
+  "declaredVariable": "MAIN_SKIP_SHADOW_SOURCE_CORRECTNESS_NO_NEW_REPRESENTATION",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/google/android/filament/CardinalManager*.class",
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/runtime/SolumDeviceTwinConsumerNecessityExperiment*.class",
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [{
+    "source": "_work/filament_v1714_patchcheck/out/cmake-filament-jni-arm64-v5/libfilament-jni.so",
+    "target": "libfilament-jni.so"
+  }],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinConsumerNecessityExperiment",
+  "experimentConfig": {"mode": "SOURCE", "candidateOrdinal": -1},
+  "requireExperimentEffective": true,
+  "scenario": {"id": "EXPERIMENT", "deltaSeconds": 0.0}
+}

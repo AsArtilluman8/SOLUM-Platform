@@ -1,0 +1,29 @@
+material {
+    name : VfxReviewReceiver,
+    parameters : [ { type : float, name : graphite } ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    culling : none,
+    doubleSided : true
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv=getUV0()*12.0;
+        highp vec2 line=smoothstep(vec2(0.025),vec2(0.045),abs(fract(uv)-0.5));
+        highp float grid=min(line.x,line.y);
+        highp float legacy=mix(0.13,0.20,grid);
+        // Presentation-only graphite receiver; source VFX/light stay unchanged.
+        highp vec2 footprint=max(fwidth(uv),vec2(0.0015));
+        highp vec2 edgeDistance=min(fract(uv),1.0-fract(uv));
+        highp vec2 tileEdge=smoothstep(vec2(0.008),vec2(0.008)+footprint,edgeDistance);
+        highp float checker=mod(floor(uv.x)+floor(uv.y),2.0);
+        // Blend subpixel checks toward their analytic average at the horizon,
+        // rather than flickering infinitely dense checker pixels in motion.
+        checker=mix(checker,0.5,smoothstep(0.25,1.0,max(footprint.x,footprint.y)));
+        highp float tile=mix(0.018,0.029,checker)*mix(0.82,1.0,min(tileEdge.x,tileEdge.y));
+        material.baseColor=vec4(mix(vec3(legacy),vec3(tile*0.94,tile,tile*1.08),
+            materialParams.graphite),1.0);
+        material.roughness=mix(0.8,0.88,materialParams.graphite);
+    }
+}

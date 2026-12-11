@@ -1,0 +1,12 @@
+{
+  "id": "EXISTING_CASTER_GROUND_SHADOW_RAY_V1",
+  "eye": [11.97466893, 4.20351849, -8.80208886],
+  "target": [11.97466893, 2.70351849, -8.80208886],
+  "up": [0, 0, -1],
+  "casterCenter": [9.5, 3.11021865, -6.0],
+  "receiverCenter": [0.5, 3.30078125, -0.5],
+  "construction": "Ray from existing caster upper surface [10.8,4.4391873,-7.8] along existing sunDirection to first existing ground triangle. Camera changes only; no light/material/geometry change.",
+  "rayDirection": [0.5056574, -0.7471499, -0.4313672],
+  "sourceSceneSha256": "18ce21d22eaa230c4c951ed4b7148e2e99f7f640677824dc8f611f9ae4a81370",
+  "scope": "DIAGNOSTIC_FIXTURE_ONLY_NOT_PRODUCTION_VISIBILITY_POLICY"
+}

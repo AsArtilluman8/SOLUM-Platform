@@ -1,0 +1,25 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "COLISEUM_V2_VISUAL_QA",
+  "declaredVariable": "REAL_COLISEUM_STAGE_AND_QA_CAMERAS_ONLY",
+  "baseApkSha256": "",
+  "baseBuildId": "",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinColiseumVisualQaExperiment*.class",
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class"
+  ],
+  "assets": [
+    {
+      "source": "apps/engine/src/main/assets/env/p63/p63_gameplay_lab_stage.glb",
+      "target": "env/p63/p63_gameplay_lab_stage.glb"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinColiseumVisualQaExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "scenario": {
+    "id": "EXPERIMENT",
+    "deltaSeconds": 0.0
+  }
+}

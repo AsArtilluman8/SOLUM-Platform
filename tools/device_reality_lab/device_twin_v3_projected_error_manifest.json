@@ -1,0 +1,43 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R28_SENSUS_NORMAL_PROJECTED_ERROR_CARDINAL",
+  "declaredVariable": "NORMAL_PROJECTED_ERROR_SELECTION_PLUS_EXISTING_CARDINAL_FULL_EXECUTION",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinProjectedErrorExperiment*.class",
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/render/vegetation/SolumPremiumGrassRenderer*.class",
+    "com/solum/engine/runtime/renderexperiments/SolumMeadowProjectedErrorSelector*.class",
+    "com/solum/engine/runtime/renderexperiments/SolumSensusConductor*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinProjectedErrorExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 1398,
+    "sceneRenderableDelta": 1398,
+    "candidateResidencyProfile": "ALL",
+    "optimizationCandidateResidentCount": 1398,
+    "experimentExact": {
+      "normalSelectorOnly": true,
+      "thresholdsChanged": false,
+      "forceMidDiagnosticActual": false,
+      "activationReady": true,
+      "authorityTotalRecords": 699,
+      "authorityEligibleRecords": 164,
+      "authoritySourceOnlyRecords": 535,
+      "authorityParityMatched": 164,
+      "authorityLocalFallbackRecords": 0,
+      "cardinalActualModeName": "CARDINAL_FULL_V1",
+      "cardinalPresentedModeName": "CARDINAL_FULL_V1",
+      "cardinalFallbackReason": 0
+    }
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

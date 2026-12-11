@@ -1,0 +1,27 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CLOUD_MOMENT_LIGHTING_V1_PLUS_TESSERA_WHOLE_VIEW_STATIC",
+  "declaredVariable": "CUMULATIVE_CLOUD_MOMENT_PLUS_EXISTING_EXACT_STATIC_TESSERA_REUSE",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinTesseraWholeViewExperiment*.class",
+    "com/solum/engine/render/SolumFilamentV1ShadingReuseBridge*.class"
+  ],
+  "assets": [
+    {
+      "source": "_work/research_cache/fast_optimization/cloud_moment_lighting_v1/cloud_composite_mobile.filamat",
+      "target": "env/p63/cloud_composite_mobile.filamat",
+      "sha256": "2b900b05eade617dafcc5c573406d4ca63fb625632e8cf87413e60eea10894f0"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinTesseraWholeViewExperiment",
+  "experimentConfig": { "diagnosticRefractionGateBypass": false },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

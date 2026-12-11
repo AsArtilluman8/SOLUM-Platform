@@ -1,0 +1,13 @@
+material {
+    name : VfxDepthFadeOpaqueProof,
+    shadingModel : unlit,
+    culling : none,
+    doubleSided : true,
+    depthWrite : true
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.18, 0.22, 0.28, 1.0);
+    }
+}

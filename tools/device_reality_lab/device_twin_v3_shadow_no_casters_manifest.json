@@ -1,0 +1,17 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R27_SHADOW_NO_CASTERS_BASIS",
+  "declaredVariable": "ALL_MAIN_SCENE_SHADOW_CASTERS_DISABLED_RECEIVERS_UNCHANGED",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinShadowBasisExperiment*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinShadowBasisExperiment",
+  "experimentConfig": { "mode": "NO_CASTERS" },
+  "requireExperimentEffective": true,
+  "candidateContract": { "sceneEntityDelta": 0, "sceneRenderableDelta": 0 },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

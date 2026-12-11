@@ -1,0 +1,21 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CLOUD_MOMENT_LIGHTING_V1_BASE",
+  "declaredVariable": "CUMULATIVE_BASE_CLOUD_MOMENT_LIGHTING_ONLY",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [],
+  "assets": [
+    {
+      "source": "_work/research_cache/fast_optimization/cloud_moment_lighting_v1/cloud_composite_mobile.filamat",
+      "target": "env/p63/cloud_composite_mobile.filamat",
+      "sha256": "2b900b05eade617dafcc5c573406d4ca63fb625632e8cf87413e60eea10894f0"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "",
+  "experimentConfig": {},
+  "requireExperimentEffective": false,
+  "candidateContract": { "sceneEntityDelta": 0, "sceneRenderableDelta": 0 },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

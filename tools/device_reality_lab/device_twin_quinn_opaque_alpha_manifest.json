@@ -1,0 +1,30 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "QUINN_REDUNDANT_ALPHA_MASK_TO_OPAQUE_V1",
+  "declaredVariable": "ONLY_QUINN_01_AND_QUINN_02_ALPHA_MODE_MASK_TO_OPAQUE",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [],
+  "assets": [
+    {
+      "source": "_work/device_reality_lab/character_cost_v1/meadow_quinn_stage_opaque.glb",
+      "target": "private_premium/meadow/meadow_quinn_stage.glb",
+      "sha256": "5e63da75133abd029b4126bcc2539a40eee9e66ec9bc37835225eb5a27e056a9"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinNoopExperiment",
+  "experimentConfig": {
+    "staticPreparedPoseAsset": true,
+    "sourceStageSha256": "18ce21d22eaa230c4c951ed4b7148e2e99f7f640677824dc8f611f9ae4a81370"
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

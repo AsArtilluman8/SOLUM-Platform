@@ -1,0 +1,51 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "HYBRID_FIELD_M4_ADAPTIVE_AGGREGATE_COVERAGE",
+  "declaredVariable": "UV_COMPATIBLE_AGGREGATE_COVERAGE_SELECTED_BY_FIXED_PROJECTED_ERROR_WITH_EXACT_SOURCE_MATERIAL",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinHybridFieldM1Experiment*.class",
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/runtime/renderexperiments/SolumSensusConductor*.class",
+    "com/solum/engine/render/field/SolumUnifiedTypedWorkV1*.class",
+    "com/solum/engine/render/field/SolumCanonicalWorkUnitV1*.class",
+    "com/solum/engine/render/field/SolumUnifiedFieldRuntimeV1*.class",
+    "com/solum/engine/render/vegetation/SolumAffineInstanceTransformCodec*.class",
+    "com/solum/engine/render/vegetation/SolumPremiumGrassRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinHybridFieldM1Experiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 698,
+    "sceneRenderableDelta": 698,
+    "candidateResidencyProfile": "FIELD_F0_ONLY",
+    "optimizationCandidateResidentCount": 698,
+    "experimentExact": {
+      "selectionOwner": "CAPABILITY_PLUS_PROJECTED_GEOMETRIC_ERROR",
+      "assetNamesInfluenceDecision": false,
+      "representedPopulation": 26719,
+      "enterErrorPixels": 0.5,
+      "exitErrorPixels": 0.65,
+      "sourceMaterialExact": true,
+      "sourceTexturesExact": true,
+      "currentLightingEvaluated": true,
+      "currentView": true,
+      "screenHistoryUsed": false,
+      "duplicateExecution": 0,
+      "sourceAndFieldResident": true,
+      "candidateResidencyContamination": "CONTROLLED_PROBE_ONLY_NOT_PRODUCTION"
+    }
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

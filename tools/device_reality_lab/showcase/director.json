@@ -1,0 +1,31 @@
+{
+  "schema": "solum.vfx-showcase-director/v1",
+  "reference": "/storage/emulated/0/Movies/TikTok/vm_film.md_2026-10-01-11-56-21_1790844981579.mp4",
+  "reference_authority": "MANUALLY_REVIEWED_SHOT_CONTRASTS_NOT_RECOVERED_AUTHOR_XYZ",
+  "audio": {"start": 24.033333, "phrase_frames": 828, "speech_verdict": "REQUIRES_LISTENING_REVIEW", "repetitions": 2},
+  "raster": [720, 1280],
+  "fps": 60,
+  "clips": {
+    "fire": {"binding": "4ce59c4c4fa7fb96827e66e285356999.binding.json", "target_y": 0.2, "yaw": 40, "elevation": 35, "wide": 13.5, "close": 9.4, "fov": 60},
+    "explosion": {"binding": "21358f7482bb41f1962da8c4008d69ce.binding.json", "target_y": 0.8, "yaw": 44, "elevation": 28, "wide": 15, "close": 11.5, "fov": 65},
+    "sword": {"binding": "fe01491270df7a17b3f1ae6a3e5d2e95.binding.json", "target_y": 0.4, "yaw": 40, "elevation": 32, "wide": 13.5, "close": 10, "fov": 65},
+    "ultimate": {"binding": "binding.json", "owner_assets": true, "target_y": 1.4, "yaw": 42, "elevation": 32, "wide": 31, "close": 24, "fov": 64}
+  },
+  "camera_events": [[0,"wide"],[0.28,"wide"],[0.63,"close"],[1.25,"close"],[1.48,"wide"],[2.0,"wide"],[2.28,"close"],[3.5,"close"],[3.78,"wide"],[4.6,"wide"]],
+  "shot_phrase": [
+    {"frames":38,"clip":"fire","source_start":0.18,"reference_start":24.033333,"intent":"wide_to_detail"},
+    {"frames":82,"clip":"ultimate","source_start":0.55,"reference_start":24.666667,"intent":"hard_cut_wide_reveal"},
+    {"frames":56,"clip":"explosion","source_start":0.12,"reference_start":26.033333,"intent":"wide_mass_ignition"},
+    {"frames":48,"clip":"sword","source_start":0.45,"reference_start":26.966667,"intent":"detail_contact"},
+    {"frames":102,"clip":"ultimate","source_start":1.6,"reference_start":27.766667,"intent":"wide_energy_motion"},
+    {"frames":40,"clip":"fire","source_start":1.0,"reference_start":29.466667,"intent":"detail_material"},
+    {"frames":62,"clip":"explosion","source_start":0.25,"reference_start":30.133333,"intent":"mass_then_residue"},
+    {"frames":52,"clip":"sword","source_start":0.15,"reference_start":31.166667,"intent":"hard_cut_impact"},
+    {"frames":138,"clip":"fire","source_start":1.6,"reference_start":32.033333,"intent":"sustained_motion_not_orbit"},
+    {"frames":54,"clip":"ultimate","source_start":0.5,"reference_start":34.333333,"intent":"close_energy"},
+    {"frames":124,"clip":"ultimate","source_start":2.25,"reference_start":35.233333,"intent":"wide_aftermath"},
+    {"frames":32,"clip":"sword","source_start":0.3,"reference_start":37.3,"intent":"short_final_contact"}
+  ],
+  "second_phrase_order": [2,5,3,9,4,1,7,6,8,0,10,11],
+  "presentation_limits": "Repeated excerpts are EDITING, not new particle simulations; camera distances are scene framing, not UE behavior changes. No grading, fake light or tint. Music purity and loop seam require human listening before public release."
+}

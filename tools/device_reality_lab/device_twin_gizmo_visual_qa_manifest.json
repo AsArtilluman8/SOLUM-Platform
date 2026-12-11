@@ -1,0 +1,19 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "GIZMO_VISUAL_QA",
+  "declaredVariable": "EXISTING_GIZMO_PRESENTATION_ONLY",
+  "baseApkSha256": "",
+  "baseBuildId": "",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinColiseumVisualQaExperiment*.class",
+    "com/solum/engine/coliseum/SolumColiseumFilamentPresenter*.class",
+    "com/solum/engine/editor/SolumEditorGizmoHitTest*.class",
+    "com/solum/engine/editor/SolumEditorGizmoGeometryV1*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinColiseumVisualQaExperiment",
+  "experimentConfig": {"gizmoReview": true, "gizmoLabel": "GIZMO_AFTER"},
+  "requireExperimentEffective": true,
+  "scenario": {"id": "EXPERIMENT", "deltaSeconds": 0.0}
+}

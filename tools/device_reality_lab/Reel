@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Bounded recording tool: SOURCE stays available; no automatic full movie.
+set -euo pipefail
+exec python3 "$(dirname "$0")/reel.py" "$@"

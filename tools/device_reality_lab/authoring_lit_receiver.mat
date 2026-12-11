@@ -1,0 +1,16 @@
+// Diagnostic matte receiver, same source albedo as unlit control. No VFX logic.
+material {
+    name : AuthoringLitCertifiedPlane,
+    shadingModel : lit,
+    culling : none,
+    doubleSided : true
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.065, 0.075, 0.085, 1.0);
+        material.roughness = 1.0;
+        material.metallic = 0.0;
+        material.reflectance = 0.0;
+    }
+}

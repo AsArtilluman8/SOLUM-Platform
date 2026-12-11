@@ -1,0 +1,38 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CAELION_P1_EXACT_OCCUPANCY_R8_MIP_FIX",
+  "declaredVariable": "SAME_PROCESS_CAELION_EXACT_OCCUPANCY_ENABLE_ONLY",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyResources*.class",
+    "com/solum/engine/environment/p63/SolumCloudOccupancyMipChain*.class"
+  ],
+  "javaClassGlobs": ["com/solum/engine/runtime/SolumDeviceTwinCaelionOccupancyExperiment*.class"],
+  "assets": [],
+  "nativeLibraries": [{
+    "source": "_work/filament_v1714_patchcheck/out/cmake-filament-jni-arm64-v5/libfilament-jni.caelion-r8-3d-upload-fix.stripped.so",
+    "target": "libfilament-jni.so",
+    "sha256": "7531a22f4c3fce5b2bed298af7e79f6eaf7696e167c9a996cb137f8bd886c7b4"
+  }],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinCaelionOccupancyExperiment",
+  "experimentConfig": {
+    "sameProcessOwnerProof": true,
+    "proofSettleFrames": 32,
+    "proofSampleFrames": 24,
+    "proofOutputDir": "/storage/emulated/0/Download/SOLUMCreative/diagnostics/latest/caelion_p1_closeout_same_process"
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0, "sceneRenderableDelta": 0,
+    "experimentExact": {
+      "requested": true, "actual": true, "effective": true,
+      "healthy": true, "worldBaseValid": true, "fallback": false,
+      "fallbackReason": "NONE", "duplicateExecution": 0,
+      "sameProcessProofStatus": "COMPLETE"
+    }
+  },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

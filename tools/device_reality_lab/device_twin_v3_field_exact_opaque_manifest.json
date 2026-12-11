@@ -1,0 +1,53 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "FIELD_EXACT_OPAQUE_CAPABILITY_V1",
+  "declaredVariable": "PROVEN_OPAQUE_COVERAGE_USES_COMPACT_GEOMETRY_WITH_EXACT_SOURCE_MATERIAL_MASKED_REMAINS_SOURCE",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinFieldExactOpaqueExperiment*.class",
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/render/vegetation/SolumPremiumGrassRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinFieldExactOpaqueExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 698,
+    "sceneRenderableDelta": 698,
+    "candidateResidencyProfile": "FIELD_F0_ONLY",
+    "optimizationCandidateResidentCount": 698,
+    "experimentExact": {
+      "selectionOwner": "PROVEN_OPAQUE_COVERAGE_CAPABILITY",
+      "assetNamesInfluenceDecision": false,
+      "sourceMaterialExact": true,
+      "sourceTexturesExact": true,
+      "sourceSubsurfaceExact": true,
+      "sourceNormalExact": true,
+      "sourceAoExact": true,
+      "sourceSpecularExact": true,
+      "sourceInteractionExact": true,
+      "maskedSurfacesRemainSource": true,
+      "flowersRemainSource": true,
+      "eligibleGroups": 365,
+      "sourcePreservedGroups": 333,
+      "eligiblePopulation": 17831,
+      "sourcePreservedPopulation": 8888,
+      "representedPopulation": 26719,
+      "fieldPrimitiveCount": 142648,
+      "sourcePreservedPrimitiveCount": 215745,
+      "eligibleSourcePrimitiveCount": 459614,
+      "eligibleFlowerGroups": 0,
+      "fieldTrianglesPerEligibleInstance": 8,
+      "screenHistoryUsed": false,
+      "currentView": true,
+      "currentLightingEvaluated": true
+    }
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

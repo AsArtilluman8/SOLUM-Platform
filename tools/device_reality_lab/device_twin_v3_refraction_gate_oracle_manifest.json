@@ -1,0 +1,17 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R30A_REFRACTION_FEATURE_FLAG_COST_ORACLE",
+  "declaredVariable": "DIAGNOSTIC_SCREEN_SPACE_REFRACTION_FEATURE_FLAG_OFF_ONLY",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinRefractionGateOracleExperiment*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinRefractionGateOracleExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": { "sceneEntityDelta": 0, "sceneRenderableDelta": 0 },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

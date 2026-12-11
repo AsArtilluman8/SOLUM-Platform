@@ -1,0 +1,12 @@
+// Diagnostic receiver only. No VFX semantics or production material replacement.
+material {
+    name : AuthoringCertifiedPlane,
+    shadingModel : unlit,
+    culling : none
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.065, 0.075, 0.085, 1.0);
+    }
+}

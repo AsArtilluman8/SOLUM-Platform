@@ -1,0 +1,34 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "EXACT_SHADOW_HISTORY_CAMERA_MOTION",
+  "declaredVariable": "EXISTING_NATIVE_EXACT_DIRECTIONAL_ATLAS_HISTORY_DURING_CAMERA_ORBIT",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinShadowHistoryExperiment*.class"
+  ],
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinShadowHistoryExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": false,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": {
+    "id": "CAMERA_ORBIT",
+    "deltaSeconds": 0.016666667,
+    "centerX": 0.0,
+    "centerY": 1.2,
+    "centerZ": -2.0,
+    "eyeY": 6.5,
+    "radius": 40.0,
+    "startDegrees": 0.0,
+    "degreesPerFrame": 0.35
+  }
+}

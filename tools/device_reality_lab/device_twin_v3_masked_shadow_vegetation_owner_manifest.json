@@ -1,0 +1,60 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "TYPED_OWNER_MASKED_SHADOW_CASTING_VEGETATION_OFF",
+  "declaredVariable": "MASKED_SHADOW_CASTING_VEGETATION_RENDER_SUBMISSION_REMOVED_ONLY",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class",
+    "com/solum/engine/render/vegetation/SolumPremiumGrassRenderer*.class",
+    "com/solum/engine/runtime/renderexperiments/SolumSensusConductor*.class",
+    "com/solum/engine/render/field/SolumUnifiedTypedWorkV1*.class",
+    "com/solum/engine/render/field/SolumCanonicalWorkUnitV1*.class",
+    "com/solum/engine/render/field/SolumUnifiedFieldRuntimeV1*.class"
+  ],
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinMaskedShadowVegetationOwnerExperiment*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinMaskedShadowVegetationOwnerExperiment",
+  "experimentConfig": {
+    "sameProcessOwnerProof": true,
+    "balancedSameProcessOwnerProof": true
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": -117,
+    "sceneRenderableDelta": -117,
+    "experimentExact": {
+      "oracleOnly": true,
+      "productionAcceptable": false,
+      "requested": true,
+      "actual": true,
+      "effective": true,
+      "healthy": true,
+      "fallback": false,
+      "duplicateExecution": 0,
+      "selectionOwner": "LIVE_COVERAGE_AND_RENDERABLE_CAPABILITY",
+      "coverageClass": "MASKED",
+      "castShadows": true,
+      "assetNamesUsedForSelection": false,
+      "selectedWorkUnits": 117,
+      "selectedLogicalInstances": 5512,
+      "sourceTrianglesSubmitted": 154711,
+      "sourceTrianglesNotSubmitted": 154711,
+      "restorePreflightPassed": true,
+      "sceneEntityDelta": -117,
+      "sceneRenderableDelta": -117,
+      "resourcesResident": true,
+      "geometryUnchanged": true,
+      "materialsUnchanged": true,
+      "renderScaleUnchanged": true
+    }
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

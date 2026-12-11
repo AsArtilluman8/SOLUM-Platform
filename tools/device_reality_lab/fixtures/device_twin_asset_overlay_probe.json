@@ -1,0 +1,5 @@
+{
+  "schema": "solum.device_twin.asset_overlay_probe/v1",
+  "purpose": "Prove AssetManager resolves the candidate overlay before the canonical APK",
+  "renderSemantics": "UNUSED_BY_SHARED_RUNTIME"
+}

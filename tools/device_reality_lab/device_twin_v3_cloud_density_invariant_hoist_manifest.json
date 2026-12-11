@@ -1,0 +1,26 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CLOUD_DENSITY_INVARIANT_HOIST_V1",
+  "declaredVariable": "UNIFORM_ONLY_DENSITY_CONTEXT_EVALUATED_ONCE_PER_FRAGMENT_NOT_PER_RAY_SAMPLE",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [],
+  "assets": [
+    {
+      "source": "_work/research_cache/fast_optimization/cloud_invariant_hoist/cloud_density_trace_mobile.filamat",
+      "target": "env/p63/cloud_density_trace_mobile.filamat",
+      "sha256": "34f73557143c88504f1c03c2cf9ce971e5d13fd6debe49fd6431fdb465a88858"
+    },
+    {
+      "source": "_work/research_cache/fast_optimization/cloud_invariant_hoist/cloud_composite_mobile.filamat",
+      "target": "env/p63/cloud_composite_mobile.filamat",
+      "sha256": "b88a07a0236f021d4d63ddfe4cbe955d764b36a24aba7a16a63e7c29b864d85d"
+    }
+  ],
+  "nativeLibraries": [],
+  "experimentClass": "",
+  "experimentConfig": {},
+  "requireExperimentEffective": false,
+  "candidateContract": { "sceneEntityDelta": 0, "sceneRenderableDelta": 0 },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

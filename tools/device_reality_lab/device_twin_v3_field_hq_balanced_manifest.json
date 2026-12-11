@@ -1,0 +1,55 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "FIELD_HQ_BALANCED_14_18_V1",
+  "declaredVariable": "SOURCE_DERIVED_BALANCED_MICRO_SURFACE_14_GRASS_18_FLOWER_WITH_CURRENT_LIGHTING",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinFieldF0Experiment*.class",
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/runtime/renderexperiments/SolumSensusConductor*.class",
+    "com/solum/engine/render/field/SolumUnifiedTypedWorkV1*.class",
+    "com/solum/engine/render/field/SolumCanonicalWorkUnitV1*.class",
+    "com/solum/engine/render/field/SolumUnifiedFieldRuntimeV1*.class",
+    "com/solum/engine/render/vegetation/SolumAffineInstanceTransformCodec*.class",
+    "com/solum/engine/render/vegetation/SolumPremiumGrassRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinFieldF0Experiment",
+  "experimentConfig": {
+    "aetherGrassTriangles": 14,
+    "aetherFlowerTriangles": 18,
+    "expectedFieldPrimitives": 392171,
+    "balancedSameProcessProof": true
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 698,
+    "sceneRenderableDelta": 698,
+    "fieldActualPopulation": 26719,
+    "fieldActualPrimitives": 392171,
+    "fieldRenderGroupCount": 698,
+    "fieldAppearanceActual": "FIELD_F0_STANDARD_LIT",
+    "candidateResidencyProfile": "FIELD_F0_ONLY",
+    "optimizationCandidateResidentCount": 698,
+    "requestedGrassTriangles": 14,
+    "requestedFlowerTriangles": 18,
+    "expectedFieldPrimitives": 392171,
+    "probeOnly": true,
+    "sourceDerived": true,
+    "populationUnchanged": true,
+    "renderScaleUnchanged": true,
+    "currentLightingEvaluated": true,
+    "screenHistoryUsed": false,
+    "sourceFallbackAvailable": true
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

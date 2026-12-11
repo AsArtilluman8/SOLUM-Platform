@@ -1,0 +1,14 @@
+// Diagnostic only: not an imported Niagara/decal material or parity claim.
+material {
+    name : SolumNativeMaterialSlotCanary,
+    parameters : [{ type : float, name : ueScalar_2523561c32e9d8df }],
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.ueScalar_2523561c32e9d8df, 0.0, 0.0, 1.0);
+    }
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "CASCADE_LOCAL_CONSERVATIVE_CASTER_ADMISSION_V1",
+  "declaredVariable": "DIRECTIONAL_SHADOW_CASTER_ADMISSION_UNION_VS_EXISTING_CASCADE_LIGHT_FRUSTUM",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/google/android/filament/SolumCascadeLocalShadowAdmission*.class",
+    "com/solum/engine/runtime/SolumDeviceTwinCascadeLocalShadowAdmissionExperiment*.class"
+  ],
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/runtime/SolumDeviceTwinHeadlessRunner*.class",
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [
+    {
+      "source": "_work/filament_v1714_patchcheck/out/cmake-filament-jni-arm64-v5/libfilament-jni.cascade-local-shadow-v1.stripped.so",
+      "target": "libfilament-jni.so",
+      "sha256": "837335e5bf7415b018980ef523158816259d75696a8bcf23d2c2967134c4e6a6"
+    }
+  ],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinCascadeLocalShadowAdmissionExperiment",
+  "experimentConfig": {
+    "probeOnly": true,
+    "sourceStagePrefix": "A",
+    "candidateStagePrefix": "B",
+    "newGpuPasses": 0
+  },
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

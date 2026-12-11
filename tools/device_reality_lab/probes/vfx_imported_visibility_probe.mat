@@ -1,0 +1,30 @@
+// Diagnostic-only probe. Blue proves the imported sprite rasterizes; red is
+// source texture alpha; green is the same current-scene depth gap as DepthFade.
+// Never package this material as a production VFX representation.
+material {
+    name : SolumVfxImportedVisibilityProbe,
+    parameters : [{ type : sampler2d, name : tex0 }],
+    requires : [uv0],
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp float textureAlpha = texture(materialParams_tex0, getUV0()).a;
+        highp vec2 depthUv = uvToRenderTargetUV(getNormalizedPhysicalViewportCoord().xy);
+        highp float rawSceneDepth = textureLod(sampler0_structure, depthUv, 0.0).r;
+        highp float rawFragmentDepth = getNormalizedPhysicalViewportCoord().z;
+        highp mat4 fromClip = getViewFromClipMatrix();
+        const highp float preventDiv0 = 1.0 / 16777216.0;
+        highp float sceneZ = (rawSceneDepth * fromClip[2].z + fromClip[3].z)
+            / max(rawSceneDepth * fromClip[2].w + fromClip[3].w, preventDiv0);
+        highp float fragmentZ = (rawFragmentDepth * fromClip[2].z + fromClip[3].z)
+            / max(rawFragmentDepth * fromClip[2].w + fromClip[3].w, preventDiv0);
+        highp float depthGap = clamp((-sceneZ + fragmentZ), 0.0, 1.0);
+        material.baseColor = vec4(textureAlpha, depthGap, 1.0, 1.0);
+    }
+}

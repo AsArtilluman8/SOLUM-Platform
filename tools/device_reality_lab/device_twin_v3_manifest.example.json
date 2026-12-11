@@ -1,0 +1,31 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "EXAMPLE_CANDIDATE",
+  "declaredVariable": "ONE_EXACT_RUNTIME_CHANGE",
+  "baseApkSha256": "REQUIRED_CANONICAL_APK_SHA256",
+  "baseBuildId": "REQUIRED_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/example/ExampleCandidate*.class"
+  ],
+  "assets": [
+    {
+      "source": "apps/engine/src/main/assets/example/input.bin",
+      "target": "example/input.bin",
+      "sha256": "OPTIONAL_BUT_VERIFIED_WHEN_PRESENT"
+    }
+  ],
+  "nativeLibraries": [
+    {
+      "source": "path/to/targeted/output/libsolum_engine.so",
+      "target": "libsolum_engine.so",
+      "sha256": "OPTIONAL_BUT_VERIFIED_WHEN_PRESENT"
+    }
+  ],
+  "experimentClass": "com.solum.engine.runtime.example.ExampleCandidate",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

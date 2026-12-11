@@ -1,0 +1,18 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R30F_TESSERA_STATIC_IMMUTABLE_HISTORY_WORKING_COPY",
+  "declaredVariable": "R30C_READ_ONLY_HISTORY_PLUS_DESCRIPTOR_NORMALIZATION_PLUS_IMMEDIATE_HDR_WORKING_COPY",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinTesseraWholeViewExperiment*.class",
+    "com/solum/engine/render/SolumFilamentV1ShadingReuseBridge*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinTesseraWholeViewExperiment",
+  "experimentConfig": { "diagnosticRefractionGateBypass": false },
+  "requireExperimentEffective": true,
+  "candidateContract": { "sceneEntityDelta": 0, "sceneRenderableDelta": 0 },
+  "scenario": { "id": "STATIC", "deltaSeconds": 0.0 }
+}

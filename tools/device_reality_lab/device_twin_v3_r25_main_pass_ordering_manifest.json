@@ -1,0 +1,29 @@
+{
+  "schema": "solum.device_twin.hot_overlay/v1",
+  "candidateId": "R25_CAMERA_CURRENT_MAIN_PASS_ORDERING",
+  "declaredVariable": "OPAQUE_MAIN_PASS_SORT_KEY_ONLY__CAMERA_CURRENT_CLUSTER_NEAR_DEPTH",
+  "baseApkSha256": "AUTO_BIND_CANONICAL_APK_SHA256",
+  "baseBuildId": "AUTO_BIND_CANONICAL_BUILD_ID",
+  "javaClassGlobs": [
+    "com/solum/engine/runtime/SolumDeviceTwinR25MainPassOrderingExperiment*.class"
+  ],
+  "sourceParityJavaClassGlobs": [
+    "com/solum/engine/runtime/SolumSceneRuntimeCore*.class",
+    "com/solum/engine/runtime/SolumDeviceTwinHeadlessRunner*.class",
+    "com/solum/engine/environment/p63/SolumFilamentEnvironmentAdapter*.class",
+    "com/solum/engine/environment/p63/SolumAnalyticSkyRenderer*.class"
+  ],
+  "assets": [],
+  "nativeLibraries": [],
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinR25MainPassOrderingExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "candidateContract": {
+    "sceneEntityDelta": 0,
+    "sceneRenderableDelta": 0
+  },
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

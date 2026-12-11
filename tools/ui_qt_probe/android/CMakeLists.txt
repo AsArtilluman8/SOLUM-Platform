@@ -61,7 +61,7 @@ foreach(_font Onest.ttf OFL.txt PROVENANCE.json Exo2.ttf EXO2-OFL.txt EXO2-PROVE
 endforeach()
 qt_add_resources(solum_editor_probe solum_editor_fonts PREFIX "/qt/qml/Solum/EditorProbe" FILES ${_solum_font_files})
 set(_solum_brand_assets)
-foreach(_brand solum-lockup-teal.png loading-poster.png launcher-concept-art.png project-world-template.jpg project-scene-template.jpg project-alpine-concept.png)
+foreach(_brand solum-lockup-teal.png project-world-template.jpg project-scene-template.jpg project-alpine-concept.png)
     set(_path "${CMAKE_CURRENT_SOURCE_DIR}/../assets/brand/${_brand}")
     set_source_files_properties("${_path}" PROPERTIES QT_RESOURCE_ALIAS "assets/brand/${_brand}")
     list(APPEND _solum_brand_assets "${_path}")

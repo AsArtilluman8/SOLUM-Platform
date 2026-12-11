@@ -1,0 +1,123 @@
+--- a/filament/backend/include/backend/DriverEnums.h
++++ b/filament/backend/include/backend/DriverEnums.h
+@@ -830,7 +830,10 @@
+ enum class BufferObjectBinding : uint8_t {
+     VERTEX,
+     UNIFORM,
+-    SHADER_STORAGE
++    SHADER_STORAGE,
++    // Explicit Vulkan compute-to-vertex allocation. Existing bindings retain
++    // their usage/lifetime contracts;no implicit upgrade of ordinary buffers.
++    SHADER_STORAGE_VERTEX
+ };
+ 
+ constexpr std::string_view to_string(BufferObjectBinding type) noexcept {
+@@ -838,6 +841,7 @@
+         case BufferObjectBinding::VERTEX:           return "VERTEX";
+         case BufferObjectBinding::UNIFORM:          return "UNIFORM";
+         case BufferObjectBinding::SHADER_STORAGE:   return "SHADER_STORAGE";
++        case BufferObjectBinding::SHADER_STORAGE_VERTEX: return "SHADER_STORAGE_VERTEX";
+     }
+     return "UNKNOWN";
+ }
+--- a/filament/backend/src/vulkan/VulkanMemory.h
++++ b/filament/backend/src/vulkan/VulkanMemory.h
+@@ -45,6 +45,7 @@
+     INDEX,
+     UNIFORM,
+     SHADER_STORAGE,
++    SHADER_STORAGE_VERTEX,
+ };
+ 
+ struct VulkanGpuBuffer {
+--- a/filament/backend/src/vulkan/VulkanBufferCache.h
++++ b/filament/backend/src/vulkan/VulkanBufferCache.h
+@@ -72,7 +72,7 @@
+     VmaAllocator mAllocator;
+ 
+     // Buffers can be recycled, after they are released. Each type of buffer have its own pool
+-    static constexpr int MAX_POOL_COUNT = 4;
++    static constexpr int MAX_POOL_COUNT = 5;
+     BufferPool mGpuBufferPools[MAX_POOL_COUNT];
+ 
+     // Store the current "time" (really just a frame count) and LRU eviction parameters.
+--- a/filament/backend/src/vulkan/VulkanBufferCache.cpp
++++ b/filament/backend/src/vulkan/VulkanBufferCache.cpp
+@@ -38,6 +38,8 @@
+             return VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+         case VulkanBufferBinding::SHADER_STORAGE:
+             return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
++        case VulkanBufferBinding::SHADER_STORAGE_VERTEX:
++            return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+         case VulkanBufferBinding::UNKNOWN:
+             return 0;
+     }
+@@ -195,6 +197,9 @@
+         case VulkanBufferBinding::SHADER_STORAGE:
+             poolIndex = 3;
+             break;
++        case VulkanBufferBinding::SHADER_STORAGE_VERTEX:
++            poolIndex = 4; // never recycle an allocation with weaker usage into this role
++            break;
+         case VulkanBufferBinding::UNKNOWN:
+             PANIC_LOG("There's no pool for buffers with unkown binding.");
+             break;
+--- a/filament/backend/src/vulkan/VulkanHandles.cpp
++++ b/filament/backend/src/vulkan/VulkanHandles.cpp
+@@ -50,6 +50,8 @@
+             return VulkanBufferBinding::UNIFORM;
+         case BufferObjectBinding::SHADER_STORAGE:
+             return VulkanBufferBinding::SHADER_STORAGE;
++        case BufferObjectBinding::SHADER_STORAGE_VERTEX:
++            return VulkanBufferBinding::SHADER_STORAGE_VERTEX;
+             // when adding more buffer-types here, make sure to update VulkanBuffer::loadFromCpu()
+             // if necessary.
+     }
+--- a/filament/backend/src/vulkan/VulkanDriver.cpp
++++ b/filament/backend/src/vulkan/VulkanDriver.cpp
+@@ -1761,7 +1761,8 @@
+         Handle<HwBufferObject> boh) {
+     auto vb = resource_ptr<VulkanVertexBuffer>::cast(&mResourceManager, vbh);
+     auto bo = resource_ptr<VulkanBufferObject>::cast(&mResourceManager, boh);
+-    assert_invariant(bo->bindingType == BufferObjectBinding::VERTEX);
++    assert_invariant(bo->bindingType == BufferObjectBinding::VERTEX
++            || bo->bindingType == BufferObjectBinding::SHADER_STORAGE_VERTEX);
+     vb->setBuffer(bo, index);
+ }
+ 
+--- a/filament/backend/src/vulkan/VulkanDescriptorSetCache.cpp
++++ b/filament/backend/src/vulkan/VulkanDescriptorSetCache.cpp
+@@ -348,7 +348,8 @@
+     VkDescriptorType type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+ 
+     if (set->getLayout()->bitmask.computeStorage.test(binding)) {
+-        FILAMENT_CHECK_POSTCONDITION(bufferObject->bindingType == BufferObjectBinding::SHADER_STORAGE)
++        FILAMENT_CHECK_POSTCONDITION(bufferObject->bindingType == BufferObjectBinding::SHADER_STORAGE
++                || bufferObject->bindingType == BufferObjectBinding::SHADER_STORAGE_VERTEX)
+                 << "COMPUTE_STORAGE_BUFFER_BINDING_TYPE_MISMATCH";
+         type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+     } else if (set->dynamicUboMask.test(binding)) {
+--- a/filament/backend/src/vulkan/VulkanBufferProxy.cpp
++++ b/filament/backend/src/vulkan/VulkanBufferProxy.cpp
+@@ -94,6 +94,10 @@
+         } else if (getBinding() == VulkanBufferBinding::SHADER_STORAGE) {
+             srcAccess |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+             srcStage |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
++        } else if (getBinding() == VulkanBufferBinding::SHADER_STORAGE_VERTEX) {
++            srcAccess |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
++                    VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
++            srcStage |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+         } else if (getBinding() == VulkanBufferBinding::VERTEX) {
+             srcAccess |= VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+             srcStage |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+@@ -143,6 +147,10 @@
+     } else if (getBinding() == VulkanBufferBinding::SHADER_STORAGE) {
+         dstAccessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+         dstStageMask |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
++    } else if (getBinding() == VulkanBufferBinding::SHADER_STORAGE_VERTEX) {
++        dstAccessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
++                VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
++        dstStageMask |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+     }
+ 
+     VkBufferMemoryBarrier barrier = {

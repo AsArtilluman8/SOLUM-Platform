@@ -286,7 +286,9 @@ GPT сам придумывает CSM/material/water/VFX систему без �
 
 ### kentril0/WaterSurfaceRendering
 
-**Use for:** Vulkan FFT water, Tessendorf, displacement+normal map via compute, PBR water shading.
+**Use for:** Tessendorf ocean/surface shading reference with Vulkan demo. README verified2026-11-15:
+FFT runs on CPU with AVX/OpenMP, not a ready mobile GPU-compute implementation. Do not copy
+desktop/AVX/backend assumptions into SOLUM. See NOTE_20261115_WATER_DONOR_PLAN.md.
 
 ### deiss/fftocean
 

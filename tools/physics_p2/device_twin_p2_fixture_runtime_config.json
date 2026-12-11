@@ -1,0 +1,13 @@
+{
+  "schema": "solum.device_twin.runtime_config/v1",
+  "candidateId": "P2_PHYSICS_FIXTURE",
+  "stageId": "P2_SHARED_RUNTIME",
+  "declaredVariable": "EXPLICIT_INVISIBLE_JOLT_FIXTURE_ONLY",
+  "experimentClass": "com.solum.engine.runtime.SolumDeviceTwinP2PhysicsFixtureExperiment",
+  "experimentConfig": {},
+  "requireExperimentEffective": true,
+  "scenario": {
+    "id": "STATIC",
+    "deltaSeconds": 0.0
+  }
+}

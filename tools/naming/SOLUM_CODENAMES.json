@@ -1,0 +1,24 @@
+{
+  "schema": "solum.codenames/v1",
+  "status": "PROVISIONAL",
+  "note": "Временные имена систем (владелец, 2026-12-04). Менять ТОЛЬКО через tools/naming/rename_codename.py — он правит этот файл, код, документы, чекпоинты, Roadmap и Download одной командой.",
+  "usage_rules": {
+    "text_and_docs": "Title: Lugh",
+    "java_cpp_classes": "SolumLugh..., LughProbe... (Title внутри CamelCase)",
+    "constants": "SOLUM_LUGH_... (UPPER только рядом с '_', чтобы не задеть римские цифры вроде VII)",
+    "files_snake_case": "solum_lugh_... (lower только рядом с '_' или '-')"
+  },
+  "roots": [
+    "/data/data/com.termux/files/home/SOLUM-P63-INTENSITY-TEST",
+    "/data/data/com.termux/files/home/SOLUM-Roadmap",
+    "/storage/emulated/0/Download/SOLUM_CLAUDE_ANVIL",
+    "/root/.claude/projects/-data-data-com-termux-files-home-SOLUM-Platform/memory"
+  ],
+  "names": [
+    {"role": "light", "name": "Lugh", "meaning": "весь свет: солнце, лампы, небесный свет/IBL/HDRI, тени, GI", "origin": "кельтский бог света и ремёсел"},
+    {"role": "light_probes", "name": "Vii", "meaning": "зонды-«глаза» GI: кэш лучей (геометрия) + дешёвое пересвечивание", "origin": "Вий — видит всё, когда поднимают веки"},
+    {"role": "time_weather", "name": "Orrery", "meaning": "время суток, небо, погода (собственная замена UDS); облака внутри — Caelion", "origin": "механическая модель неба"},
+    {"role": "liquids", "name": "Fluxter", "meaning": "единая система жидкостей: река, озеро, море, кровь, болото — разная физика, волны, материалы", "origin": "придумано владельцем: flux + жидкость"}
+  ],
+  "history": []
+}

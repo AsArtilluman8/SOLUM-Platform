@@ -1,0 +1,75 @@
+SOLUM Matter C++ + сохранение — 2026-11-06
+
+Дополнение07.11:плавучесть реализована отдельным продолжением этой основы.
+Актуальный результат:tools/matter_buoyancy/README_RU.md и тот же active mission/handoff.
+Новый WATER APK и10sвидео находятся вDownload/SOLUM_MATTER;ниже сохранён
+именно предыдущий foundation результат,не текущий список возможностей плавучести.
+
+C++ закреплён основным языком ядра в AGENTS.md.
+Каталог8веществ,валидация,масса,объём и согласованность теперь принадлежат
+SolumMatterCore.h. Ядро независимо от Android/JNI/Jolt/Filament.
+Java — DTO/cache/JNI и существующий Android document/lifecycle adapter,
+без второй реализации физических формул. Весь движок этим не мигрирован.
+
+Проверки:
+61/61 — прямые C++ проверки.
+70/70 — JNI -> C++ Matter -> настоящий Jolt,все8профилей.
+15/15 — сохранение документа наAndroid через реальный AtomicFile/org.json.
+21/21 — реальные PhysicsLab группы наFilament/Vulkan иJolt:
+падение,склон,домино;сохранение/подготовка/восстановление/исполнение.
+Прежние Matter/Physics/Coliseum проверки PASS.
+Это разные уровни проверки,не процент готовности и не пользовательская приёмка.
+
+Документv3 хранит физику в том же файле,без отдельного sidecar.
+Старыеv1/v2 читаются. Сбой восстановления не разрешает затереть файл
+пустой физикой. Runtime и Activity подключены на уровне исходного кода.
+Полная Activity/APK-компиляция теперь PASS.
+
+APK собран — несовместимый пакет устранён:
+Прежний APK действительно собран AGP9.1.0:подтверждено встроенными metadata.
+Эта же версия в Git. Она восстановлена,SDK найден через явный ANDROID_HOME;
+Gradle/AGP/SDK не обновлялись на другие версии и SDK не переустанавливался.
+Полный Javac теперь останавливается на одной VFX/Filament несовместимости:
+SolumFilamentHeroVfxPresenter.java4860 вызывает enableSolumSourceDistortionRole,
+которого нет у MaterialInstance выбранного r30fAAR. Метод есть в рабочем
+Java/JNI/C++ исходнике Filament. Согласованный пакет собран отдельно:
+1.71.4-ci-source-runtime-155bfb72b121. Старые AAR не изменены.
+Обновлены затронутые зависимости:31 backend и88 renderer объектов,
+остальные повторно использованы с проверкой hashes. Production JNI без
+diagnostic_panic и без дополнительного tone mapping bridge.
+Прежний Java public API и прежние JNI exports сохранены.
+Ограничитель:пик401682432байт RSS,температура до39.8C,пауз не было.
+Реальный production distortion контроль PASS:12258 изменённых пикселей,
+отключение и уничтожение возвращают SOURCE побайтно;diagnostic hook выключен.
+Первое A0/B/A1 Vulkan/OpenGL сравнение побайтно совпало,но кадр слишком тёмный.
+Усилен общий тест:одинаковые свет/экспозиция обоим вариантам.
+Освещённые A0/B/A1 на Vulkan И OpenGL побайтно идентичны;
+видимая геометрия,14460+ освещённых пикселей из16384.
+Это не ошибка Matter и не основание снова менять AGP.
+Старый APK не заменялся,ничего не устанавливалось,заглушки VFX не добавлялись.
+
+Сборка assembleDebug:PASS,5мин26с. Одинworker;guard пик875294720байт,
+до43.5C,без температурных пауз. ZIP CRC/подпись/AGP metadata9.1.0 и
+точные hashes Matter/Jolt/3Filament JNI/physical material/GLB проверены.
+Из САМОГО APK,без overlay production-классов,наAndroid выполнены:
+21/21 physical authoring/Jolt и15/15 document AtomicFile checks;GLTFIO/Vulkan render.
+Сцена GLB в текущем source отличается от старого APK(не менялась этой mission).
+Поэтому паритет APK отдельно проверен с ОДИНАКОВЫМИ reference assets:побайтныйPASS.
+Кадр с актуальной GLB тоже сохранён;его отличие от старой сцены не названо
+renderer regression и не скрыто. Пользовательская приёмка Activity пока UNAVAILABLE.
+
+Кандидат:/storage/emulated/0/Download/SOLUM_MATTER/SOLUM_MATTER_CPP_20261106.apk
+SHA256:f5df2bceac1eb75211363229b5094728333cc8c3749e9b1e7f57915dedfbe1d8
+Размер300021279байт. Это готовый отдельный APK,а не установленное приложение.
+Туда же помещены APK_CHECK.json,DEVICE_CHECK.json и MATTER_VULKAN_CONTROL.png.
+Готовый generated APK ПЕРЕМЕЩЁН из build output,чтобы не хранить вторую копию;
+исходники,ресурсы,старый canonical APK и все прежние evidence сохранены.
+
+Следующий шаг:пользовательский путь Physics/Matter/Spawn/Run/Pause/profile/save/relaunch
+в Activity. Автоматически APK не установлен. Это остаётся обязательной приёмкой,
+не считать всю Matter-миссию DONE только по сборке/ART checks.
+Произвольные импортированные модели,полости,плавучесть,разрушение и горение
+пока не закрыты. Текущий consumer — сплошные box-тела PhysicsLab.
+Плотности представительные,трение/отскок стартовые авторские,не лабораторные.
+
+Evidence:_work/matter_foundation_20261106/{cpp,native,document,physical_document}/.

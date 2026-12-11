@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "solum.project_manifest.v2",
+  "title": "SOLUM Project Manifest v2 — immutable checkpoint",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schemaVersion", "projectId", "displayName", "createdAt", "createdBy", "assetRoots", "validationState", "checkpoint"],
+  "properties": {
+    "schema": {"const": "solum.project"},
+    "schemaVersion": {"const": 2},
+    "projectId": {"type": "string", "minLength": 8, "maxLength": 128},
+    "displayName": {"type": "string", "minLength": 1, "maxLength": 256},
+    "createdAt": {"type": "string", "minLength": 10, "maxLength": 128},
+    "createdBy": {"type": "string", "minLength": 1, "maxLength": 256},
+    "assetRoots": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 512}},
+    "validationState": {"enum": ["valid", "invalid", "pending", "incompatible"]},
+    "mainMap": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional start-map scene resource ID; native admission requires an existing scene. Legacy projects use their sole scene."},
+    "checkpoint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["commitId", "revision", "resources"],
+      "properties": {
+        "commitId": {"type": "string", "minLength": 8, "maxLength": 128},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "resources": {
+          "type": "array", "minItems": 1, "maxItems": 128,
+          "contains": {"type": "object", "required": ["role"], "properties": {"role": {"const": "scene"}}},
+          "minContains": 1, "maxContains": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "role", "name", "sha256", "bytes"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1, "maxLength": 128},
+              "role": {"enum": ["scene", "blueprint.authoring", "blueprint.layout"]},
+              "name": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^(?!\\.{1,2}(?:/|$))(?!/)(?!.*//)(?!.*[/]\\.{1,2}(?:/|$))(?!.*[/]$)[^\\\\\\u0000-\\u001f\\u007f]+$"},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}
+            },
+            "allOf": [{"if":{"properties":{"role":{"const":"scene"}}},"then":{"properties":{"name":{"pattern":"^[^/]+$"}}}},
+                      {"if": {"properties": {"role": {"enum": ["blueprint.authoring", "blueprint.layout"]}}},
+                       "then": {"properties": {"bytes": {"maximum": 131072}}}}]
+          }
+        }
+      }
+    }
+  },
+  "$comment": "Native ProjectManifest additionally enforces UTF-8 byte budgets, unique resource IDs and role/name pairs, layout/source pairing, aggregate 8MiB budget and no embedded NUL. JSON Schema alone is not native admission or owner/runtime proof. v1 codec/schema remain supported; v1 has no project checkpoint."
+}

@@ -1,0 +1,10 @@
+--- a/android/filament-android/libfilament-jni.map
++++ b/android/filament-android/libfilament-jni.map
+@@ -1,6 +1,7 @@
+ LIBFILAMENT {
+   global:
+     Java_com_google_android_filament_*;
++    Java_com_solum_engine_vfx_SolumVfxStageExecution_*;
+     JNI*;
+     *filament*BufferObject*;
+     *filament*Camera*;

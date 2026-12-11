@@ -1,0 +1,323 @@
+# SOLUM Anvil — MCP authoring
+
+Transport: existing `solum_mcp_server.py serve-stdio`. C++ rules:
+`apps/engine/src/main/cpp/creator/SolumAnvilProfile.h` and the existing
+scene document. Tool metadata is in `tools/list`. Put `dry_run:false` in
+the tool arguments to execute. Dry runs do not prove semantic validity.
+
+| Tool | Input and result |
+|---|---|
+| `anvil.create` | `document_id` = scene UUID, returns blockout v3 document, revision 1. |
+| `anvil.apply` | `document`, `expected_revision`, 1–24 `operations` (`insert` / `replace` with a `prism`; `depth` with `entity` and `value`; `erase` with `entity`; `press_loft` as below). Returns a whole validated candidate or a causal reject. No file I/O on user state. `erase` is offline-only; reopen the validated document for live preview. |
+| `anvil.inspect` | `document`; returns its ID/revision, points and triangles (`[i,j,k,faceId]`) in metres. Front/back IDs 2/1, side IDs from contour corner IDs. Optional `uv0:true` emits a per-corner chart for cooked spine surfaces. |
+| `anvil.measure` | `document`, `entity`, 1–12 `queries`. `section` clips actual triangles against a world-axis plane; `ray` reports the entry/exit intervals and thickness in metres. Axis X takes `[y,z]`, Y takes `[z,x]`, Z takes `[x,y]`. Tangencies and non-alternating crossings are `AMBIGUOUS_SURFACE`, not a fake thickness. |
+| `anvil.compare_view` | `document`, pinhole `camera` (yaw/elevation and fov_y in degrees), 3–12 named image points and corresponding model selectors, and two anchor names. Outputs aligned 2D landmark deviations in units of anchor separation. Does not infer unseen geometry, full silhouettes, occluded visibility or unspecified camera calibration. |
+| `anvil.review.silhouette` | `document`; `camera:{yaw,elevation,distance,target,fov_y,aspect}`; `reference:{include,exclude,regions}`. Fixed-budget projection of the native inspected triangles (max side 256 px) and explicitly annotated 2D polygons. Reports total and per-region IoU, missing/excess pixels, clipping and a PNG difference map in `overlay_png_base64`. No file or document writes. |
+| `anvil.review.spine` | `document`; `targets:[{id,entity}]` (1–12 named, unpatterned spine entities). Measures cooked ring-center paths, section spans, angles and arclength in metres/degrees. This diagnoses a shape, not a rig, anatomical joint axis or contact. |
+| `anvil.solve.grip` | Cold authoring proposal; `chains:[{id,root,target,lengths}]` (1–5 chains, four segment lengths in metres), `forward`, `normal`, `max_wrist_shift_m` XYZ and `tolerance_m`. Optional `wrist_pivot` and `max_wrist_rotation_deg` together enable rigid palm rotation about the reference across/forward/normal axes, in that order. Preserves distances between knuckle roots and link lengths. Returns proposals and endpoint residuals, never writes; `ok` is not a contact verdict. |
+| `anvil.layout` | Same `document`, expected revision and `layout` with `model_id` plus unique `placements` (ID, position, yaw). Geometry follows the current passed model; the saved layout holds no triangles. |
+| `anvil.character.create / .shape / .inspect` | Create a model ID; revisioned edits to torso/height, optional `anatomy`, `finish`, or `head`; resolve the C++ surface/garment. `anatomy` takes `arms_out` (0: donor neutral, 1: T), `head_scale`, `head_depth` and optional `figure`: `bust` and `glute` (0–1.5); `arm_slender`, `finger_slender`, optional `waist_fullness`, `volume_spread` and `glute_roundness` (0–1). `volume_spread` mixes toward broader bust/glute support. `glute_roundness` separately blends the rear morph toward a longer hip-to-thigh taper; it is not extra size or a mass constraint. Omitted/zero fields retain the prior profile. Static authoring, not a rig or in-app integration. |
+| `anvil.material.bake` | Typed procedural material recipe returns sRGB base color and linear glTF metallic/roughness and normal maps, all RGB8 hex. Repeatable bricks, brushing and cloth weave; no general graph or automatic UV unwrap yet. |
+
+Cold asset review fixture: `python tools/creator_core/check_anvil_portrait_reseat.py --wall-uv`
+uses revisioned MCP edits and `review_anvil_character.py` on the exact known GLB.
+It records front-placement clearances, cuff witnesses, screen-ray identities,
+texture roles and collapsed UVs. The UV correction is limited to selected
+untilted warped sidewalls in the derived GLB, not general unwrap. Screen rays
+do not measure shaders, and material wiring does not accept look or expression.
+
+`tools/creator_core/check_anvil_portrait_blockout.py` registers five head
+proxies and reports independent hand, shoulder, cup and hair errors before
+authoring. `check_anvil_portrait_aperture.py` reuses existing v3 transactions:
+fit a single opening over cooked orbit depth, make both lid rims from that
+opening, and project one editable look target into both iris maps. Its
+before/after rim lift is measured on cooked geometry. The look direction is
+a UV preview parameter, not a spherical eyeball, facial rig or accepted likeness.
+
+`check_anvil_portrait_secondary.py` places the nose and cheek relief on the
+same head surface, then fits the lip strips and straw. It checks the cooked
+straw cap against both lip triangle surfaces and the head's front depth. It
+does not prove global collision-free contact, pressure or facial animation.
+
+Reusable cold detector: `python tools/creator_core/review_anvil_quality.py
+--document SCENE --output NEW_REPORT`, optionally with `--bindings JSON`
+and the tightly paired `--preview GLB --receipt RECEIPT`. It checks welded
+native topology, typed texture wiring/UV and explicit 3D mirror-plane or
+2D view bindings. The reference bounds are projected geometry, not visible
+pixels. Without a declared tolerance asymmetry is an observation. Cooked
+spine lengths are not a rig/IK or validity of anatomy. Negative controls and
+two real fixture assets: `check_anvil_quality.py --output NEW_REPORT`.
+
+`surface_marks` is an optional role contract: named `host_entity` and
+`forbidden_solid_id` for a known flat mark. The detector distinguishes a
+remaining raised solid from an unverified or bound host color map; it does
+not infer tattoo design from pixels. `check_anvil_portrait_forms.py
+--surface-art` exercises a color-only mark with a saved stroke recipe and
+per-corner UV charts. Neither a new native standalone decal runtime nor a
+global UV remesher is involved.
+
+Character v3 adds optional `shape.finish:{face,contour}` (0–1). The face
+pass deforms the continuous head and eye region from source joint markers.
+Contour fairing is restricted to shoulder/hip patches. Original topology
+IDs remain stable. Omission retains the finish. This is static authoring.
+
+Character v4 uses `shape.head` on the same transaction. Supply
+`{neck_offset_m,height_m,ear_scale,stations,front_reliefs}`: ordered loft
+stations `[t,halfWidthM,frontM,backM]` and bounded facial reliefs
+`[centerXM,t,radiusXM,radiusT,depthM]`. Omission retains the recipe; null
+removes the replacement (other body edits remain). At inspect the native
+owner clips one neck loop, patches it to the authored head with shared
+indices, and rejects incompatible topology. Retained donor vertex IDs
+are unchanged; cut IDs start at 100000, authored head IDs at 200000.
+These synthesized IDs are not rig weights, source-head correspondences,
+or arbitrary remesh persistence. Donor eyes and head markers are not
+exported for custom heads. `headWeld` reports the seam; preview skin is one
+periodic material across it, not a production skin texture asset yet.
+
+A prism stores metre-space `origin`, `depth`, `yawDegrees` and a CCW
+`ring` of `[stableCornerId,x,y]` entries. Optional `finish`:
+
+- `round_caps`: convex profile, actual radius in metres, 1–8 segments.
+  Both end rims are rounded; not a bevel on arbitrary individual edges.
+- `arc_vertical` / `arc_horizontal`: sweep a profile along a circular
+  arc, `depth` is arc length, `amount` is signed degrees, `steps`
+  is the number of longitudinal segments. Curves up to a half-turn.
+  Invalid radii, axis crossings, degeneracy and over-budget output fail closed.
+- `loft`: convex profile, 2–16 ordered stations with
+  `[t,xScale,yScale,xOffset,yOffset]`, and 1–8 segments per interval.
+  Interpolation uses monotone cubic slopes between stations. This is
+  a shared section contour across the stations, not arbitrary NURBS.
+  `inspect` also emits `triangleBands` (0 caps, 1-based interval)
+  aligned with triangles, for derived surface/material selection. It is
+  a positional selector; not an ID that survives station insertion.
+  Optional `radial` profiles have a kernel `pivot`, 1–6 angular samples
+  per edge, and one row of corner weights per station. The native `press_loft`
+  edit takes `entity,corners,center,span,amount`; it pushes/pulls selected
+  corner IDs through a normalized longitudinal region with smooth falloff.
+  It keeps the station aspect ratio and rays fixed to avoid folded strips.
+- `hollow`: convex profile surrounding local zero, `steps=1`, and
+  `amount` equal to its inner/outer scale ratio. It creates annular end
+  caps and real inner walls, with the top bit set on the original ID of the
+  corresponding outer wall. Optional `rings`: 2–12 stations
+  `[t,innerScale,outerScale]` shape the same closed ring along its depth.
+  This is a radial profile, not a general Boolean system.
+- `warp`: warps a planar extruded outline, including its open cutouts,
+  using 1–8 compact stamps `[x,y,radiusX,radiusY,height]` in local metres,
+  with 1–3 shared-edge subdivisions. Positive and negative stamps share
+  the same kernel; both sides receive equal displacement. This is not an
+  arbitrary volume cut or welded merge. All recipe edits are revision-checked.
+- Optional `loft.frontStamps` uses the same compact, signed stamp shape on the
+  front half of a non-radial loft. One bounded shared-edge subdivision and a
+  smooth depth weight give local recesses and relief while keeping the back
+  and projection fixed. Total absolute displacement is limited to 28% of
+  loft depth to preserve depth order. This is editable relief, not an
+  eye-socket Boolean, facial rig or recovered anatomy.
+- Optional prism-level `polar:{count,pivot,phase}` repeats the same edit
+  around the local extrusion axis (2–24 copies, phase in degrees). Geometry
+  is budgeted after expansion; copied motifs share the source face keys.
+  This does not weld intersecting parts or make every copy separately authorable.
+- `finish:{mode:"pierced",steps,stamps,holes}` builds two planar
+  caps with through-apertures and consistently oriented outer/inner
+  walls; optional bounded warp is applied to the closed mesh. `holes`
+  are 1–8 separate CCW polygons of `[cornerId,x,y]` in local metres
+  (120 points total across outline and holes, unique IDs across all loops,
+  0–2 warp subdivisions). Intersecting, touching, outside or nested loops
+  reject the transaction. C++ verifies cap area and directed mesh edge
+  multiplicity before accepting. The offline host helper compiles the
+  already present, BSD-licensed Poly2Tri donor from Assimp; the input
+  cache hashes include those sources. If not linked, the native finish
+  fails closed with `ANVIL_PIERCE_BACKEND_UNAVAILABLE`. No APK/runtime
+  binding is implied, and this is not general solid Boolean subtraction.
+- `finish:{mode:"spine",steps,guide,knots}` sweeps the same closed contour
+  over a cubic path through 2–16 local XYZ controls. Each row is
+  `[x,y,z,widthScale,heightScale,rollDegrees]`; `depth` scales the local
+  path only, not the profile, and `guide` gives the initial profile's Y
+  direction projected onto the plane perpendicular to the tangent.
+  A transported frame limits incidental twisting; author roll is applied
+  separately. There are 2–8 segments per interval. Cap/corner face IDs
+  and bands survive control edits that keep the profile and knot count.
+  Duplicate/too-close points, near reversals, parallel guide, degenerate
+  triangles and the existing cooked-point budget fail closed. This is
+  not a general distant-surface self-intersection or collision solver.
+
+Editable portrait presets live in `tools/creator_core/anvil_portrait.py`.
+They generate source parameters for ordinary `anvil.apply` operations:
+head proportions and jaw, eye gap/size/iris/lids, nose, lip curve, neck
+and shoulders. `Hand` adds a posed palm and individual finger length,
+bend and spread, with an independent wrist frame and either thumb side.
+These are fitted closed components, not a welded skin or animated hand rig.
+Hair/garment profiles on the same route may taper, turn
+and twist. A review-only palette/ramp is stored next to the authoring
+recipe, not presented as a saved engine material or a rig. Run
+`check_anvil_pins_portrait.py --prepare-only` for bounded recipe validation;
+without the flag it exercises C++ save/reopen, stable IDs and rollback.
+
+For attached portrait features, `Portrait.fit_front` takes named curves,
+named solids and small offsets. It uses `anvil.measure` to sample front
+depth along the guide, then emits ordinary `replace` commands. It rejects
+missing surface points rather than leaving an unreported floating feature.
+It binds in the document's front XY plane; a general screen-ray pick is
+not yet part of the API. A posed hand may also use explicit named tip pins
+and distal nail pieces, not a continuous skinned hand.
+
+For grip review, prefer `anvil.measure` on the actual cooked cup and finger
+surfaces from two axes (`check_anvil_grip_contact.py --axis x` in addition to
+the default Z), followed by `anvil.solve.grip` proposals. `check_anvil_palm_fit.py`
+exercises a rigid wrist and estimates outward pad targets from local cup surface
+samples. This is not a full hand rig, a collision solver or sensor-based recovery
+of occluded geometry. An endpoint hit must not be used as a substitute for pad
+contact, thumb opposition or cuff alignment.
+
+### Reuse the grasp gate on a different model
+
+1. Record only visible reference anchors as observations. Use actual object
+   geometry, palm anatomy and the thumb for hidden contact constraints. Mark a
+   tucked finger as `optional` if it need not touch the object.
+2. Bind the editable spine IDs and object solid IDs. The small JSON binding
+   contains `digits: [{id, entity, role, lengths_m}]` and
+   `objects: [{id, entity}]`. Roles are `support`, `opposition` and `optional`;
+   unknown nominal lengths are omitted and reported, not inferred from a bent pose.
+3. Run `python tools/creator_core/review_anvil_grasp.py --document scene.json
+   --bindings grasp.json --output grasp_review.json`. One command checks the
+   native cooked links and span samples along at least two axes. Treat confirmed
+   overlap or link drift as a failed candidate. `REQUIRED_PAD_CONTACT_NOT_DEMONSTRATED`
+   or `SECOND_AXIS_NOT_VERIFIED` means gather better evidence; a hit alone does
+   not prove a grasp. The report never changes the scene.
+4. Solve rigid palm + fingers with constrained lengths, verify opposing thumb,
+   cuff and self-collision separately, then review front and side. Don't correct
+   squeezed fingers by moving only tips or polishing nails.
+
+Regression controls: `python tools/creator_core/check_anvil_grasp_reuse.py`
+checks the same analyzer on a box and a cylinder using actual native documents.
+
+The C++ `anvil.material.bake` pattern `fibers` generates seeded longitudinal
+color/roughness/normal variation. It needs authored UV direction; passing a
+map alone will not orient the fibers against the hair flow. Character review
+exports can bind explicit UV coordinates. This is not automatic retopology,
+unwrap, strand dynamics or physical anisotropic shading.
+
+With `anvil.inspect(uv0:true)`, a spine emits
+`uv0Basis:SPINE_ARCLENGTH_PERIODIC_V1` and `uv0Corners`, in the order of every
+triangle corner. U follows the base ring perimeter and splits at the first
+corner (use repeat for tileable maps); V follows cumulative sampled centreline
+arc length, not world height. Caps are separately planar, with positive UV
+winding. Old calls and non-spine geometry are unchanged; this is a periodic
+material chart, not unique atlas islands for baking. Request at most 20,000
+chart corners. The GLB review packer uses these UVs unless an explicit
+binding overrides them. `check_anvil_spine_uv.py` checks the same route on
+a curved lock and a woven seam trim, with native PBR maps and packed UVs.
+
+Save the returned authoring document, not GLB. `anvil.inspect` and
+`anvil.layout` can re-read it from the MCP client's serialized document.
+This path does not publish to a live Android world or provide Undo, drag,
+general topology, free spline or Boolean editing.
+
+Repro: `python tools/creator_core/check_anvil_architecture.py`,
+`python tools/creator_core/check_anvil_props.py`. Target screenshots use
+`tools/creator_core/render_anvil_stills.py`; independent Filament/Vulkan
+offscreen readback is not in-app or Play evidence.
+
+Coupe tests: `check_anvil_pins_coupe.py` records part edits and the actual
+arch/skin probes; `check_anvil_reference.py` saves a hash-bound comparison
+against approximate manual points on the original Pins side view.
+
+For silhouettes, use a shared framing and normalize polygons/region boxes
+to `[0,1]` with image Y down. `include` unions polygon coverage, `exclude`
+subtracts it; an optional comparison region is `{id,box:[xmin,ymin,xmax,ymax]}`.
+An optional `reference.calibration` accepts `landmarks` (same entity and selector
+as `compare_view`, `pixel` normalized), separate `fit_ids` (3–8 non-collinear
+landmarks) and `check_ids` (1–8 holdouts), and `max_error_height` as a fraction
+of image height. Fits bounded 2D scale/roll/translation using native projected
+points and reports residuals honestly; high residuals mark the overlay diagnostic.
+The receipt is geometric coverage, not photometric scoring, 3D camera solving,
+hair-alpha evaluation, or artistic acceptance. Near-plane intersections
+reject instead of guessing depth. `check_anvil_silhouette.py` exercises exact
+triangle, subtractive hole, offset and invalid camera cases; it also runs
+the MCP tool on the brunette and saves a local diagnostic PNG and JSON.
+
+### Live review on Android (no APK change)
+
+On the same `serve-stdio` process, call `anvil.preview.open` with a validated
+document, `camera:{yaw,elevation,target,distance}` (degrees, metres) and a
+review `palette` keyed by entity ID, values `[linearR,linearG,linearB,metallic,roughness]`.
+With `dry_run:false`, it returns a session token, current document revision,
+the absolute frame path and SHA, backend and elapsed times. Read the image
+before the next update, or copy it first: `current.png` is replaced only
+after a fresh readback, and closing the session removes transient files.
+
+`anvil.preview.apply` accepts the session, its current revision and the
+same typed operations as `anvil.apply`. It uses the native document owner
+and uploads the touched renderables into the same Filament scene. It returns
+the full validated candidate for the caller to explicitly save, and the
+new capture. Other renderables, camera and lighting stay resident. Current
+CPU inspection still cooks the candidate document; this is not incremental
+CPU meshing or continuous video. If device publication fails, close the
+viewport and keep the previous canonical document. Stale native revisions
+are rejected without replacing the frame. `anvil.preview.close` releases
+the viewer; there is no network listener or running editor UI.
+
+Scope: one viewer, up to 12 returned frames, idle exit after 120 s, 1280×720
+Vulkan. Uses existing device SDK, Filament jars, JNI and existing APK only
+as its classpath, not as an installed or rebuilt editor. Standard thermal,
+RAM and disk checks remain in force. Repro: `check_anvil_live_preview.py`
+reopens the first portrait, adjusts one curl, restores it in the same worker,
+and checks the old revision is rejected. Keep timing and artistic review separate.
+
+### Roles, saved instances and role selection (P1, 2026-12-04)
+
+A prism may carry an optional `role` (`^[a-z0-9_.-]{1,32}$`). It is a selection and
+instancing key, not a material or a class. Three `anvil.apply` operations use it:
+
+- `{"op":"instance","instance":{"id","role","placements":[{"id","origin":[x,y,z],"yaw_degrees"}]}}`
+  inserts or replaces a saved instance record. Every prism with that role is re-emitted at each
+  placement (yaw about +Y around the world origin, then translation) in addition to its own
+  authored position. Copies are references: editing one source prism updates all copies.
+  Up to 16 records / 256 placements per document. A placement equal to identity is rejected
+  (`SCENE_INSTANCE_DUPLICATES_SOURCE`, it would z-fight the source).
+- `{"op":"instance_erase","id"}` removes a record.
+- `{"op":"role_move","role","offset":[dx,dy,dz]}` translates every source prism with the role.
+  Empty selection rejects (`ANVIL_ROLE_SELECTION_EMPTY`).
+
+Erasing or re-roling the last prism used by an instance rejects the whole transaction
+(`SCENE_INSTANCE_ROLE_EMPTY`). `inspect` emits copies with `placementId = "<instance>:<placement>"`;
+`anvil.layout` on a document with instances fails closed (`ANVIL_LAYOUT_WITH_INSTANCES_UNSUPPORTED`).
+Documents without roles/instances encode exactly as before. The reply budget
+(16384 points / 32000 triangles) still applies after expansion.
+
+Human path (same C++ core, no GUI): the CLI now parses object/array arguments as JSON or `@file`:
+
+    python tools/mcp_server/solum_mcp_server.py call anvil.apply --no-dry-run \
+      --arg document=@scene.json --arg expected_revision=14 --arg operations=@ops.json
+
+Acceptance: `_work/anvil_3d_20261121/claude_level_design_01/stage2/check_p1_instances.py`
+(6 dining groups from 9 source prisms in 3 calls; one replace updates 24 chair backs;
+save/reopen with stable IDs; 4 rejects; reuse on a 13-bay balustrade).
+
+### P3 — mouldings and turned parts (2026-12-04)
+
+- `finish:{mode:"sweep",steps:1,guide,knots}`: the ring (profile, edges may be ≥ 2 mm) is swept along a polyline of
+  2–16 local points `[x,y,z,1,1,0]` (scales/roll must stay 1,1,0). Joints are mitred (stretch ≤ 4×, i.e. turns
+  < ~150°), both ends are flat capped. `guide` is the profile +Y direction for the whole path; profile +X is
+  `guide × tangent`. Use for baseboards, chair/picture rails, cornices, casings, rails, posts (path along +Y).
+- `mode:"sweep_loop"`: same, closed polyline (≥ 3 points), mitred at every corner, no caps: panel frames,
+  bolection mouldings, mirror/picture/door frames. Walk the loop so that profile +X points outward.
+- `finish:{mode:"revolve",steps}`: lathe. The ring is a closed CCW profile in (radius ≥ 1 mm, height), revolved
+  360° about local +Y through `origin`, `steps` = 8–64 segments, `depth` must be 1. Bottles, cups, saucers, pots,
+  table pedestals, lamp bodies, balusters. Handles/spouts are separate parts (spine).
+- Guided rebuild evidence vs UE reference meshes (visible-surface Chamfer): wall panelling 0.07 cm (wainscot zone),
+  column 0.18 cm, wine bottle 0.14 cm, saucer 0.02 cm, round table 0.01 cm, table lamp 0.015 cm.
+  Judge and hint tools: `_work/anvil_3d_20261121/claude_level_design_01/rebuild/` (anvil_judge, section, quad_view).
+
+## P4 — прямое редактирование сетки: `anvil.mesh.eval` (2026-12-04)
+
+Рецепт `solum.anvil.mesh_recipe` v1 = `base` + `ops` (по порядку) + `modifiers` (без разрушения исходника). C++: `SolumAnvilEditMesh.h`, `SolumAnvilEditRecipe.h`.
+
+- base: `box{size,center}` | `cylinder{radius,height,segments,base}` | `grid{size[2],divisions[2],center}` (метры, **Y вверх** — как SceneDocument и glTF; cylinder вдоль +Y, grid в плоскости XZ).
+- ops: `extrude{faces,distance,individual}`, `inset{faces,amount}`, `loop_cut{axis,at}`, `subdivide{levels}`, `crease_by_angle{degrees}`, `assign_group{faces,group}`, `weld{distance}`.
+- faces: `{indices:[..]}` или запрос `{normal:[x,y,z], min_dot?, box?:{min,max}}` (центр грани в box). Запросы предпочтительнее: не ломаются при правке ранних шагов.
+- modifiers: `mirror{axis}`, `array{count,offset}`, `array_path{path,count,spacing,closed}`, `solidify{thickness}`, `subdivide{levels}`, `weld{distance}`; `enabled:false` оставляет модификатор в стеке.
+- Ответ: verts/faces/triangles, closed, euler, volume, bounds, `selected` (сколько граней нашёл каждый шаг — проверка запроса), eval_ms; `with_mesh:true` добавляет треугольники.
+- Ошибка называет шаг: `EDITMESH_INSET_TOO_LARGE_OP1`, `..._MODIFIERS`, `..._BASE`.
+- Пример: `tools/creator_core/check_anvil_mesh_recipe.py` (стол, стул, карниз).
+- Сохранение: `anvil.apply` операции `model_set{model:{id(entity:uuid), role?, origin, yaw_degrees, recipe}}` и `model_erase{entity}`; документ v3 хранит `models` (рецепты). `instance` по роли размножает и модели. `anvil.inspect` выдаёт их как обычные объекты (face = 3 + group). Пример: `tools/creator_core/check_anvil_scene_models.py`.
+- Пока НЕТ: окно редактора, bevel рёбер, UV, boolean.

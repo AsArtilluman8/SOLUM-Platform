@@ -1,0 +1,12 @@
+{
+  "id": "live-resume-state",
+  "title": "Обновить состояние продолжения",
+  "description": "Обновляет компактную repository truth для продолжения на любом cx аккаунте.",
+  "entrypoint": "tools/agent_hub_tools/live_resume_state.py",
+  "argumentsSchema": {"type": "object", "properties": {}},
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "WRITE_SCOPED",
+  "timeoutSeconds": 30,
+  "iconKey": "git",
+  "confirmationRequired": false
+}

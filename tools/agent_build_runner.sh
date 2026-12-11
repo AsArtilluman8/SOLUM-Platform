@@ -5,6 +5,19 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 TS="$(date +%Y%m%d_%H%M%S)"
+BUILD_SCOPE="${SOLUM_BUILD_SCOPE:-full}"
+CANONICAL_APK_ONLY="${SOLUM_CANONICAL_APK_ONLY:-0}"
+POST_BUILD_CLEAN="${SOLUM_POST_BUILD_CLEAN:-1}"
+APK_COPY_FAILURES=0
+APK_COPY_COUNT=0
+
+case "$BUILD_SCOPE" in
+  full|targeted_app|targeted_companion) ;;
+  *)
+    echo "Unsupported SOLUM_BUILD_SCOPE=$BUILD_SCOPE (expected full|targeted_app|targeted_companion)" >&2
+    exit 2
+    ;;
+esac
 
 if [ -d "/storage/emulated/0" ]; then
   OUTROOT="/storage/emulated/0/SOLUMCreative"
@@ -78,14 +91,85 @@ copy_named_apk(){
   local download_name="$4"
 
   if [ -n "$src" ] && [ -f "$src" ]; then
-    cp "$src" "$RELEASE_LATEST/$latest_name" 2>/dev/null || true
-    cp "$src" "$APK_OUT_ROOT/$download_name" 2>/dev/null || true
-    cp "$src" "$APK_OUT_ROOT/$latest_name" 2>/dev/null || true
-    short "$label=$APK_OUT_ROOT/$download_name"
-    short "${label}_ALIAS=$APK_OUT_ROOT/$latest_name"
+    if [ "$CANONICAL_APK_ONLY" = "1" ]; then
+      if cp "$src" "$APK_OUT_ROOT/$latest_name" 2>/dev/null; then
+        APK_COPY_COUNT=$((APK_COPY_COUNT + 1))
+        short "$label=$APK_OUT_ROOT/$latest_name"
+        short "${label}_ALIASES=disabled_canonical_only"
+      else
+        APK_COPY_FAILURES=$((APK_COPY_FAILURES + 1))
+        short "${label}_COPY_FAILED=$APK_OUT_ROOT/$latest_name"
+      fi
+    else
+      if cp "$src" "$RELEASE_LATEST/$latest_name" 2>/dev/null \
+          && cp "$src" "$APK_OUT_ROOT/$download_name" 2>/dev/null \
+          && cp "$src" "$APK_OUT_ROOT/$latest_name" 2>/dev/null; then
+        APK_COPY_COUNT=$((APK_COPY_COUNT + 1))
+        short "$label=$APK_OUT_ROOT/$download_name"
+        short "${label}_ALIAS=$APK_OUT_ROOT/$latest_name"
+      else
+        APK_COPY_FAILURES=$((APK_COPY_FAILURES + 1))
+        short "${label}_COPY_FAILED=$APK_OUT_ROOT/$download_name"
+      fi
+    fi
   else
+    APK_COPY_FAILURES=$((APK_COPY_FAILURES + 1))
     short "$label=not found"
   fi
+}
+
+post_build_cleanup(){
+  if [ "$POST_BUILD_CLEAN" != "1" ]; then
+    short "POST_BUILD_CLEAN=disabled"
+    return 0
+  fi
+  if [ "$APK_COPY_FAILURES" -ne 0 ] || [ "$APK_COPY_COUNT" -eq 0 ]; then
+    short "POST_BUILD_CLEAN=skipped_apk_copy_not_proven"
+    return 0
+  fi
+
+  # Exact, reproducible targets only. Preserve dependency downloads (modules-2), wrappers,
+  # toolchains, _work, native/Filament products, recovery data and every source directory.
+  local gradle_build_cache="/data/data/com.termux/files/home/.gradle/caches/build-cache-1"
+  local path=""
+  local kib=0
+  local freed_kib=0
+  for path in \
+      "$ROOT/apps/engine/build" \
+      "$ROOT/apps/solum-companion/build" \
+      "$ROOT/build" \
+      "$ROOT/.gradle" \
+      "$gradle_build_cache"; do
+    if [ "$BUILD_SCOPE" = "targeted_companion" ] && [ "$path" = "$ROOT/apps/engine/build" ]; then
+      short "POST_BUILD_CLEAN_PRESERVED_UNRELATED=$path"
+      continue
+    fi
+    if [ "$BUILD_SCOPE" = "targeted_app" ] && [ "$path" = "$ROOT/apps/solum-companion/build" ]; then
+      short "POST_BUILD_CLEAN_PRESERVED_UNRELATED=$path"
+      continue
+    fi
+    case "$path" in
+      "$ROOT/apps/engine/build"|"$ROOT/apps/solum-companion/build"|\
+      "$ROOT/build"|"$ROOT/.gradle"|"$gradle_build_cache") ;;
+      *)
+        short "POST_BUILD_CLEAN_SKIPPED_UNSAFE_TARGET=$path"
+        continue
+        ;;
+    esac
+    if [ ! -e "$path" ]; then
+      continue
+    fi
+    kib="$(du -sk "$path" 2>/dev/null | awk '{print $1}')"
+    kib="${kib:-0}"
+    if rm -rf -- "$path"; then
+      freed_kib=$((freed_kib + kib))
+      short "POST_BUILD_CLEAN_REMOVED=$path kib=$kib"
+    else
+      short "POST_BUILD_CLEAN_FAILED=$path"
+    fi
+  done
+  short "POST_BUILD_CLEAN=complete freed_kib=$freed_kib"
+  short "POST_BUILD_CLEAN_PRESERVED=gradle_modules_wrapper_work_filament_toolchains"
 }
 
 detect_android_sdk(){
@@ -119,10 +203,14 @@ log "SOLUM Agent Build Runner"
 log "timestamp=$TS"
 log "root=$ROOT"
 log "outroot=$OUTROOT"
+log "build_scope=$BUILD_SCOPE"
+log "canonical_apk_only=$CANONICAL_APK_ONLY"
 
 log ""
 log "== Foundation readiness =="
-if [ -x "tools/check_foundation_readiness.sh" ]; then
+if [ "$BUILD_SCOPE" = "targeted_companion" ]; then
+  short "FOUNDATION_READINESS=skipped_targeted_companion_scope"
+elif [ -x "tools/check_foundation_readiness.sh" ]; then
   set +e
   bash tools/check_foundation_readiness.sh 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
   FOUNDATION_CODE=${PIPESTATUS[0]}
@@ -188,7 +276,13 @@ if [ -f "./gradlew" ]; then
   if [ ! -x "./gradlew" ]; then
     chmod +x ./gradlew 2>/dev/null || true
   fi
-  BUILD_CMD="./gradlew assembleDebug :apps:engine:assembleDebugAndroidTest"
+  if [ "$BUILD_SCOPE" = "targeted_companion" ]; then
+    BUILD_CMD="./gradlew --no-daemon --no-build-cache :apps:solum-companion:assembleDebug"
+  elif [ "$BUILD_SCOPE" = "targeted_app" ]; then
+    BUILD_CMD="./gradlew --no-build-cache :apps:engine:assembleDebug"
+  else
+    BUILD_CMD="./gradlew --no-build-cache assembleDebug :apps:engine:assembleDebugAndroidTest"
+  fi
   GRADLE_VALIDATION_STATUS="valid_gradlew"
 elif [ "$HAS_GRADLE_MARKERS" -eq 1 ] && command -v gradle >/dev/null 2>&1; then
   log "gradle_project_validation=gradle -q projects"
@@ -198,7 +292,13 @@ elif [ "$HAS_GRADLE_MARKERS" -eq 1 ] && command -v gradle >/dev/null 2>&1; then
   set -e
 
   if [ "$GRADLE_VALIDATION_CODE" -eq 0 ]; then
-    BUILD_CMD="gradle assembleDebug :apps:engine:assembleDebugAndroidTest"
+    if [ "$BUILD_SCOPE" = "targeted_companion" ]; then
+      BUILD_CMD="gradle --no-daemon --no-build-cache :apps:solum-companion:assembleDebug"
+    elif [ "$BUILD_SCOPE" = "targeted_app" ]; then
+      BUILD_CMD="gradle --no-build-cache :apps:engine:assembleDebug"
+    else
+      BUILD_CMD="gradle --no-build-cache assembleDebug :apps:engine:assembleDebugAndroidTest"
+    fi
     GRADLE_VALIDATION_STATUS="valid_global_gradle"
   else
     GRADLE_VALIDATION_STATUS="invalid_global_gradle"
@@ -245,7 +345,10 @@ else
   fi
 
   P63_TEST_CODE=0
-  if [ -f "tools/p63_3_sky_truth_audit.py" ]; then
+  if [ "$BUILD_SCOPE" = "targeted_app" ] || [ "$BUILD_SCOPE" = "targeted_companion" ]; then
+    short "PROJECT_WIDE_PRECHECKS=skipped_${BUILD_SCOPE}_scope"
+    short "P63_ENVIRONMENT_TESTS=skipped_${BUILD_SCOPE}_scope"
+  elif [ -f "tools/p63_3_sky_truth_audit.py" ]; then
     log "p63_truth_command=python3 tools/p63_3_sky_truth_audit.py"
     set +e
     python3 tools/p63_3_sky_truth_audit.py 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
@@ -258,7 +361,7 @@ else
     fi
   fi
 
-  if [ "$P63_TEST_CODE" -eq 0 ] && [ -f "tools/compile_p63_3_sky_material.sh" ]; then
+  if [ "$BUILD_SCOPE" = "full" ] && [ "$P63_TEST_CODE" -eq 0 ] && [ -f "tools/compile_p63_3_sky_material.sh" ]; then
     log "p63_material_command=bash tools/compile_p63_3_sky_material.sh"
     set +e
     bash tools/compile_p63_3_sky_material.sh 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
@@ -271,7 +374,7 @@ else
     fi
   fi
 
-  if [ "$P63_TEST_CODE" -eq 0 ] && [ -f "tools/p63_environment_tests.py" ]; then
+  if [ "$BUILD_SCOPE" = "full" ] && [ "$P63_TEST_CODE" -eq 0 ] && [ -f "tools/p63_environment_tests.py" ]; then
     log "p63_test_command=python3 tools/p63_environment_tests.py"
     set +e
     python3 tools/p63_environment_tests.py 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
@@ -285,7 +388,9 @@ else
   fi
 
   NATIVE_CODE=0
-  if [ "$P63_TEST_CODE" -eq 0 ] && [ -x "tools/build_native_engine.sh" ]; then
+  if [ "$BUILD_SCOPE" = "targeted_app" ] || [ "$BUILD_SCOPE" = "targeted_companion" ]; then
+    short "NATIVE_ENGINE_BUILD=skipped_${BUILD_SCOPE}_scope"
+  elif [ "$P63_TEST_CODE" -eq 0 ] && [ -x "tools/build_native_engine.sh" ]; then
     log "native_command=bash tools/build_native_engine.sh"
     set +e
     bash tools/build_native_engine.sh 2>&1 | tee -a "$FULL_LOG" "$LOCAL_FULL"
@@ -318,11 +423,20 @@ else
     short "RESULT=$RESULT"
     short "Command: $BUILD_CMD"
 
-    ENGINE_FOUND_APK="$(find apps/engine/build/outputs/apk -type f -name "*.apk" 2>/dev/null | sort | head -1 || true)"
-    COMPANION_FOUND_APK="$(find apps/solum-companion/build/outputs/apk -type f -name "*.apk" 2>/dev/null | sort | head -1 || true)"
-    copy_named_apk "ENGINE_APK" "$ENGINE_FOUND_APK" "SOLUM_ENGINE_LATEST.apk" "SOLUM-engine-debug.apk"
-    copy_named_apk "COMPANION_APK" "$COMPANION_FOUND_APK" "SOLUM_COMPANION_LATEST.apk" "SOLUM-companion-debug.apk"
+    if [ "$BUILD_SCOPE" = "targeted_companion" ]; then
+      short "ENGINE_APK=skipped_targeted_companion_scope"
+    else
+      ENGINE_FOUND_APK="$(find apps/engine/build/outputs/apk -type f -name "*.apk" 2>/dev/null | sort | head -1 || true)"
+      copy_named_apk "ENGINE_APK" "$ENGINE_FOUND_APK" "SOLUM_ENGINE_LATEST.apk" "SOLUM-engine-debug.apk"
+    fi
+    if [ "$BUILD_SCOPE" = "targeted_app" ]; then
+      short "COMPANION_APK=skipped_targeted_app_scope"
+    else
+      COMPANION_FOUND_APK="$(find apps/solum-companion/build/outputs/apk -type f -name "*.apk" 2>/dev/null | sort | head -1 || true)"
+      copy_named_apk "COMPANION_APK" "$COMPANION_FOUND_APK" "SOLUM_COMPANION_LATEST.apk" "SOLUM-companion-debug.apk"
+    fi
     short "SOLUM_LATEST ambiguity fixed: use ENGINE_APK or COMPANION_APK, not a shared latest APK."
+    post_build_cleanup
   else
     RESULT="BUILD_FAILED"
     short "RESULT=$RESULT"

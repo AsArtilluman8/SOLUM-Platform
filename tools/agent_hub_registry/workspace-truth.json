@@ -1,0 +1,13 @@
+{
+  "id": "workspace-truth",
+  "title": "Проверить рабочее состояние",
+  "description": "Показывает branch, HEAD и ограниченный список изменённых файлов без изменения Git.",
+  "entrypoint": "tools/agent_hub_tools/workspace_truth.py",
+  "argumentsSchema": {"type": "object", "properties": {}},
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "READ_ONLY",
+  "timeoutSeconds": 30,
+  "iconKey": "git",
+  "confirmationRequired": false
+}
+

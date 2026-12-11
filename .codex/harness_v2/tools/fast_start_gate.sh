@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export GIT_OPTIONAL_LOCKS=0
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$SCRIPT_DIR/runtime_paths.sh"
@@ -20,6 +21,17 @@ REPO_ROOT=$(solum_canonical_repo_root "$REPO_ROOT")
 RUNTIME_DIR=$(solum_runtime_dir "$REPO_ROOT")
 MISSION_FILE=${CURRENT_MISSION_FILE:-$RUNTIME_DIR/CURRENT_MISSION.md}
 HANDOFF_FILE=${LAST_HANDOFF_FILE:-$RUNTIME_DIR/LAST_HANDOFF.md}
+
+if PREFLIGHT_OUTPUT=$(python3 "$SCRIPT_DIR/agent_preflight.py" "$REPO_ROOT"); then
+  printf '%s\n' "$PREFLIGHT_OUTPUT"
+else
+  printf '%s\n' "$PREFLIGHT_OUTPUT"
+  exit 4
+fi
+if ! printf '%s' "$PREFLIGHT_OUTPUT" | python3 -c 'import json,sys; h=json.load(sys.stdin)["source_hashes"]; sys.exit(bool(h["omitted"] or any(f["status"] != "MATCH" for f in h["files"])))'; then
+  printf 'FAST_START_CHECKPOINT_MISMATCH owner=fast_start reason=MISSION_SOURCE_HASH_MISMATCH_OR_UNAVAILABLE action=STOP_SOURCE_EDIT\n'
+  exit 3
+fi
 
 [ -f "$MISSION_FILE" ] || fail_context MISSION_MISSING
 [ -f "$HANDOFF_FILE" ] || fail_context HANDOFF_MISSING
@@ -115,11 +127,16 @@ PACK_OUTPUT=$(
 undeclared=$(printf '%s\n' "$PACK_OUTPUT" | sed -n 's/^UNDECLARED_DIRTY=//p')
 missing_expected=$(printf '%s\n' "$PACK_OUTPUT" | sed -n 's/^MISSING_EXPECTED=//p')
 pack_path=$(printf '%s\n' "$PACK_OUTPUT" | sed -n 's/^START_PACK=//p')
+dirty_count=$(printf '%s\n' "$PACK_OUTPUT" | sed -n 's/^DIRTY=//p')
 
 if [ "${undeclared:-0}" -gt 0 ] || [ "${missing_expected:-0}" -gt 0 ]; then
   printf 'FAST_START_WARN_DIRTY_MISMATCH owner=fast_start reason=EXPECTED_ACTUAL_DIRTY_MISMATCH undeclared=%s missing_expected=%s action=STOP_SOURCE_EDIT pack=%s\n' \
     "${undeclared:-UNKNOWN}" "${missing_expected:-UNKNOWN}" "$pack_path"
   exit 3
+fi
+
+if [ "${dirty_count:-0}" -gt 0 ]; then
+  printf 'FAST_START_KNOWN_DIRTY owner=fast_start reason=DECLARED_DIRTY_BASELINE entries=%s action=REVIEW_TASK_SCOPE_NO_AUTOMATIC_BAN\n' "$dirty_count"
 fi
 
 printf 'FAST_START_OK owner=fast_start branch=%s head=%s action=READ_START_PACK pack=%s\n' \

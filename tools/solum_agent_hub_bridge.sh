@@ -7,7 +7,7 @@ shift || true
 SHARED_ROOT="/storage/emulated/0/SOLUMCreative/agent_hub/runtime"
 PROOT="/data/data/com.termux/files/usr/bin/proot-distro"
 TERMUX_HOME="/data/data/com.termux/files/home"
-mkdir -p "$SHARED_ROOT"/{requests,results,status,logs,locks,lock_history}
+mkdir -p "$SHARED_ROOT"/{requests,results,status,logs,locks,lock_history,session,workspace,pids,tools}
 
 ACTIVE_WRITER_LOCK=""
 
@@ -16,6 +16,17 @@ valid_profile() { [[ "${1:-}" == old || "${1:-}" == plus || "${1:-}" =~ ^plus[1-
 valid_project_id() { [[ "${1:-}" =~ ^project-[A-Za-z0-9-]{1,96}$ ]]; }
 valid_mode() { [[ "${1:-}" == WRITE || "${1:-}" == READ_ONLY ]]; }
 valid_profile_csv() { [[ "${1:-}" =~ ^(old|plus|plus[1-9][0-9]*)(,(old|plus|plus[1-9][0-9]*))*$ ]]; }
+valid_conversation_id() { [[ "${1:-}" =~ ^chat-[A-Za-z0-9-]{8,96}$ ]]; }
+valid_tool_id() { [[ "${1:-}" =~ ^[a-z][a-z0-9-]{2,47}$ ]]; }
+
+profile_home() {
+  case "${1:-}" in
+    old) printf '%s\n' /root/.codex ;;
+    plus) printf '%s\n' /root/.codex-plus ;;
+    plus[1-9][0-9]*) printf '/root/.codex-%s\n' "$1" ;;
+    *) return 1 ;;
+  esac
+}
 
 write_status() {
   local job="$1" value="$2"
@@ -90,11 +101,65 @@ run_ubuntu() {
     -- "$@"
 }
 
+write_workspace_snapshot() {
+  local project_id="$1" project_path="$2" operation="${3:-}" last_result="${4:-}"
+  run_ubuntu python3 - "$project_id" "$project_path" "$operation" "$last_result" <<'PY'
+import datetime as dt
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+project_id, project_path, operation, last_result = sys.argv[1:]
+shared = pathlib.Path("/mnt/shared/SOLUMCreative/agent_hub/runtime/workspace")
+shared.mkdir(parents=True, exist_ok=True)
+
+def git(*args):
+    result = subprocess.run(["git", "-C", project_path, *args], text=True, capture_output=True)
+    return result.returncode, result.stdout.strip()
+
+head_code, head = git("rev-parse", "HEAD")
+branch_code, branch = git("branch", "--show-current")
+status_code, status = git("status", "--short", "--untracked-files=normal")
+files = []
+if status_code == 0:
+    files = [line[3:][:320] for line in status.splitlines() if len(line) >= 4][:60]
+dirty_state = "UNKNOWN" if status_code else ("DIRTY:" + str(len(files)) if files else "CLEAN")
+next_action = ""
+for line in last_result.splitlines():
+    match = re.match(r"(?i)^NEXT(?:_EXACT)?_ACTION\s*[:=]\s*(.+)$", line.strip())
+    if match:
+        next_action = match.group(1)[:1000]
+        break
+payload = {
+    "schema": "solum.agent_hub.workspace_snapshot",
+    "schemaVersion": 1,
+    "checkedAt": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+    "branch": branch if branch_code == 0 else "UNKNOWN",
+    "head": head if head_code == 0 else "UNKNOWN",
+    "checkpoint": ((branch + "@" + head[:12]) if head_code == branch_code == 0 else "UNKNOWN"),
+    "dirtyState": dirty_state,
+    "filesChanged": files,
+    "lastConfirmedState": "OPERATION_FINISHED" if last_result else "WORKSPACE_CAPTURED",
+    "lastRunningOperation": operation,
+    "lastTestResult": last_result[-1200:],
+    "blocker": "",
+    "nextExactAction": next_action,
+    "nextRecoveryAction": "Verify branch, HEAD, dirty state and the last operation before continuing.",
+}
+target = shared / (project_id + ".json")
+temporary = target.with_suffix(".tmp")
+temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2))
+temporary.replace(target)
+PY
+}
+
 case "$COMMAND" in
   chat)
     JOB="${1:-}"; PROFILE="${2:-}"; PROJECT_ID="${3:-}"
     PROJECT_PATH="${4:-}"; MODEL="${5:-default}"; REASONING="${6:-medium}"
-    MODE="${7:-WRITE}"
+    MODE="${7:-WRITE}"; CONVERSATION_ID="${8:-}"
     valid_job "$JOB" || exit 2
     valid_profile "$PROFILE" || fail_job "$JOB" "invalid_profile"
     valid_project_id "$PROJECT_ID" || fail_job "$JOB" "invalid_project_id"
@@ -103,13 +168,14 @@ case "$COMMAND" in
     [[ "$MODEL" == default || "$MODEL" =~ ^[A-Za-z0-9._-]{2,96}$ ]] || fail_job "$JOB" "invalid_model"
     [[ "$REASONING" =~ ^(auto|low|medium|high|xhigh|max|ultra)$ ]] || fail_job "$JOB" "invalid_reasoning"
     valid_mode "$MODE" || fail_job "$JOB" "invalid_job_mode"
+    valid_conversation_id "$CONVERSATION_ID" || fail_job "$JOB" "invalid_conversation_id"
     if [[ "$MODE" == WRITE ]]; then
       acquire_writer_lock "$JOB" "$PROFILE" "$PROJECT_ID" "$PROJECT_PATH"
     fi
     write_status "$JOB" RUNNING
     run_ubuntu bash -lc '
       set -Eeuo pipefail
-      job="$1" profile="$2" project_id="$3" project_path="$4" model="$5" reasoning="$6" mode="$7"
+      job="$1" profile="$2" project_id="$3" project_path="$4" model="$5" reasoning="$6" mode="$7" conversation_id="$8"
       case "$profile" in
         old) home=/root/.codex ;;
         plus) home=/root/.codex-plus ;;
@@ -121,11 +187,29 @@ case "$COMMAND" in
       log="/mnt/shared/SOLUMCreative/agent_hub/runtime/logs/$job.txt"
       status="/mnt/shared/SOLUMCreative/agent_hub/runtime/status/$job.txt"
       session_dir="/mnt/shared/SOLUMCreative/agent_hub/projects/$project_id/sessions"
-      session_file="$session_dir/$profile.txt"
+      session_file="$session_dir/$conversation_id.$profile.txt"
+      truth="/mnt/shared/SOLUMCreative/agent_hub/runtime/session/$job.json"
       mkdir -p "$session_dir" "$(dirname "$result")" "$(dirname "$log")"
       test -s "$request" || { printf "request_missing\n" > "$result"; printf "FAILED:request_missing\n" > "$status"; exit 23; }
       test -d "$project_path" || { printf "project_missing:%s\n" "$project_path" > "$result"; printf "FAILED:project_missing\n" > "$status"; exit 24; }
       test -s "$home/auth.json" || { printf "account_not_linked:%s\n" "$profile" > "$result"; printf "FAILED:account_not_linked\n" > "$status"; exit 25; }
+      python3 - "$home/models_cache.json" "$model" "$reasoning" <<"PY" || {
+import json, pathlib, sys
+path, model, reasoning = sys.argv[1:]
+root = json.loads(pathlib.Path(path).read_text())
+models = {item.get("slug"): [level.get("effort") for level in item.get("supported_reasoning_levels", [])] for item in root.get("models", [])}
+if model not in models:
+    raise SystemExit(31)
+if reasoning not in models[model]:
+    raise SystemExit(32)
+PY
+        code=$?
+        reason=model_not_available
+        [ "$code" -eq 32 ] && reason=reasoning_level_unavailable
+        printf "%s:%s/%s\n" "$reason" "$model" "$reasoning" > "$result"
+        printf "FAILED:%s\n" "$reason" > "$status"
+        exit "$code"
+      }
       cd "$project_path"
       common=(--json -o "$result.tmp")
       if [ "$mode" = READ_ONLY ]; then
@@ -153,9 +237,12 @@ case "$COMMAND" in
         printf "FAILED:codex_exit_%s\n" "$code" > "$status"
         exit "$code"
       fi
-      if [ "$mode" = WRITE ]; then python3 - "$log" "$session_file" <<"PY"
+      python3 - "$log" "$session_file" "$home" "$profile" "$model" "$reasoning" "$truth" <<"PY"
 import json, pathlib, sys
-log, target = map(pathlib.Path, sys.argv[1:])
+log, target = map(pathlib.Path, sys.argv[1:3])
+home = pathlib.Path(sys.argv[3])
+profile, requested_model, requested_reasoning = sys.argv[4:7]
+truth = pathlib.Path(sys.argv[7])
 thread = None
 for line in log.read_text(errors="replace").splitlines():
     try: item = json.loads(line)
@@ -173,12 +260,49 @@ if thread:
     temp = target.with_suffix(".tmp")
     temp.write_text(thread + "\n")
     temp.replace(target)
+actual_model = None
+actual_reasoning = None
+if thread:
+    matches = sorted(
+        (home / "sessions").rglob("*" + thread + "*.jsonl"),
+        key=lambda item: item.stat().st_mtime_ns,
+    )
+    if matches:
+        for line in matches[-1].read_text(errors="replace").splitlines():
+            try: item = json.loads(line)
+            except Exception: continue
+            payload = item.get("payload", {})
+            if payload.get("type") == "thread_settings_applied":
+                settings = payload.get("thread_settings", {})
+                actual_model = settings.get("model") or actual_model
+                actual_reasoning = settings.get("reasoning_effort") or actual_reasoning
+            if item.get("type") == "turn_context":
+                actual_model = payload.get("model") or actual_model
+exact = actual_model == requested_model and actual_reasoning == requested_reasoning
+payload = {
+    "schema": "solum.agent_hub.session_truth",
+    "schemaVersion": 1,
+    "timestamp": __import__("datetime").datetime.now().astimezone().isoformat(timespec="seconds"),
+    "account": profile,
+    "requestedModel": requested_model,
+    "actualModel": actual_model,
+    "requestedReasoning": requested_reasoning,
+    "actualReasoning": actual_reasoning,
+    "health": "OK" if exact else "ERROR",
+    "reasonCode": None if exact else ("session_readback_missing" if not actual_model or not actual_reasoning else "requested_actual_mismatch"),
+}
+truth.parent.mkdir(parents=True, exist_ok=True)
+temp = truth.with_suffix(".tmp")
+temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2))
+temp.replace(truth)
 PY
-      fi
       mv -f "$result.tmp" "$result"
       printf "DONE\n" > "$status"
-    ' bash "$JOB" "$PROFILE" "$PROJECT_ID" "$PROJECT_PATH" "$MODEL" "$REASONING" "$MODE" \
+    ' bash "$JOB" "$PROFILE" "$PROJECT_ID" "$PROJECT_PATH" "$MODEL" "$REASONING" "$MODE" "$CONVERSATION_ID" \
       || true
+    if [[ -f "$SHARED_ROOT/results/$JOB.txt" ]]; then
+      write_workspace_snapshot "$PROJECT_ID" "$PROJECT_PATH" "chat:$JOB" "$(tail -c 1200 "$SHARED_ROOT/results/$JOB.txt" 2>/dev/null || true)" || true
+    fi
     ;;
 
   preflight)
@@ -196,6 +320,175 @@ PY
       write_status "$JOB" DONE
     else
       fail_job "$JOB" "ubuntu_or_codex_preflight_failed"
+    fi
+    ;;
+
+  capabilities)
+    JOB="${1:-}"; PROFILES_CSV="${2:-}"
+    valid_job "$JOB" || exit 2
+    valid_profile_csv "$PROFILES_CSV" || fail_job "$JOB" "invalid_profile_list"
+    write_status "$JOB" RUNNING
+    run_ubuntu python3 - "$PROFILES_CSV" > "$SHARED_ROOT/results/$JOB.txt.tmp" <<'PY'
+import datetime as dt
+import json
+import pathlib
+import sys
+
+profiles = sys.argv[1].split(",")
+rows = []
+for profile in profiles:
+    home = pathlib.Path("/root/.codex-" + profile)
+    cache = home / "models_cache.json"
+    auth = home / "auth.json"
+    row = {"profile": profile, "status": "ERROR", "models": {}, "error": None}
+    try:
+        if not auth.is_file():
+            raise RuntimeError("account_auth_failed")
+        data = json.loads(cache.read_text())
+        row["models"] = {
+            item["slug"]: [level["effort"] for level in item.get("supported_reasoning_levels", []) if level.get("effort")]
+            for item in data.get("models", [])
+            if item.get("slug")
+        }
+        if not row["models"]:
+            raise RuntimeError("models_cache_empty")
+        row["status"] = "READY"
+    except Exception as error:
+        row["error"] = str(error)[:180]
+    rows.append(row)
+print(json.dumps({
+    "schema": "solum.agent_hub.capabilities",
+    "schemaVersion": 1,
+    "checkedAt": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+    "profiles": rows,
+}, ensure_ascii=False, indent=2))
+PY
+    code=$?
+    if [[ "$code" -eq 0 ]]; then
+      mv -f "$SHARED_ROOT/results/$JOB.txt.tmp" "$SHARED_ROOT/results/$JOB.txt"
+      write_status "$JOB" DONE
+    else
+      rm -f "$SHARED_ROOT/results/$JOB.txt.tmp"
+      fail_job "$JOB" "cxi_capabilities_read_failed"
+    fi
+    ;;
+
+  workspace-snapshot)
+    JOB="${1:-}"; PROJECT_ID="${2:-}"; PROJECT_PATH="${3:-}"
+    valid_job "$JOB" || exit 2
+    valid_project_id "$PROJECT_ID" || fail_job "$JOB" "invalid_project_id"
+    [[ "$PROJECT_PATH" == /mnt/termux-home/* && "$PROJECT_PATH" != *..* && "$PROJECT_PATH" != *$'\n'* ]] \
+      || fail_job "$JOB" "project_path_not_allowlisted"
+    write_status "$JOB" RUNNING
+    if write_workspace_snapshot "$PROJECT_ID" "$PROJECT_PATH" "" ""; then
+      cp "$SHARED_ROOT/workspace/$PROJECT_ID.json" "$SHARED_ROOT/results/$JOB.txt"
+      write_status "$JOB" DONE
+    else
+      fail_job "$JOB" "workspace_snapshot_failed"
+    fi
+    ;;
+
+  environment-capabilities)
+    JOB="${1:-}"
+    valid_job "$JOB" || exit 2
+    write_status "$JOB" RUNNING
+    run_ubuntu python3 - > "$SHARED_ROOT/results/$JOB.txt.tmp" <<'PY'
+import datetime as dt
+import json
+import os
+import pathlib
+import shutil
+
+repo = pathlib.Path("/mnt/termux-home/SOLUM-P63-INTENSITY-TEST")
+shared = pathlib.Path("/mnt/shared")
+checks = {
+    "TERMUX_EXEC": ("READY" if pathlib.Path("/data/data/com.termux/files/usr/bin/proot-distro").exists() else "UNAVAILABLE"),
+    "FILESYSTEM": ("READY" if os.access(repo, os.R_OK | os.W_OK) else "UNAVAILABLE"),
+    "NETWORK": ("AVAILABLE_UNVERIFIED" if shutil.which("curl") or shutil.which("python3") else "UNAVAILABLE"),
+    "DOWNLOAD": ("READY" if os.access(shared / "Download", os.R_OK | os.W_OK) else "UNAVAILABLE"),
+    "ANDROID_STORAGE": ("READY" if os.access(shared, os.R_OK) else "UNAVAILABLE"),
+    "SAF": "OWNED_BY_ANDROID_UI",
+    "GRADLE": ("READY" if shutil.which("gradle") or (repo / "gradlew").exists() else "UNAVAILABLE"),
+    "GIT": ("READY" if shutil.which("git") and (repo / ".git").exists() else "UNAVAILABLE"),
+    "DEVICE_TWIN": ("READY" if (repo / "tools/device_reality_lab/run_solum_autonomous_device_twin.sh").exists() else "UNAVAILABLE"),
+    "LOGCAT": ("READY" if shutil.which("logcat") else "UNAVAILABLE"),
+    "CX_CXI": ("READY" if pathlib.Path("/root/.local/bin/cxi").exists() and pathlib.Path("/root/.local/bin/cx-limits").exists() else "UNAVAILABLE"),
+    "APK_BUILD": ("READY" if (repo / "tools/agent_build_runner.sh").exists() else "UNAVAILABLE"),
+}
+print(json.dumps({
+    "schema": "solum.agent_hub.environment_capabilities",
+    "schemaVersion": 1,
+    "checkedAt": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+    "capabilities": checks,
+    "policy": {
+        "SAFE": "autonomous",
+        "CAUTION": "bounded evidence and mission authority",
+        "DANGEROUS": "explicit user confirmation",
+    },
+}, ensure_ascii=False, indent=2))
+PY
+    code=$?
+    if [[ "$code" -eq 0 ]]; then
+      mv -f "$SHARED_ROOT/results/$JOB.txt.tmp" "$SHARED_ROOT/results/$JOB.txt"
+      write_status "$JOB" DONE
+    else
+      rm -f "$SHARED_ROOT/results/$JOB.txt.tmp"
+      fail_job "$JOB" "environment_capability_probe_failed"
+    fi
+    ;;
+
+  cancel-job)
+    JOB="${1:-}"; TARGET_JOB="${2:-}"
+    valid_job "$JOB" || exit 2
+    valid_job "$TARGET_JOB" || fail_job "$JOB" "invalid_target_job"
+    write_status "$JOB" RUNNING
+    found=0
+    for lock in "$SHARED_ROOT"/locks/*.lock; do
+      [[ -d "$lock" ]] || continue
+      [[ "$(sed -n 's/^job=//p' "$lock/meta" 2>/dev/null | head -1)" == "$TARGET_JOB" ]] || continue
+      owner_pid="$(sed -n 's/^pid=//p' "$lock/meta" 2>/dev/null | head -1)"
+      owner_start="$(sed -n 's/^processStartTicks=//p' "$lock/meta" 2>/dev/null | head -1)"
+      actual_start="$(process_start_ticks "$owner_pid" 2>/dev/null || true)"
+      if [[ "$owner_pid" =~ ^[0-9]+$ && "$owner_start" == "$actual_start" ]]; then
+        pkill -TERM -P "$owner_pid" 2>/dev/null || true
+        kill -TERM "$owner_pid" 2>/dev/null || true
+        found=1
+      fi
+    done
+    if [[ "$found" -eq 1 ]]; then
+      printf 'user_cancelled:%s\n' "$TARGET_JOB" > "$SHARED_ROOT/results/$JOB.txt"
+      write_status "$TARGET_JOB" "FAILED:user_cancelled"
+      write_status "$JOB" DONE
+    else
+      fail_job "$JOB" "active_job_not_found"
+    fi
+    ;;
+
+  list-tools)
+    JOB="${1:-}"
+    valid_job "$JOB" || exit 2
+    write_status "$JOB" RUNNING
+    if run_ubuntu python3 /mnt/termux-home/SOLUM-P63-INTENSITY-TEST/tools/agent_hub_tools/registry_runtime.py list \
+        > "$SHARED_ROOT/results/$JOB.txt" 2> "$SHARED_ROOT/logs/$JOB.txt"; then
+      write_status "$JOB" DONE
+    else
+      fail_job "$JOB" "tool_registry_invalid"
+    fi
+    ;;
+
+  run-tool)
+    JOB="${1:-}"; TOOL_ID="${2:-}"; ARGUMENTS_JSON="${3:-{}}"
+    valid_job "$JOB" || exit 2
+    valid_tool_id "$TOOL_ID" || fail_job "$JOB" "invalid_tool_id"
+    [[ "${#ARGUMENTS_JSON}" -le 8192 && "$ARGUMENTS_JSON" != *$'\0'* ]] || fail_job "$JOB" "invalid_tool_arguments"
+    write_status "$JOB" RUNNING
+    if run_ubuntu python3 /mnt/termux-home/SOLUM-P63-INTENSITY-TEST/tools/agent_hub_tools/registry_runtime.py run \
+        "$TOOL_ID" "$ARGUMENTS_JSON" > "$SHARED_ROOT/results/$JOB.txt" 2> "$SHARED_ROOT/logs/$JOB.txt"; then
+      write_status "$JOB" DONE
+    else
+      code=$?
+      printf 'tool_process_failed:%s\n' "$code" > "$SHARED_ROOT/results/$JOB.txt"
+      write_status "$JOB" "FAILED:tool_process_failed"
     fi
     ;;
 

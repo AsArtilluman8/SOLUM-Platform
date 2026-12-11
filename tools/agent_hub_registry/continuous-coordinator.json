@@ -1,0 +1,12 @@
+{
+  "id": "continuous-coordinator",
+  "title": "Continuous Coordinator V1",
+  "description": "Agent Hub: board (read-only truth из ledger), snapshot, continue, pause, stop, work, night, supervise. Только заранее разрешённые bounded adapters; source-writing LLM не поддерживается.",
+  "entrypoint": "tools/agent_hub_tools/continuous_coordinator.py",
+  "argumentsSchema": {"type": "object", "properties": {"query": {"type": "string"}}},
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "WRITE_SCOPED",
+  "timeoutSeconds": 3600,
+  "iconKey": "tool",
+  "confirmationRequired": true
+}

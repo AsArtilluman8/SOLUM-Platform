@@ -1,0 +1,13 @@
+{
+  "id": "safe-cleanup-audit",
+  "title": "Проверить временные файлы",
+  "description": "Только оценивает доказанно воспроизводимые build/cache-кандидаты; ничего не удаляет.",
+  "entrypoint": "tools/agent_hub_tools/safe_cleanup_audit.py",
+  "argumentsSchema": {"type": "object", "properties": {}},
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "READ_ONLY",
+  "timeoutSeconds": 120,
+  "iconKey": "cleanup",
+  "confirmationRequired": false
+}
+

@@ -1,0 +1,17 @@
+{
+  "id": "duplicate-idea-search",
+  "title": "Проверить похожую идею",
+  "description": "Ищет похожие решения в компактной базе знаний и milestone-отчётах до новой реализации.",
+  "entrypoint": "tools/agent_hub_tools/duplicate_idea_search.py",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {"query": {"type": "string", "title": "Что ищем"}},
+    "required": ["query"]
+  },
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "READ_ONLY",
+  "timeoutSeconds": 30,
+  "iconKey": "search",
+  "confirmationRequired": false
+}
+

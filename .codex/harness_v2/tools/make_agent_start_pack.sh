@@ -152,6 +152,14 @@ print_declared_list() {
   fi
   printf '```\n\n'
 
+  UE_ASSET_SKILL='.codex/skills/solum-ue-asset-batch/SKILL.md'
+  if [ -f "$REPO_ROOT/$UE_ASSET_SKILL" ]; then
+    printf '## UE ASSET WORKFLOW — durable reference\n\n'
+    printf -- '- For UE asset/system transfer or behavior parity, read `%s`.\n' "$UE_ASSET_SKILL"
+    printf 'Source/version -> dependencies -> shared gaps -> coherent fixes -> batch gate -> execution proof.\n'
+    printf 'Not auto-loaded for unrelated missions; current ledger holds progress, not this rule.\n\n'
+  fi
+
   printf '## CURRENT_MISSION\n\n'
   if [ -f "$MISSION_FILE" ]; then
     sed -n "1,${MAX_MISSION_LINES}p" "$MISSION_FILE"

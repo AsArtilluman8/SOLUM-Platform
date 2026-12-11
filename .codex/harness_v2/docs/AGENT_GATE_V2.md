@@ -17,6 +17,24 @@
 
 FAST_START не принимает architecture decisions и не запускает build.
 
+Перед проверкой mission `fast_start_gate.sh` вызывает read-only `tools/agent_preflight.py`:
+компактный JSON с Git counts (all nonignored; категории пересекаются), linked worktree,
+remote/public-origin warning и configured/canonical context paths. Отдельный вызов:
+`python3 .codex/harness_v2/tools/agent_preflight.py .`. Никаких repair или network calls.
+Опциональный mission pin (вместо примера hash — реальные 64 hex chars):
+```text
+- Source SHA256: `repo/relative/path` `64 hex chars`
+```
+Максимум 16 pins, 8 MiB/file, 32 MiB total; отсутствие pins означает NOT_DECLARED,
+не доказанное совпадение. Route alias только отображается; старые gate guards не обходятся.
+Symlink route разрешается в canonical context; gate читает тот же файл через alias.
+Declаred SHA mismatch/unavailable/limit overflow останавливает FAST_START.
+Известный EXPECTED_DIRTY baseline — предупреждение, не запрет разработки.
+Неожиданный dirty вне baseline, изменение pinned task files или неопределённый
+ownership — STOP до выяснения; broad prefix не доказывает ownership конкретного файла.
+Автозапуск доказан лишь при вызове FAST_START, не при каждом сообщении/старте Codex CLI:
+AGENTS предписывает этот вызов, но глобальный CLI hook здесь не устанавливается.
+
 Не выполнять автоматически:
 
 - deep grep всей документации;

@@ -1,0 +1,17 @@
+{
+  "id": "telegram-public-catalog",
+  "title": "Обновить каталоги Open Source",
+  "description": "Собирает публичные GitHub-репозитории и Unreal Engine assets в два TXT с категориями, без личной Telegram-сессии.",
+  "entrypoint": "tools/agent_hub_tools/telegram_public_catalog.py",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {
+      "maxPages": {"type": "integer"}
+    }
+  },
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "WRITE_SCOPED",
+  "timeoutSeconds": 3600,
+  "iconKey": "research",
+  "confirmationRequired": false
+}

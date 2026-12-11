@@ -1,0 +1,19 @@
+{
+  "id": "quota-watchdog",
+  "title": "Quota Watchdog V1",
+  "description": "Показывает или однократно обновляет безопасную truth quota заданного cx-профиля. Watch и stop не доступны через hot registry.",
+  "entrypoint": "tools/agent_hub_tools/quota_watchdog.py",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {
+      "action": {"type": "string"},
+      "profile": {"type": "string"}
+    },
+    "required": ["action"]
+  },
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "WRITE_SCOPED",
+  "timeoutSeconds": 60,
+  "iconKey": "diagnostics",
+  "confirmationRequired": false
+}

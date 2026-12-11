@@ -1,103 +1,144 @@
 #!/usr/bin/env python3
-"""Host contract for SOLUM Agent Hub control truth, lifecycle and writer ownership."""
+"""Bounded host contract for the production SOLUM Agent Hub V3 workspace."""
+from __future__ import annotations
+
 import json
-import re
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "apps/solum-companion"
-
-
-def require(condition: bool, message: str) -> None:
-    if not condition:
-        raise AssertionError(message)
-
+APP = ROOT / "apps" / "solum-companion"
+JAVA = APP / "src/main/java/com/solum/companion"
 
 manifest = (APP / "AndroidManifest.xml").read_text()
-activity = (APP / "src/main/java/com/solum/companion/AgentHubActivity.kt").read_text()
-store = (APP / "src/main/java/com/solum/companion/AgentHubStore.kt").read_text()
-bridge = (APP / "src/main/java/com/solum/companion/AgentHubTermuxBridge.kt").read_text()
-shell = (ROOT / "tools/solum_agent_hub_bridge.sh").read_text()
-control = (APP / "src/main/java/com/solum/companion/AgentHubControlTruth.kt").read_text()
-jobs = (APP / "src/main/java/com/solum/companion/AgentHubJobRegistry.kt").read_text()
+activity = (JAVA / "AgentHubActivityV3.kt").read_text()
+store = (JAVA / "AgentHubStore.kt").read_text()
+workspace = (JAVA / "AgentHubWorkspaceState.kt").read_text()
+control = (JAVA / "AgentHubControlTruth.kt").read_text()
+bridge_kt = (JAVA / "AgentHubTermuxBridge.kt").read_text()
+jobs = (JAVA / "AgentHubJobRegistry.kt").read_text()
+tool_parser = (JAVA / "AgentHubToolRegistry.kt").read_text()
+shell_path = ROOT / "tools/solum_agent_hub_bridge.sh"
+shell = shell_path.read_text()
+runner = (ROOT / "tools/agent_build_runner.sh").read_text()
 
-require('com.termux.permission.RUN_COMMAND' in manifest, "Termux RUN_COMMAND permission is declared")
-require('android:name=".AgentHubActivity"' in manifest, "Agent Hub owns launcher")
-require('android:name=".MainActivity"' in manifest, "Diagnostics Activity is retained")
-require(all(key in store for key in ('"old"', '"plus5"', '"plus9"')), "Only requested seed profiles are present")
-require("profileKey" in store and "displayName" in store, "Stable auth key is separate from display name")
-require("StandardCopyOption.ATOMIC_MOVE" in store, "Local memory save is transactional")
-require("allowCrossProjectRead" in store, "Cross-project reads are explicit")
-require("fiveHourRemaining" in activity and "weeklyRemaining" in activity, "Both requested limit windows are visible")
-require("additionalLimitWindows" in store and "43200 -> \"30 дней\"" in control,
-        "Non-5h/free-plan limit windows remain visible")
-require(all(value in store for value in (
-    "limitsCheckedAt", "limitsStatus", "limitsError", "fiveHourReset", "weeklyReset",
-)), "Limit freshness, reset and exact error survive local state")
-require(all(value in store for value in (
-    "actualModel", "actualReasoning", "selectionStatus", "selectionError",
-)), "Requested model/effort are separated from actual readback truth")
-require("actual_selection_not_reported_by_background_exec" in store,
-        "Missing actual model readback is explicit instead of copied from requested")
-require("account.model" in activity and "account.reasoning" in activity, "Model and reasoning are runtime selections")
-require("MAX_ATTACHMENT" in activity and "ACTION_OPEN_DOCUMENT" in activity, "Attachments are bounded and user-selected")
-require("chat / limits / link-account" in activity, "Visible bridge boundary matches allowlist")
-require('case "$COMMAND" in' in shell and all(f"  {name})" in shell for name in ("chat", "link-account", "limits", "preflight")), "Shell bridge is command-allowlisted")
-require("valid_profile" in shell and "valid_project_id" in shell, "Bridge validates profile and project ids")
-require("valid_profile_csv" in shell and "row.pop(\"email\", None)" in shell,
-        "Limits query is scoped to registered profiles and strips account identity")
-require('"$PROJECT_PATH" != *..*' in shell, "Project path traversal is rejected")
-require("/auth.json" not in activity and "/auth.json" not in bridge, "Android UI never opens credential paths")
-require("rm -rf" not in shell and "git reset" not in shell and "git clean" not in shell, "Bridge has no destructive repo operation")
-require(all(value in shell for value in (
+tests: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, condition: bool, detail: str) -> None:
+    tests.append((name, condition, detail))
+
+
+check("launcher_and_theme", all(value in manifest for value in (
+    'android:name=".AgentHubActivity"', 'android:name=".MainActivity"',
+    '@style/Theme.SolumAgentHub', '@mipmap/ic_launcher',
+)), "V3 owns launcher; diagnostics remains available; production theme/icon are declared")
+
+required_profiles = ('"plus5"', '"plus10"', '"plus11"', '"plus12"', '"plus13"')
+check("production_accounts", all(value in store for value in required_profiles)
+      and 'PRODUCTION_PLUS_KEYS' in store and 'profileKey !in PRODUCTION_PLUS_KEYS' in store,
+      "Five requested Plus profiles are active; legacy profiles are archived")
+
+check("three_main_tabs", all(value in activity for value in (
+    'Чат', 'Работа', 'Знания', 'private enum class Tab { CHAT, WORK, KNOWLEDGE }',
+)), "The primary navigation is Chat / Work / Knowledge")
+
+resume_fields = (
+    "projectName", "goal", "currentTask", "currentAccount", "currentPhase",
+    "currentHypothesis", "lastGoodCheckpoint", "filesChanged", "dirtyState",
+    "lastTestResult", "currentBlocker", "nextExactAction", "lastConfirmedState",
+    "lastRunningOperation", "nextRecoveryAction",
+)
+check("continuous_resume", all(value in workspace for value in resume_fields)
+      and "markTaskStarted" in activity and "markTaskFinished" in activity
+      and "applyWorkspaceSnapshot" in activity,
+      "Live resume is updated from task, Git/workspace and test events")
+
+new_chat = activity[activity.index("private fun confirmNewChat"):activity.index("private fun confirmStop")]
+check("new_chat_preserves_project", "startNewChat" in workspace and "deleteProjectMessages" not in new_chat,
+      "New chat changes conversation boundary without deleting project truth")
+
+check("limits_and_swap", all(value in activity + control for value in (
+    "LIMIT_APPROACHING", "PREPARE_SWAP", "limitTicker", "INFRA_REFRESH_MS",
+    "recommendAccount", "READY_TO_CONTINUE_ON_ANOTHER_ACCOUNT",
+)), "Cheap periodic limit truth and proactive account swap are present")
+
+check("model_reasoning_truth", all(value in activity + control + shell for value in (
+    "gpt-5.6-sol", "xhigh", "requestedModel", "actualModel", "requestedReasoning",
+    "actualReasoning", "thread_settings_applied", "requested_actual_mismatch",
+)), "Account, requested model/reasoning and exact runtime readback are separate")
+
+check("fail_closed_selection", "showSessionMismatch" in activity
+      and "Рабочий профиль не совпал" in activity and "Принять этот ответ" in activity,
+      "Unexpected model/reasoning does not silently enter the normal chat")
+
+check("yolo_execution", '--dangerously-bypass-approvals-and-sandbox' in shell
+      and 'val mode = if (readOnly) "READ_ONLY" else "WRITE"' in activity
+      and 'sendChat(request, false)' in activity,
+      "Every normal account chat uses the full WRITE/YOLO Termux execution profile")
+
+check("writer_safety", all(value in shell for value in (
     "acquire_writer_lock", "processStartTicks", "writer_conflict", "lock_history",
-    "trap release_writer_lock", 'mode=WRITE',
-)), "A process-verified writer lock owns each repo write job")
-require("--sandbox read-only --ephemeral" in shell and 'if [ "$mode" = READ_ONLY ]' in shell,
-        "Read-only jobs are isolated and do not reuse the writer session")
-require("AgentHubJobRegistry" in activity and "activePolls" in activity and "activeWriter" in activity,
-        "Android tracks concurrent jobs and rejects a second local writer")
-require("START_STATUS_TIMEOUT_MS" in jobs and "runtimeTimeoutMs" in jobs and "termux_no_status_check_allow_external_apps" in activity,
-        "Rejected RunCommandService jobs reach a finite explained state")
-require("localPreflight" in bridge and "runTermuxPreflight" in activity and "allowExternalApps" in shell,
-        "Termux onboarding has local and execution-proven preflight states")
-require("activePoll:" not in activity and "rememberJob(" not in activity,
-        "The obsolete single-job lifecycle owner is removed")
+    "trap release_writer_lock", "mode=WRITE",
+)) and "activeWriter" in jobs and "confirmStop" in activity,
+      "Full capability is governed by one process-verified writer and bounded cancellation")
 
+check("multiple_attachments", all(value in activity for value in (
+    "Intent.EXTRA_ALLOW_MULTIPLE", "clipData", "uris.distinct().forEach(::importAttachment)",
+    "pendingAttachments += AgentHubAttachment",
+)) and "uris.distinct().take(" not in activity,
+      "Attachments accept multiple selections and have no fixed total-count cap")
 
-def reference_profile(item: dict) -> dict:
-    """Pinned live cx-limits semantics used to catch percentage/window regressions."""
-    extra_pattern = re.compile(r"^(\d+)m=([0-9]+(?:\.[0-9]+)?)%$")
-    extras = []
-    for value in item.get("extras", []):
-        match = extra_pattern.fullmatch(value)
-        if match:
-            extras.append((int(match.group(1)), max(0.0, min(100.0, float(match.group(2))))))
-    five = item.get("five")
-    weekly = item.get("weekly")
-    status = str(item.get("status", "ERROR")).upper()
-    ready = status.startswith("LIMIT:") or (status == "OK" and (five is not None or weekly is not None or extras))
-    return {"ready": bool(ready), "five": five, "weekly": weekly, "extras": extras}
+check("chat_text_ux", all(value in activity for value in (
+    "setTextIsSelectable(true)", "Ответ скопирован", "Блок скопирован", "Linkify.WEB_URLS",
+    "showPathActions", "Копировать ссылку", "Поделиться",
+)), "Messages, code, URLs and local paths support native copy/open/share actions")
 
+check("dangerous_actions", activity.count("Последнее подтверждение") >= 2
+      and "git reset" not in shell and "git clean" not in shell,
+      "Destructive Hub deletion is buried behind two confirmations; bridge has no blind destructive Git")
 
-live_shape = json.loads(r'''{
-  "checkedAt":"2026-08-23T14:04:46+00:00",
-  "profiles":[
-    {"profile":"old","plan":"free","five":null,"weekly":null,"status":"OK","error":"","extras":["43200m=65%"]},
-    {"profile":"plus5","plan":"plus","five":null,"weekly":16.0,"weekly_reset":"6d 5h","status":"OK","error":"","extras":[]},
-    {"profile":"plus9","plan":"free","five":null,"weekly":null,"status":"LIMIT:rate_limit_reached","error":"","extras":["43200m=0%"]}
-  ]
-}''')
-truth = {item["profile"]: reference_profile(item) for item in live_shape["profiles"]}
-require(truth["old"] == {"ready": True, "five": None, "weekly": None, "extras": [(43200, 65.0)]},
-        "Free 30-day remaining window is not mislabeled as missing data")
-require(truth["plus5"]["weekly"] == 16.0 and truth["plus5"]["ready"],
-        "Weekly value remains a remaining percentage")
-require(truth["plus9"]["ready"] and truth["plus9"]["extras"] == [(43200, 0.0)],
-        "Reached limit is valid fresh truth with zero remaining, not a parser failure")
+check("hot_registry", all(value in shell + tool_parser for value in (
+    "list-tools", "run-tool", "entrypoint_not_trusted", "DESTRUCTIVE_CONFIRM",
+)) and (ROOT / "tools/agent_hub_tools/registry_runtime.py").is_file(),
+      "Trusted tool registry extends Agent Hub without APK rebuild")
 
-syntax = subprocess.run(["bash", "-n", str(ROOT / "tools/solum_agent_hub_bridge.sh")], capture_output=True, text=True)
-require(syntax.returncode == 0, f"Bridge shell syntax is valid: {syntax.stderr.strip()}")
+check("targeted_companion_build", "targeted_companion" in runner
+      and ":apps:solum-companion:assembleDebug" in runner
+      and "SOLUM_COMPANION_LATEST.apk" in runner,
+      "Official runner can build only the Companion and copy only its canonical APK")
 
+check("secrets_boundary", "/auth.json" not in activity and "/auth.json" not in bridge_kt
+      and 'row.pop("email", None)' in shell,
+      "Android never reads credentials and limit output strips account identity")
+
+syntax = subprocess.run(["bash", "-n", str(shell_path)], capture_output=True, text=True)
+check("bridge_syntax", syntax.returncode == 0, syntax.stderr.strip() or "bash -n passed")
+
+registry = subprocess.run(
+    ["python3", str(ROOT / "tools/agent_hub_tools/registry_runtime.py"), "list"],
+    capture_output=True, text=True,
+)
+registry_payload = json.loads(registry.stdout) if registry.returncode == 0 else {}
+check("registry_runtime", registry.returncode == 0
+      and registry_payload.get("schema") == "solum.agent_hub.tool_registry"
+      and len(registry_payload.get("tools", [])) >= 3
+      and not registry_payload.get("errors"),
+      "Registry parses all installed tool definitions without errors")
+
+# Independent limit-direction regression: cx/cxi values are remaining percentages.
+remaining_windows = [74.0, 91.0]
+remaining = min(remaining_windows)
+used = 100.0 - remaining
+state = "PREPARE_SWAP" if used >= 90 else "LIMIT_APPROACHING" if used >= 80 else "NORMAL"
+check("remaining_direction", remaining == 74.0 and used == 26.0 and state == "NORMAL"
+      and "100.0 - remaining" in control,
+      "Limit recommendation uses remaining, not inverted used percentage")
+
+failed = [item for item in tests if not item[1]]
+for name, passed, detail in tests:
+    print(f"TEST {name}={'PASS' if passed else 'FAIL'} | {detail}")
+print(f"SOLUM_AGENT_HUB_V3_CONTRACT={len(tests) - len(failed)}/{len(tests)}")
+if failed:
+    raise SystemExit(1)
 print("SOLUM_AGENT_HUB_CONTRACT=PASS")

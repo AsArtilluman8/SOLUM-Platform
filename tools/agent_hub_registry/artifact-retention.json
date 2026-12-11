@@ -1,0 +1,22 @@
+{
+  "id": "artifact-retention",
+  "title": "Очистить завершённые прогоны",
+  "description": "Удаляет только зарегистрированные SOLUM run-каталоги; неизвестные данные не трогает.",
+  "entrypoint": "tools/agent_hub_tools/artifact_retention.py",
+  "argumentsSchema": {
+    "type": "object",
+    "properties": {
+      "root": {"type": "string"},
+      "family": {"type": "string"},
+      "keepLast": {"type": "integer"},
+      "maxBytes": {"type": "integer"},
+      "confirmed": {"type": "boolean"}
+    },
+    "required": ["confirmed"]
+  },
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "DESTRUCTIVE_CONFIRM",
+  "timeoutSeconds": 120,
+  "iconKey": "cleanup",
+  "confirmationRequired": true
+}

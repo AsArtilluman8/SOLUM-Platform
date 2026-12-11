@@ -1,0 +1,12 @@
+{
+  "id": "operational-board",
+  "title": "Состояние Agent Hub",
+  "description": "Read-only доска: отдельно план, реальное выполнение, review и следующий шаг из текущего ledger. Не запускает агентов и не меняет аккаунты.",
+  "entrypoint": "tools/agent_hub_tools/operational_board.py",
+  "argumentsSchema": {"type": "object", "properties": {}},
+  "resultSchema": {"type": "object"},
+  "safetyLevel": "READ_ONLY",
+  "timeoutSeconds": 10,
+  "iconKey": "diagnostics",
+  "confirmationRequired": false
+}

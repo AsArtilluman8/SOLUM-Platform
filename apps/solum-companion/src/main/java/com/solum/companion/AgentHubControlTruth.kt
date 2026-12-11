@@ -28,6 +28,43 @@ data class AgentHubLimitsApplyResult(
     val missing: Int,
 )
 
+enum class AgentHubLimitState {
+    NORMAL,
+    LIMIT_APPROACHING,
+    PREPARE_SWAP,
+    UNKNOWN,
+}
+
+data class AgentHubLimitTruth(
+    val usedPercent: Double?,
+    val remainingPercent: Double?,
+    val state: AgentHubLimitState,
+    val reason: String,
+)
+
+data class AgentHubProfileCapabilities(
+    val profileKey: String,
+    val status: String,
+    val models: Map<String, List<String>>,
+    val error: String?,
+)
+
+data class AgentHubCapabilitiesSnapshot(
+    val checkedAt: String,
+    val profiles: Map<String, AgentHubProfileCapabilities>,
+)
+
+data class AgentHubSessionTruth(
+    val account: String,
+    val requestedModel: String,
+    val actualModel: String?,
+    val requestedReasoning: String,
+    val actualReasoning: String?,
+    val health: String,
+    val reasonCode: String?,
+    val timestamp: String,
+)
+
 object AgentHubControlTruth {
     private val extraWindowPattern = Regex("^(\\d+)m=([0-9]+(?:\\.[0-9]+)?)%$")
     private val localTime = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
@@ -90,6 +127,80 @@ object AgentHubControlTruth {
             )
         }
         return AgentHubLimitsSnapshot(checkedAt, values)
+    }
+
+    fun parseCapabilities(text: String): AgentHubCapabilitiesSnapshot {
+        val root = JSONObject(text)
+        require(root.optString("schema") == "solum.agent_hub.capabilities") { "capabilities_schema_invalid" }
+        require(root.optInt("schemaVersion") == 1) { "capabilities_version_unsupported" }
+        val checkedAt = root.optString("checkedAt").trim()
+        require(checkedAt.isNotEmpty()) { "capabilities_checked_at_missing" }
+        OffsetDateTime.parse(checkedAt)
+        val profiles = linkedMapOf<String, AgentHubProfileCapabilities>()
+        val array = root.getJSONArray("profiles")
+        for (index in 0 until array.length()) {
+            val item = array.getJSONObject(index)
+            val profile = item.optString("profile").trim()
+            require(profile in AgentHubStore.PRODUCTION_PLUS_KEYS) { "capabilities_profile_invalid" }
+            val models = linkedMapOf<String, List<String>>()
+            item.optJSONObject("models")?.let { values ->
+                values.keys().forEach { model ->
+                    val levels = values.optJSONArray(model)
+                    if (Regex("[A-Za-z0-9._-]{2,96}").matches(model) && levels != null) {
+                        models[model] = buildList {
+                            for (levelIndex in 0 until levels.length()) {
+                                val level = levels.optString(levelIndex)
+                                if (level in REASONING_LEVELS) add(level)
+                            }
+                        }.distinct()
+                    }
+                }
+            }
+            val status = if (item.optString("status") == "READY" && models.isNotEmpty()) "READY" else "ERROR"
+            profiles[profile] = AgentHubProfileCapabilities(
+                profile, status, models,
+                item.optNullableText("error") ?: if (status == "READY") null else "models_unavailable",
+            )
+        }
+        return AgentHubCapabilitiesSnapshot(checkedAt, profiles)
+    }
+
+    fun applyCapabilities(accounts: List<AgentHubAccount>, snapshot: AgentHubCapabilitiesSnapshot) {
+        accounts.filter { it.profileKey in AgentHubStore.PRODUCTION_PLUS_KEYS }.forEach { account ->
+            val value = snapshot.profiles[account.profileKey]
+            account.capabilitiesCheckedAt = snapshot.checkedAt
+            if (value == null) {
+                account.availableModels = emptyMap()
+                account.capabilitiesStatus = "ERROR"
+                account.capabilitiesError = "profile_missing_from_capabilities"
+            } else {
+                account.availableModels = value.models
+                account.capabilitiesStatus = value.status
+                account.capabilitiesError = value.error
+            }
+        }
+    }
+
+    fun parseSessionTruth(text: String): AgentHubSessionTruth {
+        val root = JSONObject(text)
+        require(root.optString("schema") == "solum.agent_hub.session_truth") { "session_truth_schema_invalid" }
+        require(root.optInt("schemaVersion") == 1) { "session_truth_version_unsupported" }
+        return AgentHubSessionTruth(
+            root.getString("account"), root.getString("requestedModel"), root.optNullableText("actualModel"),
+            root.getString("requestedReasoning"), root.optNullableText("actualReasoning"),
+            root.optString("health", "ERROR"), root.optNullableText("reasonCode"), root.optString("timestamp"),
+        )
+    }
+
+    fun applySessionTruth(account: AgentHubAccount, truth: AgentHubSessionTruth): Boolean {
+        account.actualModel = truth.actualModel
+        account.actualReasoning = truth.actualReasoning
+        account.sessionHealth = truth.health
+        val exact = truth.health == "OK" && truth.requestedModel == truth.actualModel &&
+            truth.requestedReasoning == truth.actualReasoning
+        account.selectionStatus = if (exact) "APPLIED" else "ERROR"
+        account.selectionError = if (exact) null else truth.reasonCode ?: "requested_actual_mismatch"
+        return exact
     }
 
     fun applyLimits(
@@ -165,6 +276,46 @@ object AgentHubControlTruth {
         else -> "Фактически: неизвестно — ${account.selectionError ?: "нет readback"}"
     }
 
+    fun limitTruth(
+        account: AgentHubAccount,
+        approachingUsedPercent: Int = 80,
+        prepareSwapUsedPercent: Int = 90,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): AgentHubLimitTruth {
+        if (effectiveLimitsStatus(account, nowMillis) != "READY") {
+            return AgentHubLimitTruth(null, null, AgentHubLimitState.UNKNOWN, "limits_not_fresh")
+        }
+        val remaining = buildList {
+            account.fiveHourRemaining?.let(::add)
+            account.weeklyRemaining?.let(::add)
+            account.additionalLimitWindows.forEach { add(it.remaining) }
+        }.minOrNull()?.coerceIn(0.0, 100.0)
+            ?: return AgentHubLimitTruth(null, null, AgentHubLimitState.UNKNOWN, "no_limit_windows")
+        val used = 100.0 - remaining
+        val state = when {
+            used >= prepareSwapUsedPercent -> AgentHubLimitState.PREPARE_SWAP
+            used >= approachingUsedPercent -> AgentHubLimitState.LIMIT_APPROACHING
+            else -> AgentHubLimitState.NORMAL
+        }
+        return AgentHubLimitTruth(used, remaining, state, "minimum_remaining_across_reported_windows")
+    }
+
+    fun recommendAccount(
+        accounts: List<AgentHubAccount>,
+        currentAccountId: String,
+        approachingUsedPercent: Int = 80,
+        prepareSwapUsedPercent: Int = 90,
+    ): AgentHubAccount? = accounts.asSequence()
+        .filter { it.id != currentAccountId && it.profileKey in AgentHubStore.PRODUCTION_PLUS_KEYS }
+        .map { it to limitTruth(it, approachingUsedPercent, prepareSwapUsedPercent) }
+        .filter { (account, truth) ->
+            truth.remainingPercent != null && truth.state != AgentHubLimitState.PREPARE_SWAP &&
+                account.status == "READY" && account.capabilitiesStatus == "READY" &&
+                account.availableModels["gpt-5.6-sol"]?.contains("xhigh") == true
+        }
+        .maxByOrNull { (_, truth) -> truth.remainingPercent ?: -1.0 }
+        ?.first
+
     private fun JSONObject.optRemaining(key: String): Double? =
         if (!has(key) || isNull(key)) null else optDouble(key).takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
 
@@ -173,4 +324,6 @@ object AgentHubControlTruth {
 
     private fun JSONObject.optNullableText(key: String): String? =
         if (!has(key) || isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() }
+
+    val REASONING_LEVELS = setOf("auto", "low", "medium", "high", "xhigh", "max", "ultra")
 }

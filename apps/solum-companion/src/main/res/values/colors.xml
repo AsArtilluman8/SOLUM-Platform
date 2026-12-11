@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="solum_bg">#080B11</color>
+    <color name="solum_panel">#111722</color>
+    <color name="solum_accent">#79A7FF</color>
+    <color name="solum_icon_bg">#10182A</color>
+</resources>

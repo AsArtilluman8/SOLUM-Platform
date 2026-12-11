@@ -1,0 +1,7 @@
+Material Design icons by Google are used in the SOLUM Agent Hub interface.
+
+Source: https://github.com/google/material-design-icons
+License: Apache License 2.0
+https://www.apache.org/licenses/LICENSE-2.0.txt
+
+The bundled 24dp vector paths are derived from the official round Material Icons SVG assets.

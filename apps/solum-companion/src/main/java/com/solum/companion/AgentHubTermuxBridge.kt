@@ -67,6 +67,8 @@ object AgentHubTermuxBridge {
     fun statusPath(jobId: String) = "$RESULT_ROOT/status/$jobId.txt"
     fun logPath(jobId: String) = "$RESULT_ROOT/logs/$jobId.txt"
     fun requestPath(jobId: String) = "$RESULT_ROOT/requests/$jobId.txt"
+    fun sessionTruthPath(jobId: String) = "$RESULT_ROOT/session/$jobId.json"
+    fun workspaceSnapshotPath(projectId: String) = "$RESULT_ROOT/workspace/$projectId.json"
 
     const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
 }

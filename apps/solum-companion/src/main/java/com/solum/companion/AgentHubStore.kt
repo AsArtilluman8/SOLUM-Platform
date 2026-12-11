@@ -12,8 +12,8 @@ data class AgentHubAccount(
     val id: String,
     val profileKey: String,
     var displayName: String,
-    var model: String = "default",
-    var reasoning: String = "medium",
+    var model: String = "gpt-5.6-sol",
+    var reasoning: String = "xhigh",
     var status: String = "READY",
     var actualModel: String? = null,
     var actualReasoning: String? = null,
@@ -28,6 +28,11 @@ data class AgentHubAccount(
     var limitsError: String? = "not_checked",
     var additionalLimitWindows: List<AgentHubLimitWindow> = emptyList(),
     var plan: String = "-",
+    var availableModels: Map<String, List<String>> = emptyMap(),
+    var capabilitiesCheckedAt: String? = null,
+    var capabilitiesStatus: String = "UNKNOWN",
+    var capabilitiesError: String? = "not_checked",
+    var sessionHealth: String = "UNKNOWN",
 )
 
 data class AgentHubLimitWindow(
@@ -64,7 +69,7 @@ class AgentHubStore(private val context: Context) {
     val accounts = mutableListOf<AgentHubAccount>()
     val projects = mutableListOf<AgentHubProject>()
     val messages = mutableListOf<AgentHubMessage>()
-    var activeAccountId: String = "account-old"
+    var activeAccountId: String = "account-plus5"
     var activeProjectId: String = "project-p63"
     val hadLocalState: Boolean
 
@@ -74,6 +79,20 @@ class AgentHubStore(private val context: Context) {
     init {
         hadLocalState = stateFile.isFile && stateFile.length() > 0L
         if (!loadLocal()) seedDefaults()
+        if (ensureProductionAccounts()) save()
+    }
+
+    fun productionAccounts(): List<AgentHubAccount> = PRODUCTION_PLUS_KEYS.mapNotNull { key ->
+        accounts.firstOrNull { it.profileKey == key }
+    }
+
+    fun archivedAccounts(): List<AgentHubAccount> = accounts.filter { it.profileKey !in PRODUCTION_PLUS_KEYS }
+
+    fun selectProductionAccount(id: String): Boolean {
+        val account = productionAccounts().firstOrNull { it.id == id } ?: return false
+        activeAccountId = account.id
+        save()
+        return true
     }
 
     fun activeAccount(): AgentHubAccount =
@@ -125,6 +144,14 @@ class AgentHubStore(private val context: Context) {
             if (activeProjectId == id) activeProjectId = projects.first().id
             save()
         }
+        return removed
+    }
+
+    fun deleteProjectMessages(projectId: String): Int {
+        val before = messages.size
+        messages.removeAll { it.projectId == projectId }
+        val removed = before - messages.size
+        if (removed > 0) save()
         return removed
     }
 
@@ -223,9 +250,9 @@ class AgentHubStore(private val context: Context) {
 
     private fun seedDefaults() {
         accounts.clear()
-        accounts += AgentHubAccount("account-old", "old", "CX Old")
-        accounts += AgentHubAccount("account-plus5", "plus5", "CX Plus 5")
-        accounts += AgentHubAccount("account-plus9", "plus9", "CX Plus 9")
+        PRODUCTION_PLUS_KEYS.forEach { key ->
+            accounts += AgentHubAccount("account-$key", key, "cx $key")
+        }
         projects.clear()
         projects += AgentHubProject(
             "project-p63",
@@ -234,9 +261,33 @@ class AgentHubStore(private val context: Context) {
             true,
         )
         messages.clear()
-        activeAccountId = "account-old"
+        activeAccountId = "account-plus5"
         activeProjectId = "project-p63"
         save()
+    }
+
+    private fun ensureProductionAccounts(): Boolean {
+        var changed = false
+        PRODUCTION_PLUS_KEYS.forEach { key ->
+            val existing = accounts.firstOrNull { it.profileKey == key }
+            if (existing == null) {
+                accounts += AgentHubAccount("account-$key", key, "cx $key")
+                changed = true
+            } else if (existing.displayName != "cx $key") {
+                existing.displayName = "cx $key"
+                changed = true
+            }
+            if (existing != null && existing.model == "default") {
+                existing.model = "gpt-5.6-sol"
+                if (existing.reasoning == "medium") existing.reasoning = "xhigh"
+                changed = true
+            }
+        }
+        if (accounts.none { it.id == activeAccountId && it.profileKey in PRODUCTION_PLUS_KEYS }) {
+            activeAccountId = accounts.first { it.profileKey == "plus5" }.id
+            changed = true
+        }
+        return changed
     }
 
     private fun toJson(): JSONObject = JSONObject().apply {
@@ -271,6 +322,13 @@ class AgentHubStore(private val context: Context) {
                     }) }
                 })
                 put("plan", account.plan)
+                put("availableModels", JSONObject().apply {
+                    account.availableModels.forEach { (model, levels) -> put(model, JSONArray(levels)) }
+                })
+                put("capabilitiesCheckedAt", account.capabilitiesCheckedAt ?: JSONObject.NULL)
+                put("capabilitiesStatus", account.capabilitiesStatus)
+                put("capabilitiesError", account.capabilitiesError ?: JSONObject.NULL)
+                put("sessionHealth", account.sessionHealth)
             }) }
         })
         put("projects", JSONArray().apply {
@@ -318,8 +376,8 @@ class AgentHubStore(private val context: Context) {
             }
             accounts += AgentHubAccount(
                 value.getString("id"), value.getString("profileKey"),
-                value.getString("displayName"), value.optString("model", "default"),
-                value.optString("reasoning", "medium"), value.optString("status", "READY"),
+                value.getString("displayName"), value.optString("model", "gpt-5.6-sol"),
+                value.optString("reasoning", "xhigh"), value.optString("status", "READY"),
                 value.optNullableString("actualModel"),
                 value.optNullableString("actualReasoning"),
                 value.optString("selectionStatus", "UNKNOWN"),
@@ -334,6 +392,20 @@ class AgentHubStore(private val context: Context) {
                 value.optNullableString("limitsError") ?: "not_checked",
                 additionalWindows,
                 value.optString("plan", "-"),
+                buildMap {
+                    value.optJSONObject("availableModels")?.let { models ->
+                        models.keys().forEach { model ->
+                            val levels = models.optJSONArray(model)
+                            put(model, buildList {
+                                if (levels != null) for (i in 0 until levels.length()) add(levels.optString(i))
+                            })
+                        }
+                    }
+                },
+                value.optNullableString("capabilitiesCheckedAt"),
+                value.optString("capabilitiesStatus", "UNKNOWN"),
+                value.optNullableString("capabilitiesError") ?: "not_checked",
+                value.optString("sessionHealth", "UNKNOWN"),
             )
         }
         projects.clear()
@@ -367,6 +439,7 @@ class AgentHubStore(private val context: Context) {
 
     companion object {
         const val SCHEMA = "solum.agent_hub.state"
+        val PRODUCTION_PLUS_KEYS = listOf("plus5", "plus10", "plus11", "plus12", "plus13")
         fun isValidProfileKey(value: String): Boolean =
             value == "old" || value == "plus" || Regex("plus[1-9][0-9]*").matches(value)
     }

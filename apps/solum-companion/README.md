@@ -2,31 +2,37 @@
 
 `apps/solum-companion` is the separate Android companion for SOLUM local Agent Hub and device evidence routes.
 
-## Agent Hub MVP
+## Agent Hub V3 production workspace
 
-The launcher is a local-first chat workspace for the existing Termux/Ubuntu Codex profiles. It does
-not copy or expose `auth.json`. The first registered profiles are `old`, `plus5`, and `plus9`; a
-display-name edit never changes or re-authenticates that stable profile key.
+The launcher is the local-first SOLUM workspace for Chat / Work / Knowledge. It uses the existing
+Termux/Ubuntu Codex profiles without copying or exposing `auth.json`.
 
-Host-implemented through `HUB-01`:
+Active automatic accounts are exactly `plus5`, `plus10`, `plus11`, `plus12`, and `plus13`.
+Legacy/free profiles remain archived and are never recommended automatically. Account, model and
+reasoning are separate controls. Serious work defaults to `gpt-5.6-sol` + `xhigh`; every completed
+session is verified against actual Codex thread settings before its answer enters the normal chat.
 
-- separate projects, project paths, chat archives and explicit cross-project read permission;
-- document/image attachments copied into the selected external `SOLUMCreative/agent_hub` tree;
-- account selection with requested model/reasoning separated from actual readback truth;
-- fresh/stale/error-aware limits, including non-5-hour windows exposed by the local Codex backend;
-- one process-verified writer lock per repo plus isolated parallel read-only jobs;
-- finite launch/runtime timeouts and an in-app Termux preflight;
-- `plusN` device-code linking through an allowlisted Termux command;
-- explicit JSON backup outside app-private storage and confirmed local delete/restore flows;
-- resume polling for an Agent Hub job after Activity recreation;
-- the older SOLUM diagnostics screen remains available under `Ещё`.
+V3 provides:
+
+- automatic continuous resume state from task, Git/workspace and structured test events;
+- proactive, configurable limit thresholds and model-aware account recommendations;
+- normal chat in full Termux WRITE/YOLO mode, governed by project laws, writer ownership and
+  explicit confirmation only for destructive actions;
+- persistent projects and knowledge across both new chats and account/model swaps;
+- multiple document/image attachments with no fixed total-count limit;
+- selectable message text, whole-answer and code-block copy, clickable URLs and local path actions;
+- a trusted hot-load tool registry under `tools/agent_hub_registry` and `tools/agent_hub_tools`, so
+  diagnostics/research helpers can evolve without rebuilding the APK;
+- bounded Developer mode for actions, code/test/research results and raw errors, never hidden model
+  chain-of-thought;
+- transactional local state, external JSON backup, process-verified writer lock and finite job
+  launch/runtime timeouts;
+- the existing SOLUM visual diagnostics screen under Settings.
 
 One-time Android/Termux setup is still required: grant `com.termux.permission.RUN_COMMAND`, enable
-`allow-external-apps=true` in Termux, then choose the `SOLUMCreative` folder in the app. Normal chat
-use after that does not require entering shell commands. The MVP still uses background `codex exec`
-and local session ids. Actual model/reasoning readback is shown as unknown with an explicit reason
-because this transport does not report it reliably. Full app-server streaming and Allow/Deny UI
-belong to `HUB-03`, not `HUB-01`.
+`allow-external-apps=true` in Termux, then choose the `SOLUMCreative` folder in the app. Normal use
+does not require shell commands. Infrastructure polling reads existing local cx/cxi truth and does
+not spend model tokens.
 
 P01H implements real route methods for status, screenshot, UI tree, action log and visual manifest. It is still intentionally narrow and does not implement tap/gesture automation.
 

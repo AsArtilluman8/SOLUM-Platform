@@ -13,6 +13,7 @@ data class AgentHubPendingJob(
     val mode: String,
     val startedAt: Long,
     val statusSeen: Boolean = false,
+    val conversationId: String = "",
 )
 
 class AgentHubJobRegistry(context: Context) {
@@ -35,6 +36,7 @@ class AgentHubJobRegistry(context: Context) {
                     mode = item.optString("mode", "WRITE"),
                     startedAt = item.optLong("startedAt", System.currentTimeMillis()),
                     statusSeen = item.optBoolean("statusSeen", false),
+                    conversationId = item.optString("conversationId"),
                 ))
             }
         }
@@ -70,6 +72,7 @@ class AgentHubJobRegistry(context: Context) {
             put("mode", job.mode)
             put("startedAt", job.startedAt)
             put("statusSeen", job.statusSeen)
+            put("conversationId", job.conversationId)
         }) }
         check(preferences.edit().putString(KEY, array.toString()).commit()) {
             "agent_hub_job_registry_commit_failed"
@@ -88,6 +91,9 @@ object AgentHubJobPolicy {
     fun runtimeTimeoutMs(kind: String): Long = when (kind) {
         "preflight" -> 45_000L
         "limits" -> 120_000L
+        "capabilities" -> 120_000L
+        "tools" -> 120_000L
+        "workspace" -> 120_000L
         "link" -> 20 * 60_000L
         "chat" -> 4 * 60 * 60_000L
         else -> 120_000L

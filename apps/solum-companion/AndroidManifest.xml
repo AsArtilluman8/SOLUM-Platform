@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <queries>
         <package android:name="com.termux" />
@@ -8,8 +11,11 @@
 
     <application
         android:allowBackup="false"
-        android:label="SOLUM Companion"
-        android:supportsRtl="true">
+        android:icon="@mipmap/ic_launcher"
+        android:label="SOLUM Agent Hub"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SolumAgentHub">
         <activity
             android:name=".AgentHubActivity"
             android:exported="true"

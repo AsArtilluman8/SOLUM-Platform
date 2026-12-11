@@ -26,10 +26,16 @@ static void writeObj(const Mesh& m, const std::string& path) {
     const auto t = triangulate(m, 35);
     std::ofstream o(path);
     for (const auto& p : t.pos) o << "v " << p[0] << ' ' << p[1] << ' ' << p[2] << "\n";
+    for (const auto& uv : t.uv) o << "vt " << uv[0] << ' ' << uv[1] << "\n";
     for (const auto& n : t.nrm) o << "vn " << n[0] << ' ' << n[1] << ' ' << n[2] << "\n";
-    for (std::size_t i = 0; i < t.idx.size(); i += 3)
-        o << "f " << t.idx[i] + 1 << "//" << t.idx[i] + 1 << ' ' << t.idx[i + 1] + 1 << "//" << t.idx[i + 1] + 1 << ' '
-          << t.idx[i + 2] + 1 << "//" << t.idx[i + 2] + 1 << "\n";
+    for (std::size_t i = 0; i < t.idx.size(); i += 3) {
+        o << "f";
+        for (std::size_t j = i; j < i + 3; ++j) {
+            const auto v = t.idx[j] + 1;
+            o << ' ' << v << '/' << v << '/' << v;
+        }
+        o << '\n';
+    }
 }
 static void record(const std::string& name, const Mesh& m, double ms, const std::string& dir, bool expectClosed) {
     const auto s = stats(m);
@@ -61,9 +67,45 @@ static void cutAt(Mesh& m, int axis, double c) {
     loopCut(m, a, b, (c - m.verts[a][axis]) / (m.verts[b][axis] - m.verts[a][axis]));
 }
 
+static void checkBoxUv() {
+    // Unequal sides and a non-origin center catch face-size normalization and recentering.
+    Mesh m = box({2, 3, 5}, {7, -4, 9});
+    cutAt(m, 0, 7);
+    const auto t = triangulate(m), rerun = triangulate(m, 180);
+    check(t.pos == rerun.pos && t.idx == rerun.idx && t.uv == rerun.uv,
+          "box UV repeatable and independent of normal smoothing");
+    check(t.uv.size() == t.pos.size(), "one UV per output vertex");
+    if (t.uv.size() != t.pos.size()) return;
+    constexpr double maxRelativeDistortion = 1e-12;
+    for (std::size_t i = 0; i < t.idx.size(); i += 3) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            const auto a = t.idx[i + j], b = t.idx[i + (j + 1) % 3];
+            const double meters = length(t.pos[b] - t.pos[a]);
+            const double uvLength = std::hypot(t.uv[b][0] - t.uv[a][0], t.uv[b][1] - t.uv[a][1]);
+            check(std::abs(uvLength / meters - 1) <= maxRelativeDistortion, "axis-aligned UV distortion");
+        }
+        const auto a = t.idx[i], b = t.idx[i + 1], c = t.idx[i + 2];
+        const double signedArea2 = (t.uv[b][0] - t.uv[a][0]) * (t.uv[c][1] - t.uv[a][1])
+                                 - (t.uv[b][1] - t.uv[a][1]) * (t.uv[c][0] - t.uv[a][0]);
+        check(signedArea2 > 0, "box UV preserves winding on all signed axes");
+    }
+
+    // Two +Z faces, with a coplanar sharp edge (1, 2). The chart coordinates
+    // still match in meters, but each side owns separate UV indices at both ends.
+    Mesh panel{{{3, 4, 0}, {4, 4, 0}, {4, 6, 0}, {3, 6, 0}, {5, 4, 0}, {5, 6, 0}},
+               {{{0, 1, 2, 3}}, {{1, 4, 5, 2}}}, {edgeKey(1, 2)}};
+    const auto seam = triangulate(panel);
+    check(seam.uv == std::vector<Vec2>{{3, 4}, {4, 4}, {4, 6}, {3, 6},
+                                       {4, 4}, {5, 4}, {5, 6}, {4, 6}}, "coplanar box UV in meters");
+    check(seam.idx.size() == 12 && std::all_of(seam.idx.begin(), seam.idx.begin() + 6, [](auto v) { return v < 4; })
+          && std::all_of(seam.idx.begin() + 6, seam.idx.end(), [](auto v) { return v >= 4 && v < 8; }),
+          "sharp edge has independent UV indices on each side");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : ".";
     try {
+        checkBoxUv();
         // 1. Recessed wall panel: inset + negative extrude (the a08 wall detail as direct editing).
         {
             Mesh m;

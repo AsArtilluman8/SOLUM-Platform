@@ -1,0 +1,19 @@
+{
+  "schema":"solum.vfx.material-master/v1",
+  "id":"material.lit_density",
+  "revision":1,
+  "label":"Освещаемая плотность",
+  "description":"Мягкая поверхность пыли, пара или дыма с освещением сцены. Объём и движение создаются слоями и геометрией эффекта; материал сам по себе не является объёмной симуляцией.",
+  "parameters":[
+    {"id":"density_texture","label":"Рисунок плотности","description":"Подготовленная текстура с прозрачностью, без атласной раскладки.","type":"texture","unit":"resource_id","default":"effekseer_cc0.smoke01"},
+    {"id":"density","label":"Плотность","description":"Множитель непрозрачности всей поверхности.","type":"number","unit":"unitless","default":0.8,"min":0,"max":1},
+    {"id":"start_color","label":"Цвет при появлении","description":"Линейный цвет RGB; A задаёт прозрачность в начале жизни частицы.","type":"color","unit":"linear_hdr","default":[0.28,0.31,0.35,1]},
+    {"id":"end_color","label":"Цвет при исчезновении","description":"Нулевая прозрачность обеспечивает плавное исчезновение к концу жизни.","type":"color","unit":"linear_hdr","default":[0.12,0.14,0.17,0]},
+    {"id":"light_fill","label":"Подсветка плотности","description":"Дополнительная независимая от освещения составляющая. Не заменяет свет сцены.","type":"number","unit":"linear_hdr","default":0.04,"min":0,"max":1}
+  ],
+  "functions":[
+    {"kind":"Surface","inputs":{"texture":{"parameter":"density_texture"},"columns":1,"rows":1,"blend":"ALPHA","lighting":"SCENE_LIT","lighting_emission":{"parameter":"light_fill"}}},
+    {"kind":"Gradient","inputs":{"start":{"parameter":"start_color"},"end":{"parameter":"end_color"}}},
+    {"kind":"Scalar","inputs":{"field":"opacity","value":{"parameter":"density"}}}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schema":"solum.vfx.material-master/v1",
+  "id":"material.hdr_density_ramp",
+  "revision":1,
+  "label":"Свечение по плотности",
+  "description":"Цветовая карта превращает плотность в линейное HDR-свечение. Подходит для пламенных и энергетических поверхностей. Геометрия, фазы и поведение настраиваются отдельно.",
+  "parameters":[
+    {"id":"ramp","label":"Карта цвета","description":"Цветовой ремап, а не глобальный фильтр изображения. Используется RGB карты.","type":"texture","unit":"resource_id","default":"effekseer_cc0.gradient01"},
+    {"id":"ramp_strength","label":"Влияние карты цвета","description":"В этом материале RGB-карта обязательна; минимальное значение больше нуля.","type":"number","unit":"unitless","default":2,"min":0.01,"max":4},
+    {"id":"radiance","label":"Яркость поверхности","description":"Линейное HDR-значение; избыток свечения не улучшает форму эффекта.","type":"number","unit":"linear_hdr","default":1,"min":0,"max":16},
+    {"id":"start_color","label":"Цвет при появлении","description":"Множитель цвета карты и прозрачность в начале жизни.","type":"color","unit":"linear_hdr","default":[1,1,1,1]},
+    {"id":"end_color","label":"Цвет при исчезновении","description":"Множитель цвета карты и прозрачность в конце жизни.","type":"color","unit":"linear_hdr","default":[1,0.4,0.18,0]}
+  ],
+  "functions":[
+    {"kind":"Surface","inputs":{"texture":"effekseer_cc0.fire_flipbook","columns":4,"rows":4,"blend":"ADDITIVE","lighting":"UNLIT","lighting_emission":0}},
+    {"kind":"Channel","inputs":{"channel":"EMISSIVE","resource":{"parameter":"ramp"},"strength":{"parameter":"ramp_strength"}}},
+    {"kind":"EmissionMode","inputs":{"mode":"DENSITY_RGB"}},
+    {"kind":"Gradient","inputs":{"start":{"parameter":"start_color"},"end":{"parameter":"end_color"}}},
+    {"kind":"Scalar","inputs":{"field":"emissive","value":{"parameter":"radiance"}}}
+  ]
+}

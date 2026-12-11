@@ -1,0 +1,22 @@
+{
+  "schema":"solum.vfx.material-master/v1",
+  "id":"material.emissive_lifecycle",
+  "revision":1,
+  "label":"Свечение с развитием во времени",
+  "description":"Плотность задаёт цвет, возраст частицы — яркость. Подготовленные текстура и палитра определяют характер поверхности, а эмиттеры — её пространственную форму.",
+  "parameters":[
+    {"id":"ramp","label":"Карта цвета по плотности","description":"Нейтральная карта по умолчанию. Для сохранения характера импортированного материала выберите его существующую карту, а не заменяйте её автоматически.","type":"texture","unit":"resource_id","default":"effekseer_cc0.gradient01"},
+    {"id":"ramp_strength","label":"Влияние карты","description":"Четыре — полное влияние RGB-карты. Карта обязательна для этого материала.","type":"number","unit":"unitless","default":4,"min":0.01,"max":4},
+    {"id":"energy_scale","label":"Множитель энергии","description":"Безразмерный множитель кривой яркости.","type":"number","unit":"unitless","default":1,"min":0,"max":8},
+    {"id":"emission_envelope","label":"Развитие свечения","description":"Точки по доле жизни каждой частицы, не по глобальному времени эффекта. RGB-палитра остаётся отдельным управлением.","type":"curve","unit":"linear_hdr","min":0,"max":8,"default":{"domain":"NORMALIZED_LIFETIME","times":[0,0.08,0.25,0.65,0.85,1],"values":[0.3,1.5,2,0.9,0.3,0]}},
+    {"id":"start_color","label":"Цвет при появлении","description":"Множитель палитры и начальная прозрачность.","type":"color","unit":"linear_hdr","default":[1,1,1,1]},
+    {"id":"end_color","label":"Цвет при исчезновении","description":"Множитель палитры и конечная прозрачность.","type":"color","unit":"linear_hdr","default":[1,0.45,0.18,0]}
+  ],
+  "functions":[
+    {"kind":"Surface","inputs":{"texture":"effekseer_cc0.fire_flipbook","columns":4,"rows":4,"blend":"ADDITIVE","lighting":"UNLIT","lighting_emission":0}},
+    {"kind":"Channel","inputs":{"channel":"EMISSIVE","resource":{"parameter":"ramp"},"strength":{"parameter":"ramp_strength"}}},
+    {"kind":"EmissionMode","inputs":{"mode":"DENSITY_RGB"}},
+    {"kind":"Gradient","inputs":{"start":{"parameter":"start_color"},"end":{"parameter":"end_color"}}},
+    {"kind":"LifetimeCurve","inputs":{"field":"emissive","curve":{"parameter":"emission_envelope"},"gain":{"parameter":"energy_scale"}}}
+  ]
+}

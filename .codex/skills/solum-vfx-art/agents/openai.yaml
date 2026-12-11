@@ -1,0 +1,4 @@
+interface:
+  display_name: "SOLUM VFX Art"
+  short_description: "Замысел, материалы и проверка качества SOLUM VFX"
+  default_prompt: "Используй $solum-vfx-art для создания и проверки эффекта по моему замыслу через существующий SOLUM runtime."

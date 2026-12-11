@@ -1,0 +1,6 @@
+# Codex skill metadata (optional; other agents ignore this file).
+interface:
+  display_name: "Effekseer VFX"
+  short_description: "Effekseer craft/resources with SOLUM-safe integration"
+policy:
+  allow_implicit_invocation: true

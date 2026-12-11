@@ -1,0 +1,15 @@
+{
+  "source": "https://github.com/kanaworksai-hue/effekseer-vfx-skill",
+  "commit": "b0eea1085f2e3e0fa0b5cc77c58c9a845f0bec96",
+  "upstream_skill_version": "0.3.0",
+  "upstream_entry_sha256": "025400ee6ece877299cbd69008ba085f4ddf421fc08847f7a657ab16cfb374bf",
+  "review_upstream_entry_sha256": "9885f7eb72e26d49b3bcf492f4b3a3d3bbc5f159a40213d203238763c8ab834d",
+  "license": "MIT, see LICENSE and THIRD_PARTY_NOTICES.md",
+  "local_changes": ["SOLUM routing/permission/evidence reference", "discovery description and UI short description", "compatibility moved from frontmatter to body for strict Codex validator", "SOLUM reviewer boundary; original entries preserved"],
+  "effekseer_core_setup": "NOT_RUN",
+  "godot_unity_setup": "NOT_RUN",
+  "solum_executable_recipe_adapter": "NOT_PROVEN",
+  "install_validation": {"yaml_parser": "existing Node yaml", "contract_checks": 17, "status": "PASS", "python_quick_validate": "UNAVAILABLE_PYYAML_NOT_INSTALLED"},
+  "cli_checks": {"help": "PASS", "doctor": "PASS", "layer_schema": "PASS", "full_authoring_mode": "UNAVAILABLE_PIL_JSONSCHEMA", "build_render": "UNAVAILABLE_NO_TOOLCHAIN"},
+  "artistic_improvement": "NOT_TESTED_NO_EFFECT_AUTHORED"
+}

@@ -1,0 +1,21 @@
+{
+  "schema": "solum.vfx.material-master/v1",
+  "id": "material.flow_erosion",
+  "revision": 3,
+  "label": "Течение и растворение",
+  "description": "Движение рисунка поверхности и неоднородное исчезновение. Геометрия, частицы и их время жизни остаются настройками эффекта.",
+  "parameters": [
+    {"id":"flow_u","label":"Течение вдоль поверхности","description":"Отрицательное значение меняет направление. Ноль останавливает течение.","type":"number","unit":"uv_per_second","default":0.4,"min":-8,"max":8},
+    {"id":"flow_strength","label":"Искажение потоком","description":"Ноль отключает искажение. Скорость течения влияет на подключённую карту потока.","type":"number","unit":"unitless","default":0.08,"min":0,"max":0.35},
+    {"id":"erosion_mask","label":"Рисунок растворения","description":"ID подготовленной маски. Ресурс проверяется существующим компилятором SOLUM.","type":"texture","unit":"resource_id","default":"effekseer_cc0.noise03"},
+    {"id":"mask_scale","label":"Масштаб рисунка","description":"Сколько раз маска повторяется вдоль поверхности.","type":"number","unit":"unitless","default":1,"min":0.01,"max":16},
+    {"id":"invert","label":"Обратить маску","description":"Меняет плотные и прозрачные участки местами.","type":"boolean","unit":"boolean","default":false},
+    {"id":"dissolve","label":"Растворение","description":"Ноль сохраняет поверхность целой и отключает влияние маски. Единица полностью скрывает её.","type":"number","unit":"unitless","default":0.3,"min":0,"max":1}
+  ],
+  "functions": [
+    {"kind":"Scalar","inputs":{"field":"dissolve","value":{"parameter":"dissolve"}}},
+    {"kind":"Channel","inputs":{"channel":"FLOW","resource":"effekseer_cc0.flow03","strength":{"parameter":"flow_strength"}}},
+    {"kind":"FlowVelocity","inputs":{"u":{"parameter":"flow_u"},"v":0}},
+    {"kind":"Erosion","inputs":{"mask":{"parameter":"erosion_mask"},"scale_u":{"parameter":"mask_scale"},"scale_v":1,"scroll_u":0,"scroll_v":0,"invert":{"parameter":"invert"}}}
+  ]
+}

@@ -56,6 +56,7 @@ START_PACK содержит только lists для `RELEVANT_DOCS`/`RELEVANT_
 ## Verdicts
 
 - `FAST_START_OK`: mission/handoff существуют, Git truth согласуется.
+- `FAST_START_KNOWN_DIRTY`: строка перед `FAST_START_OK`, если dirty совпадает с объявленным EXPECTED_DIRTY; проверить scope задачи, не запрет.
 - `FAST_START_WARN_DIRTY_MISMATCH`: работа запрещена до review mismatch.
 - `FAST_START_MISSING_CONTEXT`: нет mission/handoff.
 - `FAST_START_MISSING_CONTEXT`: также незаполненный placeholder или обязательное поле.

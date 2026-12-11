@@ -374,6 +374,64 @@ int main(int argc, char** argv) {
                   std::abs(cs.area - before.area) < 1e-9 && std::abs(cs.volume - before.volume) < 1e-9 &&
                   !triangulate(closed).idx.empty(), "flat closed mesh: no cap, unchanged area and volume");
         }
+        // 17. lint: a deliberately broken mesh shows all five defect kinds, each with its face index.
+        {
+            const auto faceOf = [](const LintReport& r, const std::string& code) {
+                for (const auto& f : r.findings)
+                    if (f.code == code) return long(f.face);
+                return -1L;
+            };
+            check(lint(box({1, 1, 1})).clean(), "lint: clean box has no findings");
+            check(lint(grid(1, 1, 3, 2)).count("EDITMESH_FLIPPED_NORMAL") == 0, "lint: open grid not flipped");
+
+            Mesh m = box({1, 1, 1});
+            std::reverse(m.faces[2].v.begin(), m.faces[2].v.end());  // 2: flipped
+            const auto add = [&](std::initializer_list<Vec3> pts) {
+                Face f;
+                for (const auto& p : pts) {
+                    f.v.push_back(std::uint32_t(m.verts.size()));
+                    m.verts.push_back(p);
+                }
+                m.faces.push_back(f);
+            };
+            add({{3, 0, 0}, {4, 0, 0}, {3, 1, 0}});  // 6: lone triangle, 3 open edges
+            const auto p = std::uint32_t(m.verts.size());  // 7..9: three fins on one edge
+            m.verts.insert(m.verts.end(), {{6, 0, 0}, {7, 0, 0}, {6.5, 1, 0}, {6.5, -1, 0}, {6.5, 0, 1}});
+            m.faces.push_back({{p, p + 1, p + 2}});
+            m.faces.push_back({{p + 1, p, p + 3}});
+            m.faces.push_back({{p, p + 1, p + 4}});
+            add({{9, 0, 0}, {10, 0, 0}, {11, 0, 0}});           // 10: collinear -> degenerate
+            add({{12, 0, 0}, {12.00005, 0, 0}, {12, .00005, 0}});  // 11: 0.05 mm -> below MinFeature
+            const auto r = lint(m);
+            for (const auto& f : r.findings) std::printf("lint %-28s face=%u\n", f.code.c_str(), f.face);
+            check(r.count("EDITMESH_FLIPPED_NORMAL") == 1 && faceOf(r, "EDITMESH_FLIPPED_NORMAL") == 2, "lint: flipped face 2");
+            check(r.count("EDITMESH_NON_MANIFOLD_EDGE") == 1 && faceOf(r, "EDITMESH_NON_MANIFOLD_EDGE") == 7,
+                  "lint: non-manifold edge at face 7");
+            check(r.count("EDITMESH_DEGENERATE_FACE") == 1 && faceOf(r, "EDITMESH_DEGENERATE_FACE") == 10,
+                  "lint: degenerate face 10");
+            check(r.count("EDITMESH_BELOW_MIN_FEATURE") == 1 && faceOf(r, "EDITMESH_BELOW_MIN_FEATURE") == 11,
+                  "lint: below MinFeature face 11");
+            check(r.count("EDITMESH_OPEN_EDGE") == 15 && faceOf(r, "EDITMESH_OPEN_EDGE") == 6, "lint: 15 open edges from face 6");
+            check(r.count("EDITMESH_OPEN_EDGE") == r.stats.boundaryEdges &&
+                  r.count("EDITMESH_NON_MANIFOLD_EDGE") == r.stats.nonManifoldEdges, "lint agrees with stats()");
+            for (const auto& f : r.findings) check(f.face < m.faces.size(), "lint: finding has a face index");
+
+            Mesh inside = box({1, 1, 1});
+            for (auto& f : inside.faces) std::reverse(f.v.begin(), f.v.end());
+            check(lint(inside).count("EDITMESH_FLIPPED_NORMAL") == 6, "lint: inside-out box -> 6 flipped faces");
+
+            Mesh openFlip = grid(1, 1, 3, 1);
+            std::reverse(openFlip.faces[0].v.begin(), openFlip.faces[0].v.end());
+            const auto of = lint(openFlip);
+            check(of.count("EDITMESH_FLIPPED_NORMAL") == 1 && faceOf(of, "EDITMESH_FLIPPED_NORMAL") == 0,
+                  "lint: open grid minority face flipped");
+
+            Mesh bad = box({1, 1, 1});
+            bad.faces.push_back({{0, 1, 99}});
+            const auto br = lint(bad);
+            check(br.count("EDITMESH_FACE_INDEX") == 1 && faceOf(br, "EDITMESH_FACE_INDEX") == 6 &&
+                  br.count("EDITMESH_FLIPPED_NORMAL") == 0, "lint: bad index reported, not crashed");
+        }
     } catch (const std::exception& e) {
         std::cerr << "EXCEPTION " << e.what() << "\n";
         ++failures;

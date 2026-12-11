@@ -57,6 +57,10 @@ int main(int argc,char** argv){
             require(request["with_mesh"].IsBool(),"RECIPE_WITH_MESH");
             const auto result=anvil::evalRecipe(request["recipe"]);
             out.Key("mesh_result");anvil::writeRecipeResult(out,result,request["with_mesh"].GetBool());
+        }else if(action=="mesh_edit"){
+            fields(request,{"action","recipe","actions"});
+            const auto candidate=anvil::editRecipe(request["recipe"],request["actions"]);
+            out.Key("recipe");out.RawValue(candidate.data(),candidate.size(),rapidjson::kObjectType);
         }else if(action=="material_bake"){
             fields(request,{"action","recipe"});
             const auto recipe=anvil::MaterialRecipe::decode(request["recipe"]);

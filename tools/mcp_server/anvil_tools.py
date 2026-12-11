@@ -13,6 +13,9 @@ SOURCE = ROOT / "tools/creator_core/anvil_profile.cpp"
 NATIVE = ROOT / "apps/engine/src/main/cpp/creator"
 INCLUDE = ROOT / "_work/filament_v1714_patchcheck/third_party/libassimp/contrib/rapidjson/include"
 POLY2TRI = INCLUDE.parents[1] / "poly2tri"
+if not (INCLUDE / "rapidjson/document.h").is_file():
+    INCLUDE = Path("/usr/include")
+INCLUDE_FLAGS = [] if INCLUDE == Path("/usr/include") else ["-isystem", str(INCLUDE)]
 CACHE = ROOT / "_work/creator_core_checks/anvil"
 DONOR = ROOT / "apps/engine/src/main/assets/anvil/hm08-a8bc2d54"
 BASES = {"adventurer_v30": ROOT / "_work/anvil_3d_20261121/character_base_adventurer_01/base.solum.json"}
@@ -52,7 +55,7 @@ def helper():
         files += implementation + sorted(POLY2TRI.rglob("*.h"))
         extra = ["-DSOLUM_ANVIL_HAS_POLY2TRI","-isystem",str(POLY2TRI),*map(str,implementation)]
     inputs = [subprocess.check_output([compiler, "--version"], text=True, timeout=5), FLAGS, extra,
-              {str(path.relative_to(ROOT)): sha(path.read_bytes()) for path in files}]
+              {str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path): sha(path.read_bytes()) for path in files}]
     key = sha(json.dumps(inputs, sort_keys=True).encode())
     with (CACHE / "build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -70,7 +73,7 @@ def helper():
                 raise ValueError("ANVIL_THERMAL_GUARD_65C")
         with tempfile.TemporaryDirectory(dir=CACHE) as build:
             binary = Path(build) / "anvil"
-            done = subprocess.run([compiler, *FLAGS, "-isystem", str(INCLUDE), *extra,
+            done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra,
                                    str(SOURCE), "-o", str(binary)], capture_output=True, timeout=45)
             if done.returncode:
                 (CACHE / "compile_error.txt").write_bytes(done.stderr[-12000:])
@@ -103,7 +106,7 @@ def call(tool, args):
         action = tool.partition(".")[2]
         action = {"character.create":"char_create", "character.shape":"char_shape",
                   "character.inspect":"char_inspect","character.outfit":"char_outfit","base.outfit":"base_outfit","base.hair":"base_hair","base.body":"base_body","base.jiggle":"base_jiggle","base.skin":"base_skin","material.bake":"material_bake",
-                  "mesh.eval":"mesh_eval"}.get(action, action)
+                  "mesh.eval":"mesh_eval", "mesh.edit":"mesh_edit"}.get(action, action)
         body = {"action": action, **{k: v for k, v in args.items() if k != "dry_run"}}
         encoded = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
         if len(encoded) > LIMIT:

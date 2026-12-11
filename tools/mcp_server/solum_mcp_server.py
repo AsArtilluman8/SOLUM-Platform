@@ -354,6 +354,10 @@ for _name,_props in (
                     'yaw_degrees':{'type':'number','minimum':-360,'maximum':360}},
                 'required':['id','origin','yaw_degrees'],'additionalProperties':False}}},
             'required':['model_id','placements'],'additionalProperties':False}}),
+    ('anvil.mesh.edit', {'recipe':{'type':'object','description':'Current solum.anvil.mesh_recipe v1'},
+        'actions':{'type':'array','maxItems':64,'items':{'type':'object','description':
+            'Actions within this request: add{target,index,value}, remove{target,index}, move{target,index,to}, '
+            'undo or redo. Use the action field for the verb; target is ops or modifiers; indices are zero-based.'}}}),
     ('anvil.mesh.eval', {'recipe':{'type':'object','properties':{
             'schema':{'const':'solum.anvil.mesh_recipe'},'version':{'const':1},
             'base':{'type':'object','description':'box{size,center} | cylinder{radius,height,segments,base} | grid{size[2],divisions[2],center}; metres, Y up (same as SceneDocument/glTF)'},
@@ -385,6 +389,7 @@ for _name,_props in (
          'anvil.character.outfit':'Fit modular outfit modules (slot, skeleton-region cover spans, ease, thickness, material) to the posed character body; geometry re-fits to any body sliders.',
          'anvil.material.bake':'Bake periodic native PBR maps from a typed portable recipe.',
          'anvil.layout':'Resolve a reusable model across linked placement transforms for this revision.',
+         'anvil.mesh.edit':'Apply a batch of recipe edits and undo/redo in C++; return only the validated candidate recipe.',
          'anvil.mesh.eval':'Evaluate a replayable direct-edit mesh recipe (base + extrude/inset/loop cut/crease/subdivide ops + non-destructive modifier stack) in C++; returns topology, volume, bounds, faces matched per op and optionally triangles.'}[_name]
         +' Offline C++; no Android project state writes. Dry run by default.',
         'canonical-anvil', dict(type='object', properties=dict(_props,dry_run=COMMON_DRY_RUN_PROPERTY),

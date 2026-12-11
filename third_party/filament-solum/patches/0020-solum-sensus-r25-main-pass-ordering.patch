@@ -1,0 +1,644 @@
+--- a/filament/include/filament/CardinalManager.h
++++ b/filament/include/filament/CardinalManager.h
+@@ -43,6 +43,25 @@
+         FAR = 3
+     };
+ 
++    /** Independent R25 Main Color execution hint. It never changes admission or representation. */
++    enum class MainPassOrderingMode : uint8_t {
++        R24_SOURCE = 0,
++        R25_CAMERA_CURRENT = 1
++    };
++
++    enum class MainPassOrderingFallbackReason : uint8_t {
++        NONE = 0,
++        MISSING_DECISION_BUFFER = 1,
++        INVALID_BOUNDS = 2,
++        INVALID_CAMERA = 3,
++        INELIGIBLE_COMMAND = 4
++    };
++
++    enum class MainPassOrderingAlgorithm : uint8_t {
++        R24_DEPTH_BUCKET_MATERIAL = 0,
++        R25_EXACT_CLUSTER_AABB_NEAR_DEPTH = 1
++    };
++
+     enum class Visibility : uint8_t {
+         RENDER = 0,
+         PROVEN_OUTSIDE_FRUSTUM = 1,
+@@ -162,9 +181,31 @@
+         uint64_t javaSceneAdds = 0;
+         uint64_t javaSceneRemoves = 0;
+         uint64_t generationCount = 0;
++        MainPassOrderingMode mainPassOrderingRequested = MainPassOrderingMode::R24_SOURCE;
++        MainPassOrderingMode mainPassOrderingActual = MainPassOrderingMode::R24_SOURCE;
++        uint64_t mainPassOrderingModeRevision = 0;
++        uint64_t mainPassOrderingPresentedModeRevision = 0;
++        uint64_t mainPassOrderingGeneration = 0;
++        uint64_t mainPassOrderingPresentedGeneration = 0;
++        uint64_t mainPassOrderingHealthy = 1;
++        uint64_t mainPassOrderingAdmittedWorkCount = 0;
++        uint64_t mainPassOrderingOrderedWorkCount = 0;
++        uint64_t mainPassOrderingFallbackWorkCount = 0;
++        uint64_t mainPassOrderingBuildNanos = 0;
++        uint64_t mainPassOrderingReusedCount = 0;
++        uint64_t mainPassOrderingRebuiltCount = 0;
++        MainPassOrderingAlgorithm mainPassOrderingAlgorithm =
++                MainPassOrderingAlgorithm::R24_DEPTH_BUCKET_MATERIAL;
++        uint64_t mainPassOrderingCameraValid = 1;
++        MainPassOrderingFallbackReason mainPassOrderingFallbackReason =
++                MainPassOrderingFallbackReason::NONE;
++        uint64_t mainPassOrderingBuildSampleCount = 0;
++        uint64_t mainPassOrderingBuildP50Nanos = 0;
++        uint64_t mainPassOrderingBuildP95Nanos = 0;
+     };
+ 
+     void requestMode(Mode mode, uint64_t modeRevision) noexcept;
++    void requestMainPassOrdering(MainPassOrderingMode mode, uint64_t modeRevision) noexcept;
+     bool publishDecisions(Decision const* decisions, size_t count,
+             uint64_t decisionBufferRevision, bool replace) noexcept;
+     bool publishResidents(Resident const* residents, size_t count, bool replace) noexcept;
+--- a/filament/src/details/CardinalManager.h
++++ b/filament/src/details/CardinalManager.h
+@@ -11,6 +11,7 @@
+ #include <filament/CardinalManager.h>
+ 
+ #include <memory>
++#include <array>
+ #include <mutex>
+ #include <unordered_map>
+ #include <vector>
+@@ -27,6 +28,10 @@
+         bool structureStaticSafe = false;
+         uint64_t validityRevision = 0;
+         MaterialVariant actualMaterialVariant = MaterialVariant::SOURCE;
++        bool mainPassOrderingRequested = false;
++        bool mainPassOrderingBoundsValid = false;
++        float mainPassOrderingCenter[3] = {};
++        float mainPassOrderingExtent[3] = {};
+     };
+ 
+     enum class PassKind : uint8_t {
+@@ -37,6 +42,7 @@
+     ~FCardinalManager() noexcept;
+ 
+     void requestMode(Mode mode, uint64_t modeRevision) noexcept;
++    void requestMainPassOrdering(MainPassOrderingMode mode, uint64_t modeRevision) noexcept;
+     bool publishDecisions(Decision const* decisions, size_t count,
+             uint64_t decisionBufferRevision, bool replace) noexcept;
+     bool publishResidents(Resident const* residents, size_t count, bool replace) noexcept;
+@@ -53,6 +59,9 @@
+     void recordPassCommands(PassKind kind, uint64_t commands, uint64_t triangles) noexcept;
+     void recordMaterialCommands(uint64_t source, uint64_t midHq,
+             uint64_t mid, uint64_t far, uint64_t fallbacks) noexcept;
++    void recordMainPassOrdering(uint64_t admitted, uint64_t ordered, uint64_t fallbacks,
++            uint64_t buildNanos, bool cameraValid,
++            MainPassOrderingFallbackReason fallbackReason) noexcept;
+     bool structureReuseRequested() const noexcept;
+     bool structureDecisionSafe() const noexcept;
+     void recordStructureReuse(uint64_t commands, uint64_t triangles) noexcept;
+@@ -106,6 +115,17 @@
+     uint64_t mPresentedDecisionRevision = 0;
+     uint64_t mFrameId = 0;
+     FallbackReason mFallbackReason = FallbackReason::NONE;
++    MainPassOrderingMode mRequestedMainPassOrdering = MainPassOrderingMode::R24_SOURCE;
++    MainPassOrderingMode mActualMainPassOrdering = MainPassOrderingMode::R24_SOURCE;
++    uint64_t mMainPassOrderingModeRevision = 0;
++    uint64_t mActiveMainPassOrderingModeRevision = 0;
++    uint64_t mPresentedMainPassOrderingModeRevision = 0;
++    uint64_t mPresentedMainPassOrderingGeneration = 0;
++    MainPassOrderingFallbackReason mMainPassOrderingFallbackReason =
++            MainPassOrderingFallbackReason::NONE;
++    static constexpr size_t MAIN_PASS_ORDER_SAMPLE_CAPACITY = 256;
++    std::array<uint64_t, MAIN_PASS_ORDER_SAMPLE_CAPACITY> mMainPassOrderingBuildSamples{};
++    size_t mMainPassOrderingBuildSampleCount = 0;
+     Readback mCounters;
+ };
+ 
+--- a/filament/src/details/CardinalManager.cpp
++++ b/filament/src/details/CardinalManager.cpp
+@@ -122,6 +122,14 @@
+     mModeRevision = std::max(mModeRevision + 1u, revision);
+ }
+ 
++void FCardinalManager::requestMainPassOrdering(
++        MainPassOrderingMode const mode, uint64_t const revision) noexcept {
++    std::lock_guard<std::mutex> lock(mMutex);
++    mRequestedMainPassOrdering = mode;
++    mMainPassOrderingModeRevision = std::max(mMainPassOrderingModeRevision + 1u, revision);
++    mMainPassOrderingBuildSampleCount = 0;
++}
++
+ bool FCardinalManager::publishDecisions(Decision const* decisions, size_t const count,
+         uint64_t const revision, bool const replace) noexcept {
+     if ((count && decisions == nullptr) || revision == 0) return false;
+@@ -194,6 +202,15 @@
+         mFallbackReason = mActive ? mActive->invalidReason
+                                   : FallbackReason::MISSING_DECISION_BUFFER;
+     }
++    mActiveMainPassOrderingModeRevision = mMainPassOrderingModeRevision;
++    mMainPassOrderingFallbackReason = MainPassOrderingFallbackReason::NONE;
++    mActualMainPassOrdering = mRequestedMainPassOrdering;
++    if (mRequestedMainPassOrdering == MainPassOrderingMode::R25_CAMERA_CURRENT &&
++            (!mActive || !mActive->valid)) {
++        mActualMainPassOrdering = MainPassOrderingMode::R24_SOURCE;
++        mMainPassOrderingFallbackReason =
++                MainPassOrderingFallbackReason::MISSING_DECISION_BUFFER;
++    }
+ 
+     uint64_t const generations = mCounters.generationCount;
+     uint64_t const adds = mCounters.javaSceneAdds;
+@@ -209,6 +226,22 @@
+     mCounters.presentedModeRevision = mPresentedModeRevision;
+     mCounters.presentedDecisionBufferRevision = mPresentedDecisionRevision;
+     mCounters.fallbackReason = mFallbackReason;
++    mCounters.mainPassOrderingRequested = mRequestedMainPassOrdering;
++    mCounters.mainPassOrderingActual = mActualMainPassOrdering;
++    mCounters.mainPassOrderingModeRevision = mActiveMainPassOrderingModeRevision;
++    mCounters.mainPassOrderingPresentedModeRevision =
++            mPresentedMainPassOrderingModeRevision;
++    mCounters.mainPassOrderingGeneration = mActive ? mActive->revision : 0;
++    mCounters.mainPassOrderingPresentedGeneration =
++            mPresentedMainPassOrderingGeneration;
++    mCounters.mainPassOrderingHealthy =
++            mRequestedMainPassOrdering == mActualMainPassOrdering &&
++            mMainPassOrderingFallbackReason == MainPassOrderingFallbackReason::NONE;
++    mCounters.mainPassOrderingAlgorithm = mActualMainPassOrdering ==
++            MainPassOrderingMode::R25_CAMERA_CURRENT
++            ? MainPassOrderingAlgorithm::R25_EXACT_CLUSTER_AABB_NEAR_DEPTH
++            : MainPassOrderingAlgorithm::R24_DEPTH_BUCKET_MATERIAL;
++    mCounters.mainPassOrderingFallbackReason = mMainPassOrderingFallbackReason;
+     if (mActive) {
+         mCounters.decisionBufferBytes = mActive->bytes;
+         mCounters.residentSourceCount = mActive->residentSourceCount;
+@@ -243,6 +276,12 @@
+     mPresentedDecisionRevision = mActive ? mActive->revision : 0;
+     mCounters.presentedModeRevision = mPresentedModeRevision;
+     mCounters.presentedDecisionBufferRevision = mPresentedDecisionRevision;
++    mPresentedMainPassOrderingModeRevision = mActiveMainPassOrderingModeRevision;
++    mPresentedMainPassOrderingGeneration = mActive ? mActive->revision : 0;
++    mCounters.mainPassOrderingPresentedModeRevision =
++            mPresentedMainPassOrderingModeRevision;
++    mCounters.mainPassOrderingPresentedGeneration =
++            mPresentedMainPassOrderingGeneration;
+ }
+ 
+ FCardinalManager::EntityResolution FCardinalManager::resolveEntity(
+@@ -275,8 +314,52 @@
+             validityRevision = decisionPos->second.validityRevision;
+         }
+     }
+-    return { entry.stableChunkId, true, emit, entry.source,
++    EntityResolution result{ entry.stableChunkId, true, emit, entry.source,
+             structureStaticSafe, validityRevision, entry.material };
++    if (emit && mActualMainPassOrdering == MainPassOrderingMode::R25_CAMERA_CURRENT &&
++            mActive && mActive->valid) {
++        result.mainPassOrderingRequested = true;
++        auto const decisionPos = mActive->records.find(entry.stableChunkId);
++        if (decisionPos != mActive->records.end()) {
++            Decision const& decision = decisionPos->second;
++            bool valid = decision.selectedEntity == entityId ||
++                    (mActualMode == Mode::BASELINE_SOURCE && decision.sourceEntity == entityId);
++            for (size_t axis = 0; axis < 3; ++axis) {
++                valid = valid && std::isfinite(decision.boundsCenter[axis]) &&
++                        std::isfinite(decision.boundsExtent[axis]) &&
++                        decision.boundsExtent[axis] >= 0.0f;
++                result.mainPassOrderingCenter[axis] = decision.boundsCenter[axis];
++                result.mainPassOrderingExtent[axis] = decision.boundsExtent[axis];
++            }
++            result.mainPassOrderingBoundsValid = valid;
++        }
++    }
++    return result;
++}
++
++void FCardinalManager::recordMainPassOrdering(uint64_t const admitted,
++        uint64_t const ordered, uint64_t const fallbacks, uint64_t const buildNanos,
++        bool const cameraValid, MainPassOrderingFallbackReason const fallbackReason) noexcept {
++    std::lock_guard<std::mutex> lock(mMutex);
++    mCounters.mainPassOrderingAdmittedWorkCount += admitted;
++    mCounters.mainPassOrderingOrderedWorkCount += ordered;
++    mCounters.mainPassOrderingFallbackWorkCount += fallbacks;
++    mCounters.mainPassOrderingBuildNanos += buildNanos;
++    mCounters.mainPassOrderingRebuiltCount += ordered > 0u;
++    mCounters.mainPassOrderingCameraValid &= cameraValid;
++    if (buildNanos > 0u && mMainPassOrderingBuildSampleCount <
++            mMainPassOrderingBuildSamples.size()) {
++        mMainPassOrderingBuildSamples[mMainPassOrderingBuildSampleCount++] = buildNanos;
++    }
++    if (fallbackReason != MainPassOrderingFallbackReason::NONE) {
++        mCounters.mainPassOrderingFallbackReason = fallbackReason;
++    }
++    if (mCounters.mainPassOrderingRequested == MainPassOrderingMode::R25_CAMERA_CURRENT) {
++        mCounters.mainPassOrderingHealthy =
++                mCounters.mainPassOrderingActual == MainPassOrderingMode::R25_CAMERA_CURRENT &&
++                mCounters.mainPassOrderingFallbackWorkCount == 0u &&
++                mCounters.mainPassOrderingCameraValid != 0u;
++    }
+ }
+ 
+ void FCardinalManager::observeResident(uint32_t const entityId,
+@@ -430,6 +513,15 @@
+     out.presentedModeRevision = mPresentedModeRevision;
+     out.presentedDecisionBufferRevision = mPresentedDecisionRevision;
+     out.fallbackReason = mFallbackReason;
++    out.mainPassOrderingBuildSampleCount = mMainPassOrderingBuildSampleCount;
++    if (mMainPassOrderingBuildSampleCount > 0u) {
++        auto sorted = mMainPassOrderingBuildSamples;
++        std::sort(sorted.begin(), sorted.begin() + mMainPassOrderingBuildSampleCount);
++        size_t const p50 = (mMainPassOrderingBuildSampleCount * 50u + 99u) / 100u - 1u;
++        size_t const p95 = (mMainPassOrderingBuildSampleCount * 95u + 99u) / 100u - 1u;
++        out.mainPassOrderingBuildP50Nanos = sorted[p50];
++        out.mainPassOrderingBuildP95Nanos = sorted[p95];
++    }
+     return out;
+ }
+ 
+--- a/filament/src/details/Scene.h
++++ b/filament/src/details/Scene.h
+@@ -85,6 +85,9 @@
+         CARDINAL_STRUCTURE_CLASS,//  1 | 1 only for selected static-safe Cardinal work
+         CARDINAL_VALIDITY_REVISION,// 8 | invalidates Structure on WPO/control changes
+         CARDINAL_MATERIAL_VARIANT,//  1 | actual resident material variant
++        CARDINAL_ORDER_CLASS,     //   1 | 0=R24, 1=R25 exact bounds, 2=R25 fallback
++        CARDINAL_ORDER_CENTER,    //  12 | exact immutable WorkUnit world center
++        CARDINAL_ORDER_EXTENT,    //  12 | exact immutable WorkUnit world half-extent
+         WORLD_TRANSFORM,        //  16 | instance of the Transform component
+         VISIBILITY_STATE,       //   2 | visibility data of the component
+         SKINNING_STATE,         //   1 | skinning data of the component
+@@ -116,6 +119,9 @@
+             uint8_t,                                    // CARDINAL_STRUCTURE_CLASS
+             uint64_t,                                   // CARDINAL_VALIDITY_REVISION
+             uint8_t,                                    // CARDINAL_MATERIAL_VARIANT
++            uint8_t,                                    // CARDINAL_ORDER_CLASS
++            math::float3,                               // CARDINAL_ORDER_CENTER
++            math::float3,                               // CARDINAL_ORDER_EXTENT
+             math::mat4f,                                // WORLD_TRANSFORM
+             FRenderableManager::Visibility,             // VISIBILITY_STATE
+             FRenderableManager::Skinning,               // SKINNING_STATE
+--- a/filament/src/details/Scene.cpp
++++ b/filament/src/details/Scene.cpp
+@@ -110,6 +110,9 @@
+         uint8_t cardinalStructureClass;
+         uint64_t cardinalValidityRevision;
+         uint8_t cardinalMaterialVariant;
++        uint8_t cardinalOrderClass;
++        math::float3 cardinalOrderCenter;
++        math::float3 cardinalOrderExtent;
+     };
+     using RenderableInstanceContainer = FixedCapacityVector<RenderableContainerData,
+             STLAllocator< RenderableContainerData, LinearAllocatorArena >, false>;
+@@ -169,7 +172,15 @@
+                             ri, ti, e.getId(), cardinal.stableChunkId,
+                             uint8_t(cardinal.structureStaticSafe ? 1u : 0u),
+                             cardinal.validityRevision,
+-                            uint8_t(cardinal.actualMaterialVariant) });
++                            uint8_t(cardinal.actualMaterialVariant),
++                            uint8_t(cardinal.mainPassOrderingRequested
++                                    ? cardinal.mainPassOrderingBoundsValid ? 1u : 2u : 0u),
++                            { cardinal.mainPassOrderingCenter[0],
++                              cardinal.mainPassOrderingCenter[1],
++                              cardinal.mainPassOrderingCenter[2] },
++                            { cardinal.mainPassOrderingExtent[0],
++                              cardinal.mainPassOrderingExtent[1],
++                              cardinal.mainPassOrderingExtent[2] } });
+                 }
+             }
+         }
+@@ -228,7 +239,8 @@
+         for (size_t i = 0; i < c; i++) {
+             auto const [ri, ti, entityId, cardinalGroupId,
+                     cardinalStructureClass, cardinalValidityRevision,
+-                    cardinalMaterialVariant] = p[i];
++                    cardinalMaterialVariant, cardinalOrderClass,
++                    cardinalOrderCenter, cardinalOrderExtent] = p[i];
+ 
+             // this is where we go from double to float for our transforms
+             const mat4f shaderWorldTransform{
+@@ -266,6 +278,9 @@
+                     cardinalValidityRevision;
+             sceneData.elementAt<CARDINAL_MATERIAL_VARIANT>(index) =
+                     cardinalMaterialVariant;
++            sceneData.elementAt<CARDINAL_ORDER_CLASS>(index) = cardinalOrderClass;
++            sceneData.elementAt<CARDINAL_ORDER_CENTER>(index) = cardinalOrderCenter;
++            sceneData.elementAt<CARDINAL_ORDER_EXTENT>(index) = cardinalOrderExtent;
+             sceneData.elementAt<WORLD_TRANSFORM>(index)     = shaderWorldTransform;
+             sceneData.elementAt<VISIBILITY_STATE>(index)    = visibility;
+             sceneData.elementAt<SKINNING_BUFFER>(index)     = rcm.getSkinningBufferInfo(ri);
+--- a/filament/src/RenderPass.cpp
++++ b/filament/src/RenderPass.cpp
+@@ -53,6 +53,8 @@
+ #include <utils/debug.h>
+ 
+ #include <algorithm>
++#include <chrono>
++#include <cmath>
+ #include <functional>
+ #include <iterator>
+ #include <limits>
+@@ -71,6 +73,14 @@
+ 
+ using namespace backend;
+ 
++namespace {
++constexpr uint32_t R25_ORDER_ADMITTED = 1u << 16u;
++constexpr uint32_t R25_ORDERED = 1u << 17u;
++constexpr uint32_t R25_FALLBACK_INVALID_BOUNDS = 1u << 18u;
++constexpr uint32_t R25_FALLBACK_INVALID_CAMERA = 1u << 19u;
++constexpr uint32_t R25_FALLBACK_INELIGIBLE = 1u << 20u;
++}
++
+ static CardinalManager::MaterialVariant actualCardinalMaterialVariant(
+         FMaterial const* material) noexcept {
+     char const* const name = material ? material->getName().c_str() : nullptr;
+@@ -156,6 +166,7 @@
+         }
+     }
+ 
++    auto const r25BuildStart = std::chrono::steady_clock::now();
+     appendCommands(engine, driver, { commandBegin, commandCount },
+             builder.mVisibleRenderables,
+             builder.mCommandTypeFlags,
+@@ -176,6 +187,8 @@
+     // sort commands once we're done adding commands
+     commandEnd = resize(builder.mArena,
+             sortCommands(commandBegin, commandEnd));
++    uint64_t const r25BuildNanos = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::steady_clock::now() - r25BuildStart).count());
+ 
+     if (engine.isAutomaticInstancingEnabled()) {
+         int32_t stereoscopicEyeCount = 1;
+@@ -193,12 +206,27 @@
+     uint64_t cardinalMaterialMid = 0;
+     uint64_t cardinalMaterialFar = 0;
+     uint64_t cardinalMaterialFallbacks = 0;
++    uint64_t r25AdmittedCommands = 0;
++    uint64_t r25OrderedCommands = 0;
++    uint64_t r25FallbackCommands = 0;
++    bool r25InvalidBounds = false;
++    bool r25InvalidCamera = false;
++    bool r25Ineligible = false;
+     for (Command const* command = commandBegin; command != commandEnd; ++command) {
+         if ((command->key & CUSTOM_MASK) == uint64_t(CustomCommand::PASS) &&
+                 command->info.rfu[0] != 0) {
+-            cardinalCommands++;
+-            cardinalTriangles += uint64_t(command->info.indexCount / 3u) *
+-                    uint64_t(command->info.instanceCount);
++                cardinalCommands++;
++                cardinalTriangles += uint64_t(command->info.indexCount / 3u) *
++                        uint64_t(command->info.instanceCount);
++                uint32_t const r25 = command->info.rfu[1];
++                r25AdmittedCommands += (r25 & R25_ORDER_ADMITTED) != 0u;
++                r25OrderedCommands += (r25 & R25_ORDERED) != 0u;
++                bool const r25Fallback = (r25 & R25_ORDER_ADMITTED) != 0u &&
++                        (r25 & R25_ORDERED) == 0u;
++                r25FallbackCommands += r25Fallback;
++                r25InvalidBounds |= (r25 & R25_FALLBACK_INVALID_BOUNDS) != 0u;
++                r25InvalidCamera |= (r25 & R25_FALLBACK_INVALID_CAMERA) != 0u;
++                r25Ineligible |= (r25 & R25_FALLBACK_INELIGIBLE) != 0u;
+             if (bool(builder.mCommandTypeFlags & CommandTypeFlags::COLOR) &&
+                     !Variant::isSSRVariant(builder.mVariant)) {
+                 uint32_t const packedMaterial = command->info.rfu[1];
+@@ -240,6 +268,21 @@
+         const_cast<FCardinalManager&>(engine.getCardinalManager()).recordMaterialCommands(
+                 cardinalMaterialSource, cardinalMaterialMidHq,
+                 cardinalMaterialMid, cardinalMaterialFar, cardinalMaterialFallbacks);
++        CardinalManager::MainPassOrderingFallbackReason r25Reason =
++                CardinalManager::MainPassOrderingFallbackReason::NONE;
++        if (r25InvalidBounds) {
++            r25Reason = CardinalManager::MainPassOrderingFallbackReason::INVALID_BOUNDS;
++        } else if (r25InvalidCamera) {
++            r25Reason = CardinalManager::MainPassOrderingFallbackReason::INVALID_CAMERA;
++        } else if (r25Ineligible) {
++            r25Reason = CardinalManager::MainPassOrderingFallbackReason::INELIGIBLE_COMMAND;
++        }
++        // This is the same Main Color command-generation + existing-sort window in SOURCE and
++        // R25.  The A0/B/A1 harness reports B minus the adjacent SOURCE anchors as the bounded
++        // incremental R25 CPU cost; a B-only total would incorrectly include baseline work.
++        const_cast<FCardinalManager&>(engine.getCardinalManager()).recordMainPassOrdering(
++                r25AdmittedCommands, r25OrderedCommands, r25FallbackCommands,
++                r25BuildNanos, !r25InvalidCamera, r25Reason);
+     }
+ 
+     // these are `const` from this point on...
+@@ -647,6 +690,22 @@
+             soa.data<FScene::CARDINAL_STRUCTURE_CLASS>();
+     auto const* const UTILS_RESTRICT soaCardinalMaterialVariant =
+             soa.data<FScene::CARDINAL_MATERIAL_VARIANT>();
++    auto const* const UTILS_RESTRICT soaCardinalOrderClass =
++            soa.data<FScene::CARDINAL_ORDER_CLASS>();
++    auto const* const UTILS_RESTRICT soaCardinalOrderCenter =
++            soa.data<FScene::CARDINAL_ORDER_CENTER>();
++    auto const* const UTILS_RESTRICT soaCardinalOrderExtent =
++            soa.data<FScene::CARDINAL_ORDER_EXTENT>();
++
++    float const r25CameraLengthSquared = dot(cameraForward, cameraForward);
++    bool const r25CameraValid = std::isfinite(cameraPosition.x) &&
++            std::isfinite(cameraPosition.y) && std::isfinite(cameraPosition.z) &&
++            std::isfinite(cameraForward.x) && std::isfinite(cameraForward.y) &&
++            std::isfinite(cameraForward.z) && std::isfinite(r25CameraLengthSquared) &&
++            r25CameraLengthSquared > 0.25f &&
++            std::isfinite(cameraPositionDotCameraForward);
++    float3 const r25AbsCameraForward{ std::abs(cameraForward.x),
++            std::abs(cameraForward.y), std::abs(cameraForward.z) };
+ 
+     Command cmd;
+ 
+@@ -878,6 +937,45 @@
+                     // bucketizes the depth by its log2 and in 4 linear chunks in each bucket.
+                     cmd.key &= ~Z_BUCKET_MASK;
+                     cmd.key |= makeField(distanceBits >> 22u, Z_BUCKET_MASK, Z_BUCKET_SHIFT);
++
++                    uint8_t const r25Class = soaCardinalOrderClass[i];
++                    // SSR and every non-Main color variant retain the exact R24 key. R25 is not
++                    // allowed to change ordering outside the certified Main non-SSR domain.
++                    if (UTILS_UNLIKELY(r25Class != 0u &&
++                            !Variant::isSSRVariant(variant))) {
++                        cmd.info.rfu[1] |= R25_ORDER_ADMITTED;
++                        bool const r25Eligible = r25Class == 1u && r25CameraValid &&
++                                (ma->getBlendingMode() == BlendingMode::OPAQUE ||
++                                 ma->getBlendingMode() == BlendingMode::MASKED) &&
++                                ma->getMaterialDomain() == MaterialDomain::SURFACE &&
++                                ma->getRefractionMode() == RefractionMode::NONE &&
++                                mi->isDepthWriteEnabled() &&
++                                !cmd.info.rasterState.alphaToCoverage;
++                        if (UTILS_LIKELY(r25Eligible)) {
++                            float const nearDepth =
++                                    dot(soaCardinalOrderCenter[i], cameraForward) -
++                                    cameraPositionDotCameraForward -
++                                    dot(soaCardinalOrderExtent[i], r25AbsCameraForward);
++                            if (UTILS_LIKELY(std::isfinite(nearDepth))) {
++                                float const orderedDistance = -nearDepth;
++                                uint32_t const orderedDistanceBits =
++                                        reinterpret_cast<uint32_t const&>(orderedDistance);
++                                uint64_t constexpr r25SortableMask = Z_BUCKET_MASK | MATERIAL_MASK;
++                                cmd.key &= ~r25SortableMask;
++                                cmd.key |= uint64_t(orderedDistanceBits) << 10u;
++                                cmd.key |= uint64_t(soaCardinalGroup[i] & 0x3ffu);
++                                cmd.info.rfu[1] |= R25_ORDERED;
++                            } else {
++                                cmd.info.rfu[1] |= R25_FALLBACK_INVALID_BOUNDS;
++                            }
++                        } else if (r25Class != 1u) {
++                            cmd.info.rfu[1] |= R25_FALLBACK_INVALID_BOUNDS;
++                        } else if (!r25CameraValid) {
++                            cmd.info.rfu[1] |= R25_FALLBACK_INVALID_CAMERA;
++                        } else {
++                            cmd.info.rfu[1] |= R25_FALLBACK_INELIGIBLE;
++                        }
++                    }
+                 }
+ 
+                 *curr = cmd;
+--- a/android/filament-android/src/main/cpp/CardinalManager.cpp
++++ b/android/filament-android/src/main/cpp/CardinalManager.cpp
+@@ -71,6 +71,14 @@
+     manager->requestMode(CardinalManager::Mode(mode), uint64_t(revision));
+ }
+ 
++extern "C" JNIEXPORT void JNICALL
++Java_com_google_android_filament_CardinalManager_nRequestMainPassOrdering(JNIEnv*, jclass,
++        jlong nativeManager, jint mode, jlong revision) {
++    auto* manager = reinterpret_cast<CardinalManager*>(nativeManager);
++    manager->requestMainPassOrdering(
++            CardinalManager::MainPassOrderingMode(mode), uint64_t(revision));
++}
++
+ extern "C" JNIEXPORT jboolean JNICALL
+ Java_com_google_android_filament_CardinalManager_nPublishDecisions(JNIEnv* env, jclass,
+         jlong nativeManager, jobject records, jint byteOffset, jint count,
+@@ -126,7 +134,7 @@
+ Java_com_google_android_filament_CardinalManager_nGetReadback(JNIEnv* env, jclass,
+         jlong nativeManager) {
+     auto const r = reinterpret_cast<CardinalManager*>(nativeManager)->getReadback();
+-    jlong values[54] = {
++    jlong values[73] = {
+         jlong(r.requestedMode), jlong(r.actualMode), jlong(r.modeRevision),
+         jlong(r.decisionBufferRevision), jlong(r.presentedModeRevision),
+         jlong(r.presentedDecisionBufferRevision), jlong(r.fallbackReason),
+@@ -151,9 +159,27 @@
+         jlong(r.materialMidHqCommands), jlong(r.materialMidCommands),
+         jlong(r.materialFarCommands), jlong(r.actualMaterialVariantMask),
+         jlong(r.materialVariantFallbackCommands),
+-        jlong(r.javaSceneAdds), jlong(r.javaSceneRemoves), jlong(r.generationCount)
++        jlong(r.javaSceneAdds), jlong(r.javaSceneRemoves), jlong(r.generationCount),
++        jlong(r.mainPassOrderingRequested), jlong(r.mainPassOrderingActual),
++        jlong(r.mainPassOrderingModeRevision),
++        jlong(r.mainPassOrderingPresentedModeRevision),
++        jlong(r.mainPassOrderingGeneration),
++        jlong(r.mainPassOrderingPresentedGeneration),
++        jlong(r.mainPassOrderingHealthy),
++        jlong(r.mainPassOrderingAdmittedWorkCount),
++        jlong(r.mainPassOrderingOrderedWorkCount),
++        jlong(r.mainPassOrderingFallbackWorkCount),
++        jlong(r.mainPassOrderingBuildNanos),
++        jlong(r.mainPassOrderingReusedCount),
++        jlong(r.mainPassOrderingRebuiltCount),
++        jlong(r.mainPassOrderingAlgorithm),
++        jlong(r.mainPassOrderingCameraValid),
++        jlong(r.mainPassOrderingFallbackReason),
++        jlong(r.mainPassOrderingBuildSampleCount),
++        jlong(r.mainPassOrderingBuildP50Nanos),
++        jlong(r.mainPassOrderingBuildP95Nanos)
+     };
+-    jlongArray result = env->NewLongArray(54);
+-    if (result) env->SetLongArrayRegion(result, 0, 54, values);
++    jlongArray result = env->NewLongArray(73);
++    if (result) env->SetLongArrayRegion(result, 0, 73, values);
+     return result;
+ }
+--- a/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
++++ b/android/filament-android/src/main/java/com/google/android/filament/CardinalManager.java
+@@ -17,6 +17,12 @@
+     public static final int MODE_CARDINAL_FULL_V1 = 2;
+     public static final int MODE_CARDINAL_NATIVE_STRUCTURE_REUSE = MODE_CARDINAL_FULL_V1;
+ 
++    public static final int MAIN_PASS_ORDER_R24_SOURCE = 0;
++    public static final int MAIN_PASS_ORDER_R25_CAMERA_CURRENT = 1;
++
++    public static final int MAIN_PASS_ORDER_ALGORITHM_R24_DEPTH_BUCKET_MATERIAL = 0;
++    public static final int MAIN_PASS_ORDER_ALGORITHM_R25_EXACT_CLUSTER_AABB_NEAR_DEPTH = 1;
++
+     public static final int REPRESENTATION_SOURCE = 0;
+     public static final int REPRESENTATION_MID_HQ = 1;
+     public static final int REPRESENTATION_MID = 2;
+@@ -54,6 +60,16 @@
+         nRequestMode(mNativeObject, mode, modeRevision);
+     }
+ 
++    /** Requests only Main Color command ordering; admission and representation are unchanged. */
++    public void requestMainPassOrdering(@IntRange(from = 0, to = 1) int mode,
++            long modeRevision) {
++        if (mode < MAIN_PASS_ORDER_R24_SOURCE ||
++                mode > MAIN_PASS_ORDER_R25_CAMERA_CURRENT) {
++            throw new IllegalArgumentException("Unknown Main-pass ordering mode " + mode);
++        }
++        nRequestMainPassOrdering(mNativeObject, mode, modeRevision);
++    }
++
+     /** Publishes fixed 96-byte little/native-endian records. The native side copies the payload. */
+     public boolean publishDecisions(@NonNull ByteBuffer records,
+             @IntRange(from = 0) int recordCount, long decisionRevision, boolean replace) {
+@@ -137,7 +153,7 @@
+     }
+ 
+     public static final class Readback {
+-        static final int VALUE_COUNT = 54;
++        static final int VALUE_COUNT = 73;
+         public final int requestedMode;
+         public final int actualMode;
+         public final long modeRevision;
+@@ -166,6 +182,20 @@
+             materialMidCommands, materialFarCommands, actualMaterialVariantMask,
+             materialVariantFallbackCommands;
+         public final long javaSceneAdds, javaSceneRemoves, generationCount;
++        public final int mainPassOrderingRequested, mainPassOrderingActual;
++        public final long mainPassOrderingModeRevision,
++            mainPassOrderingPresentedModeRevision, mainPassOrderingGeneration,
++            mainPassOrderingPresentedGeneration;
++        public final boolean mainPassOrderingHealthy;
++        public final long mainPassOrderingAdmittedWorkCount,
++            mainPassOrderingOrderedWorkCount, mainPassOrderingFallbackWorkCount,
++            mainPassOrderingBuildNanos, mainPassOrderingReusedCount,
++            mainPassOrderingRebuiltCount;
++        public final int mainPassOrderingAlgorithm;
++        public final boolean mainPassOrderingCameraValid;
++        public final int mainPassOrderingFallbackReason;
++        public final long mainPassOrderingBuildSampleCount,
++            mainPassOrderingBuildP50Nanos, mainPassOrderingBuildP95Nanos;
+ 
+         Readback(long[] v) {
+             requestedMode = (int)v[0]; actualMode = (int)v[1]; modeRevision = v[2];
+@@ -192,10 +222,31 @@
+             materialMidCommands = v[47]; materialFarCommands = v[48];
+             actualMaterialVariantMask = v[49]; materialVariantFallbackCommands = v[50];
+             javaSceneAdds = v[51]; javaSceneRemoves = v[52]; generationCount = v[53];
++            mainPassOrderingRequested = (int)v[54];
++            mainPassOrderingActual = (int)v[55];
++            mainPassOrderingModeRevision = v[56];
++            mainPassOrderingPresentedModeRevision = v[57];
++            mainPassOrderingGeneration = v[58];
++            mainPassOrderingPresentedGeneration = v[59];
++            mainPassOrderingHealthy = v[60] != 0;
++            mainPassOrderingAdmittedWorkCount = v[61];
++            mainPassOrderingOrderedWorkCount = v[62];
++            mainPassOrderingFallbackWorkCount = v[63];
++            mainPassOrderingBuildNanos = v[64];
++            mainPassOrderingReusedCount = v[65];
++            mainPassOrderingRebuiltCount = v[66];
++            mainPassOrderingAlgorithm = (int)v[67];
++            mainPassOrderingCameraValid = v[68] != 0;
++            mainPassOrderingFallbackReason = (int)v[69];
++            mainPassOrderingBuildSampleCount = v[70];
++            mainPassOrderingBuildP50Nanos = v[71];
++            mainPassOrderingBuildP95Nanos = v[72];
+         }
+     }
+ 
+     private static native void nRequestMode(long nativeManager, int mode, long revision);
++    private static native void nRequestMainPassOrdering(
++            long nativeManager, int mode, long revision);
+     private static native boolean nPublishDecisions(long nativeManager, ByteBuffer records,
+             int byteOffset, int count, long revision, boolean replace);
+     private static native boolean nPublishResidents(long nativeManager, ByteBuffer residents,
+

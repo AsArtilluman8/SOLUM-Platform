@@ -1,0 +1,29 @@
+SOLUM local Filament artifact manifest
+Version: 1.71.4-ci-perf-r25-main-pass-order-v1
+Upstream Filament commit: a0ecdbbeba5f1005bbad0a4c8b2fe6955788cdee
+Base artifact: 1.71.4-ci-perf-r24-shadow-history-v1
+
+Scope:
+- Generic native Main non-SSR opaque/masked WorkUnit command ordering.
+- Exact current-camera WorkUnit AABB near-depth replaces only R24 material/depth-bucket sort fields.
+- Admission, geometry, material, population, lighting, render scale and representation are unchanged.
+- Unsupported or invalid work retains the exact R24 command key.
+
+R25 patch SHA-256: 56251ae43a20db4eb08c62169f1b93b4d0f27061a98a5e0ceaf34fc0a7978056
+Installed libfilament.a SHA-256: e53a15e7f20fb506ad3e194d94f1d494dd5df72b6950ffc8a2639b39e865de8a
+filament-android AAR SHA-256: 7639adb450baf8249e858674a59c364f11a7cd675db2b1e11d7d6f0d8733e1b1
+filament-android classes.jar SHA-256: fa6754e4e071bffaee07ea026238c64de4b24f043eadca9ebfc08d5feff72c25
+filament-android libfilament-jni.so SHA-256: 18b3254307b925d679685bd25bd1b9cc70ef69c88a0e08e58842dedc3ed571b7
+gltfio-android AAR SHA-256: 3c5b8b080f3a87df92a527202d95d377e351d52283fb263de6c237b85c1aa87f
+filament-utils-android AAR SHA-256: 10f0c6877a5e5a77d7251c3af716e90f81a8110325c3f3c589e407d64ef0079c
+
+Host evidence:
+- R25 patch exact R24-baseline round-trip: PASS.
+- Native Cardinal contract: PASS.
+- Cardinal/Scene/RenderPass Android object compilation: PASS.
+- Incremental arm64 Filament core link: PASS (one build).
+- JNI relink and exported R25 symbols: PASS.
+- AAR changed entries are exactly classes.jar and arm64 libfilament-jni.so: PASS.
+- gltfio/utils payloads are byte-identical to R24: PASS.
+
+Target-device runtime/performance/visual result: PENDING A0_SOURCE -> B_R25_ORDERED -> A1_SOURCE.

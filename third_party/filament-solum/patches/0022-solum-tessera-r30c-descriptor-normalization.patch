@@ -1,0 +1,164 @@
+--- a/filament/src/details/Renderer.h
++++ b/filament/src/details/Renderer.h
+@@ -257,6 +257,24 @@
+         uint64_t historySourceFrame = 0;
+         uint64_t wholeDepthOnlyFrames = 0;
+         uint64_t wholeHistoryAttachmentWrites = 0;
++        uint64_t descriptorSingleSampleNormalizationFrames = 0;
++        uint64_t actualRefractionCurrentFrames = 0;
++        uint32_t descriptorRawMismatchMask = 0;
++        uint32_t descriptorIncompatibleMismatchMask = 0;
++        uint32_t descriptorPreviousWidth = 0;
++        uint32_t descriptorPreviousHeight = 0;
++        uint32_t descriptorPreviousDepth = 0;
++        uint32_t descriptorPreviousLevels = 0;
++        uint32_t descriptorPreviousSamples = 0;
++        uint32_t descriptorPreviousType = 0;
++        uint32_t descriptorPreviousFormat = 0;
++        uint32_t descriptorCurrentWidth = 0;
++        uint32_t descriptorCurrentHeight = 0;
++        uint32_t descriptorCurrentDepth = 0;
++        uint32_t descriptorCurrentLevels = 0;
++        uint32_t descriptorCurrentSamples = 0;
++        uint32_t descriptorCurrentType = 0;
++        uint32_t descriptorCurrentFormat = 0;
+         uint32_t historyImportedColorId = uint32_t(-1);
+         uint32_t historyPublishedColorId = uint32_t(-1);
+         uint32_t historyPresentedColorId = uint32_t(-1);
+@@ -327,6 +345,7 @@
+         double regionalValidCoverage = 0.0;
+         char const* regionalLifecycleState = "disabled";
+         char const* regionalLastInvalidationReason = "none";
++        char const* descriptorLastCompatibility = "not_checked";
+         char const* lastDecision = "disabled";
+     } mSolumV1;
+     struct SolumMaskAwareCoverageState {
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -2118,13 +2118,68 @@
+             }
+ 
+             if (solumV1CanCache) {
+-                bool const descriptorMatches = previousDesc->width == colorBufferDesc.width &&
+-                        previousDesc->height == colorBufferDesc.height &&
+-                        previousDesc->depth == colorBufferDesc.depth &&
+-                        previousDesc->levels == colorBufferDesc.levels &&
+-                        previousDesc->samples == colorBufferDesc.samples &&
+-                        previousDesc->type == colorBufferDesc.type &&
+-                        previousDesc->format == colorBufferDesc.format;
++                constexpr uint32_t WIDTH_MISMATCH = 1u << 0u;
++                constexpr uint32_t HEIGHT_MISMATCH = 1u << 1u;
++                constexpr uint32_t DEPTH_MISMATCH = 1u << 2u;
++                constexpr uint32_t LEVELS_MISMATCH = 1u << 3u;
++                constexpr uint32_t SAMPLES_MISMATCH = 1u << 4u;
++                constexpr uint32_t TYPE_MISMATCH = 1u << 5u;
++                constexpr uint32_t FORMAT_MISMATCH = 1u << 6u;
++                uint32_t const rawDescriptorMismatchMask =
++                        (previousDesc->width != colorBufferDesc.width ? WIDTH_MISMATCH : 0u) |
++                        (previousDesc->height != colorBufferDesc.height ? HEIGHT_MISMATCH : 0u) |
++                        (previousDesc->depth != colorBufferDesc.depth ? DEPTH_MISMATCH : 0u) |
++                        (previousDesc->levels != colorBufferDesc.levels ? LEVELS_MISMATCH : 0u) |
++                        (previousDesc->samples != colorBufferDesc.samples ? SAMPLES_MISMATCH : 0u) |
++                        (previousDesc->type != colorBufferDesc.type ? TYPE_MISMATCH : 0u) |
++                        (previousDesc->format != colorBufferDesc.format ? FORMAT_MISMATCH : 0u);
++                // FrameGraphTexture defines samples=0 as auto and samples=1 as an explicit
++                // non-multisample request. A detached sampleable history cannot be multisampled,
++                // therefore 0 and 1 are equivalent here. Counts above 1 remain incompatible.
++                bool const singleSampleCompatible = previousDesc->samples <= 1u &&
++                        colorBufferDesc.samples <= 1u;
++                uint32_t const incompatibleDescriptorMismatchMask =
++                        rawDescriptorMismatchMask &
++                        ~(singleSampleCompatible ? SAMPLES_MISMATCH : 0u);
++                bool const descriptorMatches = incompatibleDescriptorMismatchMask == 0u;
++                mSolumV1.descriptorRawMismatchMask = rawDescriptorMismatchMask;
++                mSolumV1.descriptorIncompatibleMismatchMask =
++                        incompatibleDescriptorMismatchMask;
++                mSolumV1.descriptorPreviousWidth = previousDesc->width;
++                mSolumV1.descriptorPreviousHeight = previousDesc->height;
++                mSolumV1.descriptorPreviousDepth = previousDesc->depth;
++                mSolumV1.descriptorPreviousLevels = previousDesc->levels;
++                mSolumV1.descriptorPreviousSamples = previousDesc->samples;
++                mSolumV1.descriptorPreviousType = uint32_t(previousDesc->type);
++                mSolumV1.descriptorPreviousFormat = uint32_t(previousDesc->format);
++                mSolumV1.descriptorCurrentWidth = colorBufferDesc.width;
++                mSolumV1.descriptorCurrentHeight = colorBufferDesc.height;
++                mSolumV1.descriptorCurrentDepth = colorBufferDesc.depth;
++                mSolumV1.descriptorCurrentLevels = colorBufferDesc.levels;
++                mSolumV1.descriptorCurrentSamples = colorBufferDesc.samples;
++                mSolumV1.descriptorCurrentType = uint32_t(colorBufferDesc.type);
++                mSolumV1.descriptorCurrentFormat = uint32_t(colorBufferDesc.format);
++                if (rawDescriptorMismatchMask == SAMPLES_MISMATCH && singleSampleCompatible) {
++                    ++mSolumV1.descriptorSingleSampleNormalizationFrames;
++                    mSolumV1.descriptorLastCompatibility =
++                            "samples_auto_explicit_single_normalized";
++                } else if (descriptorMatches) {
++                    mSolumV1.descriptorLastCompatibility = "exact_match";
++                } else if (incompatibleDescriptorMismatchMask & WIDTH_MISMATCH) {
++                    mSolumV1.descriptorLastCompatibility = "width_mismatch";
++                } else if (incompatibleDescriptorMismatchMask & HEIGHT_MISMATCH) {
++                    mSolumV1.descriptorLastCompatibility = "height_mismatch";
++                } else if (incompatibleDescriptorMismatchMask & DEPTH_MISMATCH) {
++                    mSolumV1.descriptorLastCompatibility = "depth_mismatch";
++                } else if (incompatibleDescriptorMismatchMask & LEVELS_MISMATCH) {
++                    mSolumV1.descriptorLastCompatibility = "levels_mismatch";
++                } else if (incompatibleDescriptorMismatchMask & SAMPLES_MISMATCH) {
++                    mSolumV1.descriptorLastCompatibility = "samples_mismatch";
++                } else if (incompatibleDescriptorMismatchMask & TYPE_MISMATCH) {
++                    mSolumV1.descriptorLastCompatibility = "type_mismatch";
++                } else {
++                    mSolumV1.descriptorLastCompatibility = "format_mismatch";
++                }
+                 bool const depthDescriptorMatches = !mSolumV1.regionalEnabled ||
+                         (previousDepthDesc &&
+                                 previousDepthDesc->width == solumRegionalDepthDesc.width &&
+@@ -2347,6 +2402,7 @@
+             solumV1RegionalReuse = false;
+             solumV1CanCache = false;
+             solumV1Decision = "actual_refraction_current";
++            ++mSolumV1.actualRefractionCurrentFrames;
+         }
+         mSolumV1.lastDecision = solumV1Decision;
+         if (solumV1Reuse) {
+@@ -3121,6 +3177,11 @@
+         mSolumV1.historySourceFrame = 0;
+         mSolumV1.wholeDepthOnlyFrames = 0;
+         mSolumV1.wholeHistoryAttachmentWrites = 0;
++        mSolumV1.descriptorSingleSampleNormalizationFrames = 0;
++        mSolumV1.actualRefractionCurrentFrames = 0;
++        mSolumV1.descriptorRawMismatchMask = 0;
++        mSolumV1.descriptorIncompatibleMismatchMask = 0;
++        mSolumV1.descriptorLastCompatibility = "not_checked";
+         mSolumV1.historyImportedColorId = uint32_t(-1);
+         mSolumV1.historyPublishedColorId = uint32_t(-1);
+         mSolumV1.historyPresentedColorId = uint32_t(-1);
+@@ -3261,6 +3322,30 @@
+         << ",\"whole_depth_only_frames\":" << mSolumV1.wholeDepthOnlyFrames
+         << ",\"whole_history_attachment_writes\":"
+         << mSolumV1.wholeHistoryAttachmentWrites
++        << ",\"descriptor_single_sample_normalization_frames\":"
++        << mSolumV1.descriptorSingleSampleNormalizationFrames
++        << ",\"actual_refraction_current_frames\":"
++        << mSolumV1.actualRefractionCurrentFrames
++        << ",\"descriptor_raw_mismatch_mask\":"
++        << mSolumV1.descriptorRawMismatchMask
++        << ",\"descriptor_incompatible_mismatch_mask\":"
++        << mSolumV1.descriptorIncompatibleMismatchMask
++        << ",\"descriptor_previous_width\":" << mSolumV1.descriptorPreviousWidth
++        << ",\"descriptor_previous_height\":" << mSolumV1.descriptorPreviousHeight
++        << ",\"descriptor_previous_depth\":" << mSolumV1.descriptorPreviousDepth
++        << ",\"descriptor_previous_levels\":" << mSolumV1.descriptorPreviousLevels
++        << ",\"descriptor_previous_samples\":" << mSolumV1.descriptorPreviousSamples
++        << ",\"descriptor_previous_type\":" << mSolumV1.descriptorPreviousType
++        << ",\"descriptor_previous_format\":" << mSolumV1.descriptorPreviousFormat
++        << ",\"descriptor_current_width\":" << mSolumV1.descriptorCurrentWidth
++        << ",\"descriptor_current_height\":" << mSolumV1.descriptorCurrentHeight
++        << ",\"descriptor_current_depth\":" << mSolumV1.descriptorCurrentDepth
++        << ",\"descriptor_current_levels\":" << mSolumV1.descriptorCurrentLevels
++        << ",\"descriptor_current_samples\":" << mSolumV1.descriptorCurrentSamples
++        << ",\"descriptor_current_type\":" << mSolumV1.descriptorCurrentType
++        << ",\"descriptor_current_format\":" << mSolumV1.descriptorCurrentFormat
++        << ",\"descriptor_last_compatibility\":\""
++        << mSolumV1.descriptorLastCompatibility << "\""
+         << ",\"history_load_policy\":\"" << mSolumV1.historyLoadPolicy << "\""
+         << ",\"regional_enabled\":" << (mSolumV1.regionalEnabled ? "true" : "false")
+         << ",\"regional_frames\":" << mSolumV1.regionalFrames

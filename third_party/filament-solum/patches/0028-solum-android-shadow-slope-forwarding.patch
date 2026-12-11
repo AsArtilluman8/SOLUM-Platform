@@ -1,0 +1,12 @@
+diff --git a/android/filament-android/src/main/cpp/LightManager.cpp b/android/filament-android/src/main/cpp/LightManager.cpp
+--- a/android/filament-android/src/main/cpp/LightManager.cpp
++++ b/android/filament-android/src/main/cpp/LightManager.cpp
+@@ -95,7 +95,7 @@ Java_com_google_android_filament_LightManager_nBuilderShadowOptions(JNIEnv*, jcl
+             .stable = (bool)stable,
+             .lispsm = (bool)lispsm,
+             .polygonOffsetConstant = polygonOffsetConstant,
+-            .polygonOffsetSlope = polygonOffsetConstant,
++            .polygonOffsetSlope = polygonOffsetSlope,
+             .screenSpaceContactShadows = (bool)screenSpaceContactShadows,
+             .stepCount = uint8_t(stepCount),
+             .maxShadowDistance = maxShadowDistance,

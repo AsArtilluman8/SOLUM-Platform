@@ -1,0 +1,36 @@
+SOLUM local Filament artifact manifest
+Version: 1.71.4-ci-perf-r30f-tessera-working-copy-v1
+Upstream Filament commit: a0ecdbbeba5f1005bbad0a4c8b2fe6955788cdee
+Base artifact: 1.71.4-ci-perf-r30e-tessera-present-v1
+
+Scope:
+- Preserve R30C whole-view eligibility, immutable SAMPLEABLE HDR history and separate current depth.
+- Preserve R30D exact descriptor telemetry and safe samples=0/1 normalization.
+- Replace R30E's late presentation blit with one immediate HDR working copy after history selection.
+- Keep imported history immutable and SAMPLEABLE-only; current/post/present consumers receive the writable working copy.
+- Count exact working-copy frames so the unavoidable copy/bandwidth cost remains visible.
+- If an actual refraction command rejects reuse after history import, allocate fresh CURRENT color;
+  never leak the SAMPLEABLE-only history handle into the writable baseline Color Pass.
+- Imported-resource failures identify the exact pass and read/write direction.
+- Actual refractive commands, MSAA incompatibility and all prior safety gates remain CURRENT.
+- No scene, geometry, material, population, shadow, cloud, render-scale or quality change.
+
+R30C patch 0021 SHA-256: 63c1c03723935a9cdbddfa9b3e3707c5b6e6758fce2e897eb6bf39fbced09329
+R30D patch 0022 SHA-256: d8dfc682f7021460716b874739737121e0100299839504eb2685e62e42f22542
+R30E patch 0023 SHA-256: add4a6e3c3890a43e657054672eb0044810eeb763139f71a53c10bb92f1e9536
+R30F patch 0024 SHA-256: b1801bc9649d63a8044ba6335ca83960170f84e73e45306f7f05bc6c156c77f5
+Installed libfilament.a SHA-256: 7cee19aec2580425aa47f7d4c694bed98db1b3f0655176b34834a4029e4c0588
+filament-android AAR SHA-256: cb358ece500074a5ebd8eea666f91b971a9e679ebdf2ba3d0a4a76041feb49d0
+filament-android libfilament-jni.so SHA-256: e7da20f213dc3b79afc60d729ec69c2b9531d29b6a392a1aedd058eb3a0fcf59
+gltfio-android AAR SHA-256: 3c5b8b080f3a87df92a527202d95d377e351d52283fb263de6c237b85c1aa87f
+filament-utils-android AAR SHA-256: 10f0c6877a5e5a77d7251c3af716e90f81a8110325c3f3c589e407d64ef0079c
+
+Host evidence:
+- Patch 0024 applies to the exact R30E workpoint and byte-matches all four modified native files: PASS.
+- Android arm64 incremental compile/link: PASS.
+- Android-correct JNI relink: PASS; AArch64 Android 24 ELF and required SOLUM JNI symbols present.
+- AAR archive integrity and embedded JNI hash: PASS.
+- Normal safety path: FULL_SCENE PASS, no crash after actual-refraction fallback, 0 reuse as required.
+- Diagnostic static reuse: 1 CURRENT / 140 REUSED, immutable history writes=0,
+  140 working copies, GPU p50 104.292/48.481/104.151 ms, but SSIM 0.954132 and clouds missing.
+- Production/value verdict: REJECTED; diagnostic gate is not production evidence and visual parity failed.

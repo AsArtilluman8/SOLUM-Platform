@@ -1,0 +1,28 @@
+SOLUM local Filament artifact manifest
+Version: 1.71.4-ci-perf-r30c-tessera-history-v1
+Upstream Filament commit: a0ecdbbeba5f1005bbad0a4c8b2fe6955788cdee
+Base artifact: 1.71.4-ci-perf-r25-main-pass-order-v1
+
+Scope:
+- Whole-view Tessera HDR history remains an immutable SAMPLEABLE resource during reuse.
+- Current authoritative geometry writes a separate depth attachment.
+- Actual refractive commands, TAA, incompatible color paths, descriptor/state/session mismatch,
+  and camera/projection change fail closed to CURRENT color.
+- History content generation is published only from the executed FrameGraph export callback.
+- No geometry, material, population, shadow, cloud, render-scale, or quality policy changed.
+
+R30C patch SHA-256: 63c1c03723935a9cdbddfa9b3e3707c5b6e6758fce2e897eb6bf39fbced09329
+Installed libfilament.a SHA-256: 6c88f64cad8a30064b8b4d92fc5f809a7d3147f9dd94a64fead2177222c0e1b3
+filament-android AAR SHA-256: 89c40ad102c1ff7a7294f5c798f239460080c401987d51950f4d556decb688cd
+filament-android libfilament-jni.so SHA-256: 7a8abbe491abf6a9c034179175fb2be84ed688706e9abdf757905dabfd9b29dc
+gltfio-android AAR SHA-256: 3c5b8b080f3a87df92a527202d95d377e351d52283fb263de6c237b85c1aa87f
+filament-utils-android AAR SHA-256: 10f0c6877a5e5a77d7251c3af716e90f81a8110325c3f3c589e407d64ef0079c
+
+Host evidence:
+- Exact R25 sparse reconstruction plus patch 0021 apply/match: PASS.
+- Android arm64 Filament core compile/link: PASS.
+- Android-correct v5 JNI relink, zero unresolved Platform RTTI, and required SolumV1 exports: PASS.
+- AAR unexpected entry changes outside arm64 libfilament-jni.so: 0.
+- Java R30C native-generation truth compile: PASS.
+
+Target-device runtime/performance/visual result: PENDING A0_SOURCE -> B_R30C -> A1_SOURCE.

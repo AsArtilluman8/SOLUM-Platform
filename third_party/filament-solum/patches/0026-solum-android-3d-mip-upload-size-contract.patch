@@ -1,0 +1,47 @@
+diff --git a/android/filament-android/src/main/cpp/Texture.cpp b/android/filament-android/src/main/cpp/Texture.cpp
+index 739b997..467a284 100644
+--- a/android/filament-android/src/main/cpp/Texture.cpp
++++ b/android/filament-android/src/main/cpp/Texture.cpp
+@@ -48,10 +48,14 @@ using namespace filament::android;
+ 
+ static size_t getTextureDataSize(const Texture *texture,
+         size_t level, Texture::Format format, Texture::Type type,
+-        size_t stride, size_t height, size_t alignment) {
+-    // Zero stride implies tight row-to-row packing.
+-    stride = stride == 0 ? texture->getWidth(level)  : std::max(size_t(1), stride >> level);
+-    height = height == 0 ? texture->getHeight(level) : std::max(size_t(1), height >> level);
++        size_t stride, size_t width, size_t height, size_t alignment) {
++    // Explicit setImage3D width / height / stride are already expressed in texels of the target
++    // mip. Shifting them by level a second time under-sized mip uploads (e.g. 128x128x64 R8 at
++    // mip1 became 128x64x64). Zero width/height is retained only for the deprecated whole-face
++    // cubemap entry point, where the mip-local texture extent is the intended source layout.
++    width = width == 0 ? texture->getWidth(level) : width;
++    height = height == 0 ? texture->getHeight(level) : height;
++    stride = stride == 0 ? width : stride;
+     return Texture::computeTextureDataSize(format, type, stride, height, alignment);
+ }
+ 
+@@ -258,7 +262,8 @@ Java_com_google_android_filament_Texture_nSetImage3D(JNIEnv* env, jclass, jlong
+     Engine* engine = (Engine*) nativeEngine;
+ 
+     size_t sizeInBytes = getTextureDataSize(texture, (size_t) level, (Texture::Format) format,
+-            (Texture::Type) type, (size_t) stride, (size_t) height, (size_t) alignment) * depth;
++            (Texture::Type) type, (size_t) stride, (size_t) width, (size_t) height,
++            (size_t) alignment) * depth;
+ 
+     AutoBuffer nioBuffer(env, storage, 0);
+     if (sizeInBytes > (size_t(remaining) << nioBuffer.getShift())) {
+@@ -333,7 +338,7 @@ Java_com_google_android_filament_Texture_nSetImageCubemap(JNIEnv *env, jclass,
+     env->ReleaseIntArrayElements(faceOffsetsInBytes_, faceOffsetsInBytes, JNI_ABORT);
+ 
+     size_t sizeInBytes = 6 * getTextureDataSize(texture, (size_t) level, (Texture::Format) format,
+-            (Texture::Type) type, (size_t) stride, 0, (size_t) alignment);
++            (Texture::Type) type, (size_t) stride, 0, 0, (size_t) alignment);
+ 
+     AutoBuffer nioBuffer(env, storage, 0);
+     if (sizeInBytes > (size_t(remaining) << nioBuffer.getShift())) {
+@@ -688,4 +693,3 @@ Java_com_google_android_filament_android_TextureHelper_nSetBitmapWithCallback(JN
+ }
+ 
+ #endif
+-

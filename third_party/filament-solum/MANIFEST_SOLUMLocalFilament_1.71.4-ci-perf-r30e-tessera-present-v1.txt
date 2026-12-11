@@ -1,0 +1,31 @@
+SOLUM local Filament artifact manifest
+Version: 1.71.4-ci-perf-r30e-tessera-present-v1
+Upstream Filament commit: a0ecdbbeba5f1005bbad0a4c8b2fe6955788cdee
+Base artifact: 1.71.4-ci-perf-r30d-tessera-descriptor-v1
+
+Scope:
+- Preserve R30C immutable SAMPLEABLE HDR history and separate current depth.
+- Preserve R30D exact descriptor telemetry and safe samples=0/1 normalization.
+- Present a reused read-only history through one existing sampled blit into a current output.
+- Never forward/alias the history image as a COLOR_ATTACHMENT.
+- Count the exact reuse presentation blit so its bandwidth cost is measured, not hidden.
+- Actual refractive commands, MSAA incompatibility and all prior safety gates remain CURRENT.
+- No scene, geometry, material, population, shadow, cloud, render-scale or quality change.
+
+R30C patch 0021 SHA-256: 63c1c03723935a9cdbddfa9b3e3707c5b6e6758fce2e897eb6bf39fbced09329
+R30D patch 0022 SHA-256: d8dfc682f7021460716b874739737121e0100299839504eb2685e62e42f22542
+R30E patch 0023 SHA-256: add4a6e3c3890a43e657054672eb0044810eeb763139f71a53c10bb92f1e9536
+Installed libfilament.a SHA-256: db8dff31588831aaaee793ef807eddb59bf1981ad3e8c70692c4ee87a75e834c
+filament-android AAR SHA-256: 4e49e64c88c50e2de758e2e41667d1b0a37136af8364ac1000b07314045b6df8
+filament-android libfilament-jni.so SHA-256: c12e4224ce061df4f18e2625f8b6a2a5dc064c3a85c2cfa47d8f0dd9fe308a83
+gltfio-android AAR SHA-256: 3c5b8b080f3a87df92a527202d95d377e351d52283fb263de6c237b85c1aa87f
+filament-utils-android AAR SHA-256: 10f0c6877a5e5a77d7251c3af716e90f81a8110325c3f3c589e407d64ef0079c
+
+Host evidence:
+- Patches 0022 and 0023 apply to their exact bases and byte-match the workpoint: PASS.
+- Android arm64 correction compile/link: PASS (134.958 s).
+- Android-correct JNI relink, AArch64 ELF and required Solum V1 symbols: PASS.
+- R30D physical B reached history reuse but failed FrameGraph import safety because
+  forwardResource requested COLOR_ATTACHMENT on a SAMPLEABLE-only history.
+- R30E removes that invalid alias by sampling through the current presentation blit.
+- Target-device runtime/performance/visual result: PENDING one A0_SOURCE -> B_R30E -> A1_SOURCE.

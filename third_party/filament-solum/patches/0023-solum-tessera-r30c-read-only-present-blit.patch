@@ -1,0 +1,47 @@
+--- a/filament/src/details/Renderer.h
++++ b/filament/src/details/Renderer.h
+@@ -257,6 +257,7 @@
+         uint64_t historySourceFrame = 0;
+         uint64_t wholeDepthOnlyFrames = 0;
+         uint64_t wholeHistoryAttachmentWrites = 0;
++        uint64_t wholeHistoryPresentBlitFrames = 0;
+         uint64_t descriptorSingleSampleNormalizationFrames = 0;
+         uint64_t actualRefractionCurrentFrames = 0;
+         uint32_t descriptorRawMismatchMask = 0;
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -2966,6 +2966,7 @@
+         bool const inputIsColorPass = (input == postProcessInput);
+         if (blendModeTranslucent ||
+             xvp != svp ||
++            solumV1Reuse ||
+             (inputIsColorPass &&
+                     (msaaSampleCount > 1 ||
+                     colorGradingConfig.asSubpass ||
+@@ -2975,6 +2976,9 @@
+                             .width = vp.width, .height = vp.height,
+                             .format = colorGradingConfig.ldrFormat },
+                     SamplerMagFilter::NEAREST, SamplerMinFilter::NEAREST);
++            if (solumV1Reuse) {
++                ++mSolumV1.wholeHistoryPresentBlitFrames;
++            }
+         }
+     }
+ 
+@@ -3177,6 +3181,7 @@
+         mSolumV1.historySourceFrame = 0;
+         mSolumV1.wholeDepthOnlyFrames = 0;
+         mSolumV1.wholeHistoryAttachmentWrites = 0;
++        mSolumV1.wholeHistoryPresentBlitFrames = 0;
+         mSolumV1.descriptorSingleSampleNormalizationFrames = 0;
+         mSolumV1.actualRefractionCurrentFrames = 0;
+         mSolumV1.descriptorRawMismatchMask = 0;
+@@ -3322,6 +3327,8 @@
+         << ",\"whole_depth_only_frames\":" << mSolumV1.wholeDepthOnlyFrames
+         << ",\"whole_history_attachment_writes\":"
+         << mSolumV1.wholeHistoryAttachmentWrites
++        << ",\"whole_history_present_blit_frames\":"
++        << mSolumV1.wholeHistoryPresentBlitFrames
+         << ",\"descriptor_single_sample_normalization_frames\":"
+         << mSolumV1.descriptorSingleSampleNormalizationFrames
+         << ",\"actual_refraction_current_frames\":"

@@ -1,0 +1,574 @@
+--- a/filament/src/FrameHistory.h
++++ b/filament/src/FrameHistory.h
+@@ -52,7 +52,12 @@
+     struct {
+         FrameGraphTexture color;
+         FrameGraphTexture::Descriptor desc;
++        math::mat4 projection;
+         uint64_t stateKey = 0;
++        uint64_t sessionGeneration = 0;
++        uint64_t contentGeneration = 0;
++        uint64_t sourceFrame = 0;
++        bool contentValid = false;
+     } solumV1;
+     struct {
+         FrameGraphTexture depth;
+--- a/filament/src/RendererUtils.h
++++ b/filament/src/RendererUtils.h
+@@ -108,6 +108,17 @@
+             RenderPass::Executor passExecutor) noexcept;
+ 
+     /**
++     * SOLUM Tessera whole-view: render authoritative current depth into a fresh attachment while
++     * the persistent HDR history remains a read-only sampled resource. This deliberately prevents
++     * the history image from acquiring a render-pass DONT_CARE load operation.
++     */
++    static FrameGraphId<FrameGraphTexture> tesseraWholeViewDepthPass(
++            FrameGraph& fg, FEngine& engine, FView const& view,
++            FrameGraphTexture::Descriptor const& colorBufferDesc,
++            ColorPassConfig const& config,
++            RenderPass::Executor passExecutor) noexcept;
++
++    /**
+      * SOLUM PERF V3 T3: renders only eligible masked depth variants into a newly allocated
+      * current full-resolution attachment consumed by the ordinary color pass.
+      */
+--- a/filament/src/RendererUtils.cpp
++++ b/filament/src/RendererUtils.cpp
+@@ -160,6 +160,64 @@
+     return pass->depth;
+ }
+ 
++FrameGraphId<FrameGraphTexture> RendererUtils::tesseraWholeViewDepthPass(
++        FrameGraph& fg, FEngine& engine, FView const& view,
++        FrameGraphTexture::Descriptor const& colorBufferDesc,
++        ColorPassConfig const& config,
++        RenderPass::Executor passExecutor) noexcept {
++    struct WholeViewDepthPassData {
++        FrameGraphId<FrameGraphTexture> depth;
++        FrameGraphId<FrameGraphTexture> stencil;
++    };
++
++    auto const& pass = fg.addPass<WholeViewDepthPassData>("Tessera whole-view current depth",
++            [&](FrameGraph::Builder& builder, WholeViewDepthPassData& data) {
++                bool const isES2 = config.featureLevel == FeatureLevel::FEATURE_LEVEL_0;
++                TextureFormat const stencilFormat = isES2 ?
++                        TextureFormat::DEPTH24_STENCIL8 : TextureFormat::DEPTH32F_STENCIL8;
++                TextureFormat const depthOnlyFormat = isES2 ?
++                        TextureFormat::DEPTH24 : TextureFormat::DEPTH32F;
++                data.depth = builder.createTexture("Tessera whole-view current depth", {
++                        .width = colorBufferDesc.width,
++                        .height = colorBufferDesc.height,
++                        .depth = colorBufferDesc.depth,
++                        .samples = config.isAutoDepthResolveSupported ?
++                                colorBufferDesc.samples : uint8_t(config.msaa),
++                        .type = colorBufferDesc.type,
++                        .format = config.enabledStencilBuffer ? stencilFormat : depthOnlyFormat,
++                });
++                FrameGraphTexture::Usage usage = FrameGraphTexture::Usage::DEPTH_ATTACHMENT;
++                if (config.enabledStencilBuffer) {
++                    usage |= FrameGraphTexture::Usage::STENCIL_ATTACHMENT;
++                }
++                data.depth = builder.write(data.depth, usage);
++                if (config.enabledStencilBuffer) {
++                    data.stencil = data.depth;
++                }
++                builder.declareRenderPass("Tessera Whole-view Depth Target", {
++                        .attachments = { .depth = data.depth, .stencil = data.stencil },
++                        .samples = config.msaa,
++                        .layerCount = static_cast<uint8_t>(colorBufferDesc.depth),
++                        .clearFlags = TargetBufferFlags::DEPTH |
++                                (config.enabledStencilBuffer ? TargetBufferFlags::STENCIL :
++                                        TargetBufferFlags::NONE),
++                });
++            },
++            [passExecutor = std::move(passExecutor), &view, &engine](
++                    FrameGraphResources const& resources,
++                    WholeViewDepthPassData const&, DriverApi& driver) {
++                view.commitDescriptorSet(driver);
++                auto const out = resources.getRenderPassInfo();
++                driver.beginRenderPass(out.target, out.params);
++                passExecutor.execute(engine, driver);
++                driver.endRenderPass();
++                DescriptorSet::unbind(driver, DescriptorSetBindingPoints::PER_VIEW);
++                DescriptorSet::unbind(driver, DescriptorSetBindingPoints::PER_RENDERABLE);
++                DescriptorSet::unbind(driver, DescriptorSetBindingPoints::PER_MATERIAL);
++            });
++    return pass->depth;
++}
++
+ RendererUtils::ColorPassOutput RendererUtils::colorPass(
+         FrameGraph& fg, const char* name, FEngine& engine, FView const& view,
+         ColorPassInput const& colorPassInput,
+--- a/filament/src/details/Renderer.h
++++ b/filament/src/details/Renderer.h
+@@ -249,6 +249,19 @@
+         uint64_t currentFrames = 0;
+         uint64_t reusedFrames = 0;
+         uint64_t regionalFrames = 0;
++        uint64_t sessionGeneration = 0;
++        uint64_t nextContentGeneration = 0;
++        uint64_t historyImportedGeneration = 0;
++        uint64_t historyPublishedGeneration = 0;
++        uint64_t historyPresentedGeneration = 0;
++        uint64_t historySourceFrame = 0;
++        uint64_t wholeDepthOnlyFrames = 0;
++        uint64_t wholeHistoryAttachmentWrites = 0;
++        uint32_t historyImportedColorId = uint32_t(-1);
++        uint32_t historyPublishedColorId = uint32_t(-1);
++        uint32_t historyPresentedColorId = uint32_t(-1);
++        bool historyContentValid = false;
++        char const* historyLoadPolicy = "NONE";
+         struct RegionalHistorySlot {
+             FrameGraphTexture color{};
+             FrameGraphTexture::Descriptor desc{};
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -73,6 +73,7 @@
+ #include <cctype>
+ #include <cmath>
+ #include <chrono>
++#include <cstring>
+ #include <limits>
+ #include <memory>
+ #include <optional>
+@@ -2017,6 +2018,8 @@
+     backend::Viewport solumV1RegionalScissor{};
+     bool solumV1RegionalHasDirtyScissor = false;
+     float4 solumV1RegionalExpandedDirtyRect{};
++    bool const solumV1TargetActive = mSolumV1.enabled && mSolumV1.targetView == &view;
++    char const* solumV1Decision = "current_unknown";
+     mSolumV1.regionalCameraReprojection = false;
+     mSolumV1.regionalFrameReadColorId = uint32_t(-1);
+     mSolumV1.regionalFrameReadDepthId = uint32_t(-1);
+@@ -2034,24 +2037,24 @@
+     mat4 solumV1PreviousProjection = solumV1CurrentProjection;
+     float3 solumV1PreviousCameraForward = solumV1CurrentCameraForward;
+     bool solumV1PreviousCameraBasisValid = false;
+-    if (mSolumV1.enabled && mSolumV1.targetView == &view) {
++    if (solumV1TargetActive) {
+         ++mSolumV1.consideredFrames;
+-        char const* decision = "current_unknown";
+         solumV1CanCache = mSolumV1.safeToReuse;
+         if (!mSolumV1.safeToReuse) {
+-            decision = "unsafe_state";
++            solumV1Decision = "unsafe_state";
+         } else if (taaOptions.enabled) {
+             solumV1CanCache = false;
+-            decision = "taa_enabled";
+-        } else if (ssReflectionsOptions.enabled || view.isScreenSpaceRefractionEnabled()) {
++            solumV1Decision = "taa_enabled";
++        } else if (ssReflectionsOptions.enabled) {
+             solumV1CanCache = false;
+-            decision = "ssr_or_refraction";
+-        } else if (config.fogAsPostProcess || colorGradingConfig.customResolve) {
++            solumV1Decision = "ssr_enabled";
++        } else if (config.fogAsPostProcess || colorGradingConfig.customResolve ||
++                colorGradingConfigForColor.asSubpass) {
+             solumV1CanCache = false;
+-            decision = "incompatible_color_path";
++            solumV1Decision = "incompatible_color_path";
+         } else if (isRenderingMultiview || isProtectedContent || blendModeTranslucent) {
+             solumV1CanCache = false;
+-            decision = "incompatible_target";
++            solumV1Decision = "incompatible_target";
+         } else {
+             auto& framePrevious = view.getFrameHistory().getPrevious().solumV1;
+             FrameGraphTexture const* previousColor = &framePrevious.color;
+@@ -2060,6 +2063,10 @@
+             FrameGraphTexture::Descriptor const* previousDepthDesc = nullptr;
+             uint64_t previousStateKey = framePrevious.stateKey;
+             bool previousOwned = bool(framePrevious.color.handle);
++            bool previousContentValid = framePrevious.contentValid &&
++                    framePrevious.sessionGeneration == mSolumV1.sessionGeneration;
++            uint64_t previousContentGeneration = framePrevious.contentGeneration;
++            uint64_t previousSourceFrame = framePrevious.sourceFrame;
+             bool regionalHistoryRejectedStale = false;
+ 
+             if (mSolumV1.regionalEnabled) {
+@@ -2068,7 +2075,7 @@
+                 solumV1RegionalGeneration = mSolumV1.regionalResourceGeneration;
+                 if (!solumV1RegionalResourcesReady) {
+                     solumV1CanCache = false;
+-                    decision = "regional_history_allocation_failed";
++                    solumV1Decision = "regional_history_allocation_failed";
+                     mSolumV1.regionalLifecycleState = "REGIONAL_HISTORY_REJECT_STALE";
+                 } else {
+                     auto& slot = mSolumV1.regionalHistory[mSolumV1.regionalReadSlot];
+@@ -2085,9 +2092,9 @@
+                         solumV1RegionalGeneration = mSolumV1.regionalResourceGeneration;
+                         if (!solumV1RegionalResourcesReady) {
+                             solumV1CanCache = false;
+-                            decision = "regional_history_allocation_failed";
++                            solumV1Decision = "regional_history_allocation_failed";
+                         } else {
+-                            decision = "regional_history_stale";
++                            solumV1Decision = "regional_history_stale";
+                         }
+                         previousOwned = false;
+                         regionalHistoryRejectedStale = true;
+@@ -2103,6 +2110,9 @@
+                         previousOwned = mSolumV1.regionalHistoryValid && slot.valid &&
+                                 bool(slot.color.handle) && bool(slot.depth.handle) &&
+                                 slot.generation == mSolumV1.regionalResourceGeneration;
++                        previousContentValid = previousOwned;
++                        previousContentGeneration = slot.generation;
++                        previousSourceFrame = 0;
+                     }
+                 }
+             }
+@@ -2123,9 +2133,14 @@
+                                 previousDepthDesc->samples == solumRegionalDepthDesc.samples &&
+                                 previousDepthDesc->type == solumRegionalDepthDesc.type &&
+                                 previousDepthDesc->format == solumRegionalDepthDesc.format);
+-                if (!previousOwned) {
++                bool const cameraMatches = mSolumV1.regionalEnabled ||
++                        std::memcmp(&framePrevious.projection,
++                                &solumV1CurrentProjection,
++                                sizeof(solumV1CurrentProjection)) == 0;
++                if (!previousOwned || !previousContentValid) {
+                     if (!regionalHistoryRejectedStale) {
+-                        decision = "history_missing";
++                        solumV1Decision = previousOwned ?
++                                "history_content_invalid" : "history_missing";
+                     }
+                 } else if (!descriptorMatches || !depthDescriptorMatches) {
+                     if (mSolumV1.regionalEnabled) {
+@@ -2136,12 +2151,14 @@
+                         solumV1RegionalGeneration = mSolumV1.regionalResourceGeneration;
+                         if (!solumV1RegionalResourcesReady) {
+                             solumV1CanCache = false;
+-                            decision = "regional_history_allocation_failed";
++                            solumV1Decision = "regional_history_allocation_failed";
+                         }
+                     }
+                     if (solumV1CanCache) {
+-                        decision = "descriptor_mismatch";
++                        solumV1Decision = "descriptor_mismatch";
+                     }
++                } else if (!cameraMatches) {
++                    solumV1Decision = "camera_changed_current";
+                 } else if (previousStateKey != mSolumV1.stateKey) {
+                     if (mSolumV1.regionalEnabled) {
+                         invalidateSolumRegionalHistory("state_key_mismatch");
+@@ -2151,11 +2168,11 @@
+                         solumV1RegionalGeneration = mSolumV1.regionalResourceGeneration;
+                         if (!solumV1RegionalResourcesReady) {
+                             solumV1CanCache = false;
+-                            decision = "regional_history_allocation_failed";
++                            solumV1Decision = "regional_history_allocation_failed";
+                         }
+                     }
+                     if (solumV1CanCache) {
+-                        decision = "state_key_mismatch";
++                        solumV1Decision = "state_key_mismatch";
+                     }
+                 } else {
+                     if (mSolumV1.regionalEnabled) {
+@@ -2167,9 +2184,15 @@
+                         mSolumV1.regionalLifecycleState = "REGIONAL_HISTORY_IMPORT";
+                     }
+                     solumV1CachedColor = fg.import("SOLUM V1 cached shading", *previousDesc,
+-                            FrameGraphTexture::Usage::COLOR_ATTACHMENT |
+-                                    FrameGraphTexture::Usage::SAMPLEABLE,
++                            FrameGraphTexture::Usage::SAMPLEABLE,
+                             *previousColor);
++                    if (!mSolumV1.regionalEnabled) {
++                        mSolumV1.historyImportedGeneration = previousContentGeneration;
++                        mSolumV1.historySourceFrame = previousSourceFrame;
++                        mSolumV1.historyImportedColorId = previousColor->handle.getId();
++                        mSolumV1.historyContentValid = previousContentValid;
++                        mSolumV1.historyLoadPolicy = "READ_ONLY_SAMPLE_NO_ATTACHMENT";
++                    }
+                     if (mSolumV1.regionalEnabled) {
+                         solumV1CachedDepth = fg.import(
+                                 "SOLUM Tessera Regional previous depth", *previousDepthDesc,
+@@ -2186,7 +2209,7 @@
+                         if (cameraCut) {
+                             solumV1Reuse = false;
+                             ++mSolumV1.regionalCameraCutFrames;
+-                            decision = "regional_camera_cut_current";
++                            solumV1Decision = "regional_camera_cut_current";
+                         }
+                         constexpr uint32_t TILE_SIZE = 32u;
+                         bool const hasDirtyRect = mSolumV1.regionalDirtyRect.z > 0.0f &&
+@@ -2242,17 +2265,17 @@
+                                     : float4{};
+                             mSolumV1.regionalDirtyCoverage = dirtyCoverage;
+                             mSolumV1.regionalValidCoverage = 100.0 - dirtyCoverage;
+-                            decision = "regional_reprojected";
++                            solumV1Decision = "regional_reprojected";
+                         } else {
+                             solumV1Reuse = false;
+                             if (!cameraCut) {
+-                                decision = "regional_rect_invalid_or_full";
++                                solumV1Decision = "regional_rect_invalid_or_full";
+                             }
+                         }
+                     } else {
+                         mSolumV1.regionalDirtyCoverage = 0.0;
+                         mSolumV1.regionalValidCoverage = 100.0;
+-                        decision = "reused";
++                        solumV1Decision = "reused_read_only_history";
+                     }
+                 }
+             }
+@@ -2283,28 +2306,17 @@
+                         current.depth);
+             }
+         }
+-        mSolumV1.lastDecision = decision;
+-        if (solumV1Reuse) {
+-            ++mSolumV1.reusedFrames;
+-            if (solumV1RegionalReuse) {
+-                ++mSolumV1.regionalFrames;
+-            }
+-        } else {
+-            ++mSolumV1.currentFrames;
+-            mSolumV1.regionalDirtyCoverage = 100.0;
+-            mSolumV1.regionalValidCoverage = 0.0;
+-        }
+     } else if (mSolumV1.enabled) {
+         mSolumV1.lastDecision = "target_mismatch";
+     } else {
+         mSolumV1.lastDecision = "disabled";
+     }
+ 
+-    passBuilder.variant(solumV1Reuse && !solumV1RegionalReuse ?
+-            Variant(Variant::DEPTH_VARIANT) : variant)
+-            .commandTypeFlags(solumV1Reuse && !solumV1RegionalReuse ?
+-                    RenderPass::CommandTypeFlags::DEPTH :
+-                    RenderPass::CommandTypeFlags::COLOR);
++    // Always build the authoritative COLOR command stream first. The actual command stream is
++    // required to prove whether screen-space refraction is present. A reusable history decision
++    // must never be based only on a broad view feature flag.
++    passBuilder.variant(variant)
++            .commandTypeFlags(RenderPass::CommandTypeFlags::COLOR);
+ 
+ 
+     // RenderPass::IS_INSTANCED_STEREOSCOPIC only applies to the color pass
+@@ -2316,19 +2328,6 @@
+ 
+     // create the pass, which generates all its commands (this is a heavy operation)
+     RenderPass const pass{ passBuilder.build(engine, driver) };
+-    std::optional<RenderPass> solumV1RegionalDepthPass;
+-    if (solumV1RegionalReuse) {
+-        solumV1RegionalDepthPass.emplace(
+-                RenderPassBuilder(commandArena)
+-                    .renderFlags(renderFlags)
+-                    .camera(cameraInfo.getPosition(), cameraInfo.getForwardVector())
+-                    .geometry(scene.getRenderableData(), view.getVisibleRenderables())
+-                    .variant(Variant(Variant::DEPTH_VARIANT))
+-                    .commandTypeFlags(RenderPass::CommandTypeFlags::DEPTH)
+-                    .colorPassDescriptorSet(&view.getColorPassDescriptorSet())
+-                    .build(engine, driver));
+-    }
+-
+     // now that we have the commands we can figure out if we have refraction commands
+     auto* const firstRefractionCommand = [&view](RenderPass const& pass) {
+         RenderPass::Command const* p = nullptr;
+@@ -2340,6 +2339,49 @@
+ 
+     hasScreenSpaceRefraction = firstRefractionCommand != nullptr;
+ 
++    // Finalize Tessera only after actual render commands are known. Actual refraction and color
++    // grading subpasses require CURRENT color; history remains fail-closed in those cases.
++    if (solumV1TargetActive) {
++        if (solumV1Reuse && hasScreenSpaceRefraction) {
++            solumV1Reuse = false;
++            solumV1RegionalReuse = false;
++            solumV1CanCache = false;
++            solumV1Decision = "actual_refraction_current";
++        }
++        mSolumV1.lastDecision = solumV1Decision;
++        if (solumV1Reuse) {
++            ++mSolumV1.reusedFrames;
++            if (solumV1RegionalReuse) {
++                ++mSolumV1.regionalFrames;
++            }
++        } else {
++            ++mSolumV1.currentFrames;
++            mSolumV1.regionalDirtyCoverage = 100.0;
++            mSolumV1.regionalValidCoverage = 0.0;
++            if (!mSolumV1.regionalEnabled) {
++                mSolumV1.historyLoadPolicy = "CURRENT_COLOR_WRITE";
++            }
++        }
++    }
++
++    std::optional<RenderPass> solumV1WholeViewDepthPass;
++    std::optional<RenderPass> solumV1RegionalDepthPass;
++    if (solumV1Reuse) {
++        auto depthPass = RenderPassBuilder(commandArena)
++                .renderFlags(renderFlags)
++                .camera(cameraInfo.getPosition(), cameraInfo.getForwardVector())
++                .geometry(scene.getRenderableData(), view.getVisibleRenderables())
++                .variant(Variant(Variant::DEPTH_VARIANT))
++                .commandTypeFlags(RenderPass::CommandTypeFlags::DEPTH)
++                .colorPassDescriptorSet(&view.getColorPassDescriptorSet())
++                .build(engine, driver);
++        if (solumV1RegionalReuse) {
++            solumV1RegionalDepthPass.emplace(std::move(depthPass));
++        } else {
++            solumV1WholeViewDepthPass.emplace(std::move(depthPass));
++        }
++    }
++
+     bool solumMaskAwareCoverageActive = false;
+     std::optional<RenderPass> solumMaskAwareCoveragePass;
+     bool const solumMaskAwareCoverageRequested =
+@@ -2404,6 +2446,11 @@
+     const_cast<RenderPass&>(pass).setScissorViewport(useIntermediateBuffer ? xvp : vp);
+ 
+     const_cast<RenderPass&>(pass).finalize(engine, driver);
++    if (solumV1WholeViewDepthPass) {
++        solumV1WholeViewDepthPass->setScissorViewport(
++                useIntermediateBuffer ? xvp : vp);
++        solumV1WholeViewDepthPass->finalize(engine, driver);
++    }
+     if (solumV1RegionalDepthPass) {
+         solumV1RegionalDepthPass->setScissorViewport(
+                 useIntermediateBuffer ? xvp : vp);
+@@ -2507,6 +2554,20 @@
+                     .structure = structure
+                 }, colorBufferDesc, regionalColorConfig,
+                 colorGradingConfigForColor, std::move(regionalColorExecutor));
++    } else if (solumV1Reuse) {
++        // Cached HDR is immutable sampled history. Current depth is rendered into a distinct
++        // attachment, so the previous color can never receive a DONT_CARE attachment load op.
++        auto const currentDepth = RendererUtils::tesseraWholeViewDepthPass(
++                fg, mEngine, view, colorBufferDesc, colorPassConfig,
++                solumV1WholeViewDepthPass->getExecutor());
++        colorPassOutput = {
++                .linearColor = solumV1CachedColor,
++                .tonemappedColor = {},
++                .depth = currentDepth,
++        };
++        ++mSolumV1.wholeDepthOnlyFrames;
++        mSolumV1.wholeHistoryAttachmentWrites = 0;
++        mSolumV1.historyLoadPolicy = "READ_ONLY_SAMPLE_NO_ATTACHMENT";
+     } else {
+         auto baselineOrRegionalConfig = colorPassConfig;
+         FrameGraphId<FrameGraphTexture> solumMaskAwareCoverageDepth;
+@@ -2567,6 +2628,7 @@
+             FrameGraphId<FrameGraphTexture> history;
+         };
+         uint64_t const stateKey = mSolumV1.stateKey;
++        uint64_t const sessionGeneration = mSolumV1.sessionGeneration;
+         uint64_t const regionalGeneration = solumV1RegionalGeneration;
+         uint8_t const regionalWriteSlot = mSolumV1.regionalWriteSlot;
+         bool const regionalOwner = mSolumV1.regionalEnabled &&
+@@ -2575,7 +2637,8 @@
+                 [&](FrameGraph::Builder& builder, auto& data) {
+                     builder.sideEffect();
+                     data.history = builder.sample(colorPassOutput.linearColor);
+-                }, [this, &view, stateKey, regionalGeneration, regionalWriteSlot,
++                }, [this, &view, stateKey, sessionGeneration,
++                        regionalGeneration, regionalWriteSlot,
+                         regionalOwner, solumV1Reuse, solumV1CurrentProjection,
+                         solumV1CurrentCameraForward](
+                         FrameGraphResources const& resources, auto const& data) {
+@@ -2612,14 +2675,33 @@
+                         }
+                     } else {
+                         auto& history = view.getFrameHistory();
++                        uint64_t contentGeneration = 0;
++                        uint64_t sourceFrame = mFrameId;
+                         if (solumV1Reuse) {
+                             // Whole-frame V1 transfers the imported history to current. Prevent
+                             // commitFrameHistory() from destroying it as the previous entry.
++                            auto const& previous = history.getPrevious().solumV1;
++                            contentGeneration = previous.contentGeneration;
++                            sourceFrame = previous.sourceFrame;
+                             history.getPrevious().solumV1.color = {};
++                        } else {
++                            contentGeneration = ++mSolumV1.nextContentGeneration;
+                         }
+                         auto& current = history.getCurrent().solumV1;
++                        current.projection = solumV1CurrentProjection;
+                         current.stateKey = stateKey;
++                        current.sessionGeneration = sessionGeneration;
++                        current.contentGeneration = contentGeneration;
++                        current.sourceFrame = sourceFrame;
+                         resources.detach(data.history, &current.color, &current.desc);
++                        current.contentValid = bool(current.color.handle) &&
++                                contentGeneration > 0 &&
++                                current.sessionGeneration == mSolumV1.sessionGeneration;
++                        mSolumV1.historyPublishedGeneration = contentGeneration;
++                        mSolumV1.historySourceFrame = sourceFrame;
++                        mSolumV1.historyPublishedColorId = current.color.handle ?
++                                current.color.handle.getId() : uint32_t(-1);
++                        mSolumV1.historyContentValid = current.contentValid;
+                     }
+                 });
+     }
+@@ -2869,6 +2951,14 @@
+         mSolumGpuProfiler->endView(driver);
+     }
+ 
++    if (solumV1TargetActive && !mSolumV1.regionalEnabled) {
++        auto const& produced = view.getFrameHistory().getCurrent().solumV1;
++        mSolumV1.historyPresentedGeneration = produced.contentGeneration;
++        mSolumV1.historyPresentedColorId = produced.color.handle ?
++                produced.color.handle.getId() : uint32_t(-1);
++        mSolumV1.historyContentValid = produced.contentValid;
++    }
++
+     // save the current history entry and destroy the oldest entry
+     view.commitFrameHistory(engine);
+     if (solumV1RegionalReuse) {
+@@ -3020,10 +3110,22 @@
+     }
+     bool const newSession = enabled && (!mSolumV1.enabled || mSolumV1.targetView != targetView);
+     if (newSession) {
++        ++mSolumV1.sessionGeneration;
+         mSolumV1.consideredFrames = 0;
+         mSolumV1.currentFrames = 0;
+         mSolumV1.reusedFrames = 0;
+         mSolumV1.regionalFrames = 0;
++        mSolumV1.historyImportedGeneration = 0;
++        mSolumV1.historyPublishedGeneration = 0;
++        mSolumV1.historyPresentedGeneration = 0;
++        mSolumV1.historySourceFrame = 0;
++        mSolumV1.wholeDepthOnlyFrames = 0;
++        mSolumV1.wholeHistoryAttachmentWrites = 0;
++        mSolumV1.historyImportedColorId = uint32_t(-1);
++        mSolumV1.historyPublishedColorId = uint32_t(-1);
++        mSolumV1.historyPresentedColorId = uint32_t(-1);
++        mSolumV1.historyContentValid = false;
++        mSolumV1.historyLoadPolicy = "NONE";
+     }
+     mSolumV1.targetView = targetView;
+     mSolumV1.enabled = enabled;
+@@ -3036,6 +3138,7 @@
+         mSolumV1.regionalDirtyCoverage = 100.0;
+         mSolumV1.regionalValidCoverage = 0.0;
+         mSolumV1.lastDecision = "disabled";
++        mSolumV1.historyLoadPolicy = "DISABLED";
+     }
+ }
+ 
+@@ -3142,6 +3245,23 @@
+         << ",\"considered_frames\":" << mSolumV1.consideredFrames
+         << ",\"current_frames\":" << mSolumV1.currentFrames
+         << ",\"reused_frames\":" << mSolumV1.reusedFrames
++        << ",\"history_session_generation\":" << mSolumV1.sessionGeneration
++        << ",\"history_content_valid\":"
++        << (mSolumV1.historyContentValid ? "true" : "false")
++        << ",\"history_imported_generation\":"
++        << mSolumV1.historyImportedGeneration
++        << ",\"history_published_generation\":"
++        << mSolumV1.historyPublishedGeneration
++        << ",\"history_presented_generation\":"
++        << mSolumV1.historyPresentedGeneration
++        << ",\"history_source_frame\":" << mSolumV1.historySourceFrame
++        << ",\"history_imported_color_id\":" << mSolumV1.historyImportedColorId
++        << ",\"history_published_color_id\":" << mSolumV1.historyPublishedColorId
++        << ",\"history_presented_color_id\":" << mSolumV1.historyPresentedColorId
++        << ",\"whole_depth_only_frames\":" << mSolumV1.wholeDepthOnlyFrames
++        << ",\"whole_history_attachment_writes\":"
++        << mSolumV1.wholeHistoryAttachmentWrites
++        << ",\"history_load_policy\":\"" << mSolumV1.historyLoadPolicy << "\""
+         << ",\"regional_enabled\":" << (mSolumV1.regionalEnabled ? "true" : "false")
+         << ",\"regional_frames\":" << mSolumV1.regionalFrames
+         << ",\"regional_dirty_percent\":" << mSolumV1.regionalDirtyCoverage

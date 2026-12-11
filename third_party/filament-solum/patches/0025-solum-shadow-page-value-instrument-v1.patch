@@ -1,0 +1,409 @@
+diff --git a/filament/src/RenderPass.cpp b/filament/src/RenderPass.cpp
+index 71b6e97..76c1d44 100644
+--- a/filament/src/RenderPass.cpp
++++ b/filament/src/RenderPass.cpp
+@@ -662,6 +662,18 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+     bool const cardinalStructureBaselineOnly =
+             bool(extraFlags & CommandTypeFlags::CARDINAL_STRUCTURE_BASELINE_ONLY);
+ 
++    bool const shadowInstrumentStaticOpaqueOnly =
++            bool(extraFlags & CommandTypeFlags::SHADOW_INSTRUMENT_STATIC_OPAQUE_ONLY);
++    bool const shadowInstrumentMaskedCurrentOnly =
++            bool(extraFlags & CommandTypeFlags::SHADOW_INSTRUMENT_MASKED_CURRENT_ONLY);
++    bool const shadowInstrumentDynamicActorOnly =
++            bool(extraFlags & CommandTypeFlags::SHADOW_INSTRUMENT_DYNAMIC_ACTOR_ONLY);
++    bool const shadowInstrumentOtherCurrentOnly =
++            bool(extraFlags & CommandTypeFlags::SHADOW_INSTRUMENT_OTHER_CURRENT_ONLY);
++    bool const shadowInstrumentationFilter = shadowInstrumentStaticOpaqueOnly ||
++            shadowInstrumentMaskedCurrentOnly || shadowInstrumentDynamicActorOnly ||
++            shadowInstrumentOtherCurrentOnly;
++
+     bool const hasShadowing =
+             renderFlags & HAS_SHADOWING;
+ 
+@@ -995,6 +1007,22 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+                         ma->getMaterialDomain() == MaterialDomain::SURFACE &&
+                         ma->getRefractionMode() == RefractionMode::NONE &&
+                         mi->isDepthWriteEnabled() && !rs.alphaToCoverage;
++                // Exact partition for the one-build Shadow value gate. "Static" here means the
++                // primitive has opaque coverage and no skinned/morphed deformation. The separate
++                // scene input revision emitted by ShadowMapManager must also remain stable before
++                // any future page implementation may treat this measured envelope as reusable.
++                const bool shadowStaticOpaque = blendingMode == BlendingMode::OPAQUE &&
++                        !hasSkinningOrMorphing;
++                const bool shadowMaskedCurrent = blendingMode == BlendingMode::MASKED;
++                const bool shadowDynamicActor = !shadowMaskedCurrent &&
++                        hasSkinningOrMorphing;
++                const bool shadowOtherCurrent = !shadowStaticOpaque &&
++                        !shadowMaskedCurrent && !shadowDynamicActor;
++                const bool shadowInstrumentationSelected =
++                        (shadowInstrumentStaticOpaqueOnly && shadowStaticOpaque) ||
++                        (shadowInstrumentMaskedCurrentOnly && shadowMaskedCurrent) ||
++                        (shadowInstrumentDynamicActorOnly && shadowDynamicActor) ||
++                        (shadowInstrumentOtherCurrentOnly && shadowOtherCurrent);
+ 
+                 cmd.key |= mi->getSortingKey(); // already all set-up for direct or'ing
+                 cmd.info.rasterState.culling = cullingMode;
+@@ -1016,6 +1044,11 @@ RenderPass::Command* RenderPass::generateCommandsImpl(CommandTypeFlags extraFlag
+                 // Unsupported masked modes and every non-masked surface stay on baseline.
+                 curr->key |= select(depthOnlyAlphaMaskedObjects &
+                         !solumMaskAwareEligible);
++                // This cancels commands before driver submission. The expensive SOURCE Shadow
++                // fragment path therefore runs only for the selected capability class in the
++                // scratch measurement, never as a shader-side late discard.
++                curr->key |= select(shadowInstrumentationFilter &&
++                        !shadowInstrumentationSelected);
+             }
+ 
+             ++curr;
+diff --git a/filament/src/RenderPass.h b/filament/src/RenderPass.h
+index 9da9607..696905b 100644
+--- a/filament/src/RenderPass.h
++++ b/filament/src/RenderPass.h
+@@ -214,6 +214,16 @@ public:
+         CARDINAL_STRUCTURE_STATIC_ONLY = 0x40,
+         CARDINAL_STRUCTURE_BASELINE_ONLY = 0x80,
+ 
++        // SOLUM Shadow Page value instrumentation. These four flags form an exact, mutually
++        // exclusive partition of the existing Shadow command stream. They are diagnostic-only:
++        // the normal Shadow pass remains authoritative and the instrumentation renders to a
++        // transient scratch atlas. This measures the physical cost envelope before introducing
++        // persistent pages.
++        SHADOW_INSTRUMENT_STATIC_OPAQUE_ONLY = 0x100,
++        SHADOW_INSTRUMENT_MASKED_CURRENT_ONLY = 0x200,
++        SHADOW_INSTRUMENT_DYNAMIC_ACTOR_ONLY = 0x400,
++        SHADOW_INSTRUMENT_OTHER_CURRENT_ONLY = 0x800,
++
+         // generate commands for shadow map
+         SHADOW = DEPTH | DEPTH_CONTAINS_SHADOW_CASTERS,
+         // generate commands for SSAO
+diff --git a/filament/src/ShadowMapManager.cpp b/filament/src/ShadowMapManager.cpp
+index c374b18..156f1de 100644
+--- a/filament/src/ShadowMapManager.cpp
++++ b/filament/src/ShadowMapManager.cpp
+@@ -29,6 +29,7 @@
+ #include "components/RenderableManager.h"
+ 
+ #include "details/Camera.h"
++#include "details/CardinalManager.h"
+ #include "details/DebugRegistry.h"
+ #include "details/MaterialInstance.h"
+ #include "details/Texture.h"
+@@ -49,6 +50,7 @@
+ #include <utils/debug.h>
+ #include <utils/FixedCapacityVector.h>
+ #include <utils/BitmaskEnum.h>
++#include <utils/Logger.h>
+ #include <utils/Range.h>
+ #include <utils/Slice.h>
+ 
+@@ -61,6 +63,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
++#include <cstring>
+ #include <functional>
+ #include <iterator>
+ #include <limits>
+@@ -78,6 +81,66 @@ using namespace backend;
+ using namespace math;
+ using namespace utils;
+ 
++namespace {
++
++constexpr uint32_t SOLUM_SHADOW_PAGE_SIZE = 128u;
++constexpr uint32_t SOLUM_SHADOW_VALUE_LOG_LIMIT = 96u;
++
++RenderPass::CommandTypeFlags solumShadowInstrumentFlag(uint8_t const category) noexcept {
++    using Flags = RenderPass::CommandTypeFlags;
++    switch (category) {
++        case 0: return Flags::SHADOW_INSTRUMENT_STATIC_OPAQUE_ONLY;
++        case 1: return Flags::SHADOW_INSTRUMENT_MASKED_CURRENT_ONLY;
++        case 2: return Flags::SHADOW_INSTRUMENT_DYNAMIC_ACTOR_ONLY;
++        default: return Flags::SHADOW_INSTRUMENT_OTHER_CURRENT_ONLY;
++    }
++}
++
++char const* solumShadowInstrumentName(uint8_t const category) noexcept {
++    switch (category) {
++        case 0: return "Shadow Instrument Static Opaque";
++        case 1: return "Shadow Instrument Masked Current";
++        case 2: return "Shadow Instrument Dynamic Actor";
++        default: return "Shadow Instrument Other Current";
++    }
++}
++
++char const* solumShadowInstrumentClass(uint8_t const category) noexcept {
++    switch (category) {
++        case 0: return "STATIC_OPAQUE_SHADOW_CASTER";
++        case 1: return "MASKED_WIND_SHADOW_CASTER";
++        case 2: return "DYNAMIC_ACTOR_SHADOW_CASTER";
++        default: return "UNKNOWN_CURRENT_SHADOW_CASTER";
++    }
++}
++
++uint64_t solumHashShadowInputs(FScene::RenderableSoa const& soa,
++        Range<uint32_t> const range) noexcept {
++    auto const* const entities = soa.data<FScene::ENTITY_ID>();
++    auto const* const centers = soa.data<FScene::WORLD_AABB_CENTER>();
++    auto const* const extents = soa.data<FScene::WORLD_AABB_EXTENT>();
++    auto const* const revisions = soa.data<FScene::CARDINAL_VALIDITY_REVISION>();
++    uint64_t hash = 1469598103934665603ull;
++    auto mix = [&hash](uint64_t const value) noexcept {
++        hash ^= value;
++        hash *= 1099511628211ull;
++    };
++    for (uint32_t i = range.first; i < range.last; ++i) {
++        mix(entities[i]);
++        mix(revisions[i]);
++        uint32_t bits = 0;
++        for (size_t axis = 0; axis < 3; ++axis) {
++            std::memcpy(&bits, &centers[i][axis], sizeof(bits));
++            mix(bits);
++            std::memcpy(&bits, &extents[i][axis], sizeof(bits));
++            mix(bits);
++        }
++    }
++    return hash;
++}
++
++} // namespace
++
+ ShadowMapManager::ShadowMapManager(FEngine& engine)
+     : mIsDepthClampSupported(engine.getDriverApi().isDepthClampSupported()),
+       mDisableBlitIntoTextureArray(engine.getDriverApi().isWorkaroundNeeded(Workaround::DISABLE_BLIT_INTO_TEXTURE_ARRAY)) {
+@@ -253,16 +316,30 @@ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameG
+     struct PrepareShadowPassData {
+         struct ShadowPass {  // 112 bytes
+             mutable RenderPass::Executor executor;
++            mutable RenderPass::Executor instrumentExecutor;
+             ShadowMap* shadowMap;
+             Range<uint32_t> range;
+             FScene::VisibleMaskType visibilityMask;
++            mutable uint64_t instrumentCommands = 0;
++            mutable uint64_t instrumentTriangles = 0;
++            mutable uint64_t inputRevision = 0;
+         };
+         // the actual shadow map atlas (currently a 2D texture array)
+         FrameGraphId<FrameGraphTexture> shadows;
++        FrameGraphId<FrameGraphTexture> instrumentScratch;
+         // a RenderPass per shadow map
+         FixedCapacityVector<ShadowPass> passList;
++        bool instrument = false;
++        uint8_t instrumentCategory = 0;
+     };
+ 
++    auto const cardinalTruth = engine.getCardinalManager().getReadback();
++    bool const solumShadowInstrument = !view.hasVSM() &&
++            cardinalTruth.mainPassOrderingActual ==
++                    CardinalManager::MainPassOrderingMode::R25_CAMERA_CURRENT;
++    uint8_t const solumShadowInstrumentCategory = uint8_t(
++            engine.getCardinalManager().getFrameId() & 3u);
++
+     auto& prepareShadowPass = fg.addPass<PrepareShadowPassData>("Prepare Shadow Pass",
+             [&](FrameGraph::Builder& builder, auto& data) {
+                 data.passList.reserve(getMaxShadowMapCount());
+@@ -273,6 +350,18 @@ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameG
+                         .type = SamplerType::SAMPLER_2D_ARRAY,
+                         .format = textureRequirements.format
+                 });
++                data.instrument = solumShadowInstrument;
++                data.instrumentCategory = solumShadowInstrumentCategory;
++                if (data.instrument) {
++                    data.instrumentScratch = builder.createTexture("Shadow Instrument Scratch", {
++                            .width = textureRequirements.size,
++                            .height = textureRequirements.size,
++                            .depth = textureRequirements.layers,
++                            .levels = 1,
++                            .type = SamplerType::SAMPLER_2D_ARRAY,
++                            .format = textureRequirements.format
++                    });
++                }
+ 
+                 // these loops create a list of the shadow maps that might need to be rendered
+                 auto& passList = data.passList;
+@@ -289,7 +378,7 @@ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameG
+                         // ShadowMapManager::updateCascadeShadowMaps)
+                         if (shadowMap.hasVisibleShadows()) {
+                             passList.push_back({
+-                                    {}, &shadowMap, directionalShadowCastersRange,
++                                    {}, {}, &shadowMap, directionalShadowCastersRange,
+                                     VISIBLE_DIR_SHADOW_RENDERABLE });
+                         }
+                     }
+@@ -320,7 +409,7 @@ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameG
+                         // For spot/point lights, shadowMap.hasVisibleShadows() doesn't guarantee
+                         // the shader won't access the shadow map, so we must generate it.
+                         passList.push_back({
+-                                {}, &shadowMap, spotShadowCastersRange,
++                                {}, {}, &shadowMap, spotShadowCastersRange,
+                                 VISIBLE_DYN_SHADOW_RENDERABLE });
+                     }
+                 }
+@@ -442,6 +531,100 @@ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameG
+                         };
+                         entry.executor.overridePolygonOffset(&polygonOffset);
+                     }
++
++                    if (data.instrument) {
++                        RenderPass instrumentPass = passBuilder
++                                .renderFlags(RenderPass::HAS_DEPTH_CLAMP, renderPassFlags)
++                                .camera(cameraInfo.getPosition(), cameraInfo.getForwardVector())
++                                .visibilityMask(entry.visibilityMask)
++                                .geometry(scene->getRenderableData(), entry.range)
++                                .commandTypeFlags(RenderPass::CommandTypeFlags::SHADOW |
++                                        solumShadowInstrumentFlag(data.instrumentCategory))
++                                .build(engine, driver);
++                        entry.instrumentCommands = uint64_t(
++                                instrumentPass.end() - instrumentPass.begin());
++                        for (auto const* command = instrumentPass.begin();
++                                command != instrumentPass.end(); ++command) {
++                            entry.instrumentTriangles +=
++                                    uint64_t(command->info.indexCount / 3u) *
++                                    uint64_t(command->info.instanceCount);
++                        }
++                        entry.inputRevision = solumHashShadowInputs(
++                                scene->getRenderableData(), entry.range);
++                        instrumentPass.finalize(engine, driver);
++                        entry.instrumentExecutor = instrumentPass.getExecutor();
++                        if (!view.hasVSM()) {
++                            auto const& options = shadowMap.getShadowOptions();
++                            PolygonOffset const polygonOffset = {
++                                    .slope = -options.polygonOffsetSlope,
++                                    .constant = -options.polygonOffsetConstant
++                            };
++                            entry.instrumentExecutor.overridePolygonOffset(&polygonOffset);
++                        }
++
++                        if (shadowMap.isDirectionalShadow() &&
++                                mSolumShadowValueLogCount < SOLUM_SHADOW_VALUE_LOG_LIMIT) {
++                            uint32_t const cascade = shadowMap.getShadowIndex();
++                            auto const scissor = shadowMap.getScissor();
++                            auto const& parameters = mCascadesShaderParameters[cascade];
++                            float4 const origin = parameters.lightSpace * float4{ 0, 0, 0, 1 };
++                            int32_t const pageX = int32_t(std::floor(origin.x *
++                                    float(textureRequirements.size) /
++                                    float(SOLUM_SHADOW_PAGE_SIZE)));
++                            int32_t const pageY = int32_t(std::floor(origin.y *
++                                    float(textureRequirements.size) /
++                                    float(SOLUM_SHADOW_PAGE_SIZE)));
++                            uint32_t const pagesX = (scissor.width +
++                                    SOLUM_SHADOW_PAGE_SIZE - 1u) / SOLUM_SHADOW_PAGE_SIZE;
++                            uint32_t const pagesY = (scissor.height +
++                                    SOLUM_SHADOW_PAGE_SIZE - 1u) / SOLUM_SHADOW_PAGE_SIZE;
++                            bool const previousValid =
++                                    mSolumShadowPreviousPageValid[cascade];
++                            int32_t const dx = previousValid ? std::abs(pageX -
++                                    mSolumShadowPreviousPageX[cascade]) : int32_t(pagesX);
++                            int32_t const dy = previousValid ? std::abs(pageY -
++                                    mSolumShadowPreviousPageY[cascade]) : int32_t(pagesY);
++                            uint32_t const overlapX = uint32_t(std::max(0,
++                                    int32_t(pagesX) - dx));
++                            uint32_t const overlapY = uint32_t(std::max(0,
++                                    int32_t(pagesY) - dy));
++                            uint32_t const requested = pagesX * pagesY;
++                            uint32_t const overlap = overlapX * overlapY;
++                            slog.i << "SOLUM_SHADOW_PAGE_VALUE_V1 frame="
++                                    << engine.getCardinalManager().getFrameId()
++                                    << " cascade=" << cascade
++                                    << " pageId=" << cascade << ':' << pageX << ':' << pageY
++                                    << " lightSpaceRegion=" << pageX << ',' << pageY << ','
++                                    << pagesX << ',' << pagesY
++                                    << " requestedThis=" << requested
++                                    << " requestedPrevious=" << (previousValid ? requested : 0u)
++                                    << " requestedOverlap=" << overlap
++                                    << " class=" << solumShadowInstrumentClass(
++                                            data.instrumentCategory)
++                                    << " commands=" << entry.instrumentCommands
++                                    << " primitives=" << entry.instrumentTriangles
++                                    << " staticRevision=" << entry.inputRevision
++                                    << " dynamicRevision=" << entry.inputRevision
++                                    << " invalidation=" << (previousValid ?
++                                            "PAGE_ORIGIN_OR_INPUT_REVISION" : "PAGE_NEW")
++                                    << " dirty=1 new=" << (previousValid ? 0 : 1)
++                                    << " evicted=0 reused=0"
++                                    << " matrix2d="
++                                    << parameters.lightSpace[0].x << ','
++                                    << parameters.lightSpace[0].y << ','
++                                    << parameters.lightSpace[1].x << ','
++                                    << parameters.lightSpace[1].y << ','
++                                    << parameters.lightSpace[2].x << ','
++                                    << parameters.lightSpace[2].y << ','
++                                    << parameters.lightSpace[3].x << ','
++                                    << parameters.lightSpace[3].y
++                                    << io::endl;
++                            mSolumShadowPreviousPageX[cascade] = pageX;
++                            mSolumShadowPreviousPageY[cascade] = pageY;
++                            mSolumShadowPreviousPageValid[cascade] = true;
++                            ++mSolumShadowValueLogCount;
++                        }
++                    }
+                 }
+ 
+                 // Finally update our UBO in one batch
+@@ -555,6 +738,47 @@ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameG
+                     DescriptorSet::unbind(driver, DescriptorSetBindingPoints::PER_MATERIAL);
+                 });
+ 
++        if (prepareShadowPass->instrument) {
++            char const* const instrumentName = solumShadowInstrumentName(
++                    prepareShadowPass->instrumentCategory);
++            auto& instrumentPass = fg.addPass<ShadowPassData>(instrumentName,
++                    [&](FrameGraph::Builder& builder, auto& data) {
++                        FrameGraphRenderPass::Descriptor renderTargetDesc{};
++                        data.output = builder.createSubresource(
++                                prepareShadowPass->instrumentScratch,
++                                "Shadow Instrument Layer", { .layer = layer });
++                        data.output = builder.write(data.output,
++                                FrameGraphTexture::Usage::DEPTH_ATTACHMENT);
++                        renderTargetDesc.attachments.depth = data.output;
++                        renderTargetDesc.clearFlags = TargetBufferFlags::DEPTH;
++                        data.rt = builder.declareRenderPass(
++                                "Shadow Instrument RT", renderTargetDesc);
++                        builder.sideEffect();
++                    },
++                    [=, &engine](FrameGraphResources const& resources,
++                            auto const& data, DriverApi& driver) {
++                        auto rt = resources.getRenderPassInfo(data.rt);
++                        driver.beginRenderPass(rt.target, rt.params);
++                        for (auto curr = first; curr != last; ++curr) {
++                            if (ShadowMap const* const shadowMap = curr->shadowMap;
++                                    shadowMap->hasVisibleShadows()) {
++                                shadowMap->bind(driver);
++                                curr->instrumentExecutor.overrideScissor(
++                                        shadowMap->getScissor());
++                                curr->instrumentExecutor.execute(engine, driver);
++                            }
++                        }
++                        driver.endRenderPass();
++                        DescriptorSet::unbind(driver,
++                                DescriptorSetBindingPoints::PER_VIEW);
++                        DescriptorSet::unbind(driver,
++                                DescriptorSetBindingPoints::PER_RENDERABLE);
++                        DescriptorSet::unbind(driver,
++                                DescriptorSetBindingPoints::PER_MATERIAL);
++                    });
++            (void) instrumentPass;
++        }
++
+         // now emit the blurring passes if needed
+         if (UTILS_UNLIKELY(view.hasVSM())) {
+             auto list = FixedCapacityVector<ShadowMap const*>::with_capacity(std::distance(first, last));
+diff --git a/filament/src/ShadowMapManager.h b/filament/src/ShadowMapManager.h
+index 4d38996..98ae1e6 100644
+--- a/filament/src/ShadowMapManager.h
++++ b/filament/src/ShadowMapManager.h
+@@ -301,6 +301,13 @@ private:
+     bool mFeatureShadowAllocator = false;
+     bool mDisableBlitIntoTextureArray = false;
+ 
++    // Bounded diagnostic state for the instrumentation-first Shadow Page value gate. It is
++    // inactive in SOURCE and is not a page cache or a production history representation.
++    uint32_t mSolumShadowValueLogCount = 0;
++    std::array<int32_t, CONFIG_MAX_SHADOW_CASCADES> mSolumShadowPreviousPageX{};
++    std::array<int32_t, CONFIG_MAX_SHADOW_CASCADES> mSolumShadowPreviousPageY{};
++    std::array<bool, CONFIG_MAX_SHADOW_CASCADES> mSolumShadowPreviousPageValid{};
++
+     ShadowMap& getShadowMap(size_t const index) noexcept {
+         assert_invariant(index < mShadowMapCache.size());
+         return *std::launder(reinterpret_cast<ShadowMap*>(&mShadowMapCache[index]));

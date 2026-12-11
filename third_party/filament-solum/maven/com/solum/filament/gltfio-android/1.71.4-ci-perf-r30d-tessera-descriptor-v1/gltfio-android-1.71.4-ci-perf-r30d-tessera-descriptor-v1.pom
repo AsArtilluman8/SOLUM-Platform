@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.solum.filament</groupId>
+  <artifactId>gltfio-android</artifactId>
+  <version>1.71.4-ci-perf-r30d-tessera-descriptor-v1</version>
+  <packaging>aar</packaging>
+</project>

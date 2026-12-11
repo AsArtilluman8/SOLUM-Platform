@@ -1,0 +1,28 @@
+SOLUM local Filament artifact manifest
+Version: 1.71.4-ci-perf-r30d-tessera-descriptor-v1
+Upstream Filament commit: a0ecdbbeba5f1005bbad0a4c8b2fe6955788cdee
+Base artifact: 1.71.4-ci-perf-r30c-tessera-history-v1
+
+Scope:
+- Preserve R30C immutable SAMPLEABLE HDR history and separate current depth.
+- Normalize only FrameGraphTexture samples=0 (auto) versus samples=1 (explicit
+  non-multisample) when both descriptors are sampleable single-sample resources.
+- Keep samples >1, dimensions, levels, type and format exact and fail closed.
+- Export raw and incompatible descriptor masks plus exact descriptor values.
+- Count real refraction-command rejection separately; actual refraction remains CURRENT.
+- No scene, geometry, material, population, shadow, cloud, render-scale or quality change.
+
+R30C patch 0021 SHA-256: 63c1c03723935a9cdbddfa9b3e3707c5b6e6758fce2e897eb6bf39fbced09329
+R30D patch 0022 SHA-256: d8dfc682f7021460716b874739737121e0100299839504eb2685e62e42f22542
+Installed libfilament.a SHA-256: e0f7fb89092ccb22ccb831f89d1ab3e676af156dacecda289f2813309453d9d7
+filament-android AAR SHA-256: 59ab10084b8e75ce66a645b5d3bebdb7643270a9f8ed19442f8e1d83b54fd840
+filament-android libfilament-jni.so SHA-256: 48c0e56bb985cc32eb9d68b9383edf8c7ebec850f125710f1df56158cd6aed8c
+gltfio-android AAR SHA-256: 3c5b8b080f3a87df92a527202d95d377e351d52283fb263de6c237b85c1aa87f
+filament-utils-android AAR SHA-256: 10f0c6877a5e5a77d7251c3af716e90f81a8110325c3f3c589e407d64ef0079c
+
+Host evidence:
+- Patch 0022 applies to the exact R30C source and byte-matches the workpoint: PASS.
+- Android arm64 Filament core incremental compile/link: PASS (46.730 s).
+- Android-correct JNI relink and AArch64 ELF verification: PASS.
+- Required Solum V1 JNI symbols present and unresolved Platform RTTI absent: PASS.
+- Target-device runtime/performance/visual result: PENDING one A0_SOURCE -> B_R30C -> A1_SOURCE.

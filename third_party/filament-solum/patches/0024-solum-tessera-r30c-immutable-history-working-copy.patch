@@ -1,0 +1,147 @@
+--- a/filament/src/details/Renderer.h
++++ b/filament/src/details/Renderer.h
+@@ -258,6 +258,7 @@
+         uint64_t wholeDepthOnlyFrames = 0;
+         uint64_t wholeHistoryAttachmentWrites = 0;
+         uint64_t wholeHistoryPresentBlitFrames = 0;
++        uint64_t wholeHistoryWorkingCopyFrames = 0;
+         uint64_t descriptorSingleSampleNormalizationFrames = 0;
+         uint64_t actualRefractionCurrentFrames = 0;
+         uint32_t descriptorRawMismatchMask = 0;
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -2642,9 +2642,12 @@
+             baselineOrRegionalConfig.clearFlags |= TargetBufferFlags::STENCIL;
+         }
+         colorPassOutput = RendererUtils::colorPass(fg, "Color Pass", mEngine, view, {
++                    // A whole-view history may already have been imported before an actual
++                    // refraction command forces CURRENT. Never leak that SAMPLEABLE-only handle
++                    // into the writable baseline color pass; CURRENT allocates fresh color.
+                     .linearColor = mSolumV1.regionalEnabled &&
+                             solumV1RegionalResourcesReady ?
+-                            solumV1RegionalCurrentColor : solumV1CachedColor,
++                            solumV1RegionalCurrentColor : FrameGraphId<FrameGraphTexture>{},
+                     .depth = mSolumV1.regionalEnabled &&
+                             solumV1RegionalResourcesReady ?
+                             solumV1RegionalCurrentDepth :
+@@ -2669,6 +2669,20 @@
+              pass, firstRefractionCommand);
+     }
+ 
++    // Whole-view history is imported SAMPLEABLE-only and must remain immutable. Material/post
++    // passes are allowed to forward their current input to a color attachment, so isolate those
++    // consumers immediately instead of waiting until final presentation. This is the one copy
++    // that presentation already requires; the history handle below is still transferred between
++    // generations without ever being connected as an attachment.
++    FrameGraphId<FrameGraphTexture> solumV1WholeViewWorkingColor;
++    if (solumV1Reuse && !solumV1RegionalReuse) {
++        solumV1WholeViewWorkingColor = ppm.blit(fg, false,
++                colorPassOutput.linearColor,
++                { 0, 0, colorBufferDesc.width, colorBufferDesc.height },
++                colorBufferDesc, SamplerMagFilter::NEAREST, SamplerMinFilter::NEAREST);
++        ++mSolumV1.wholeHistoryWorkingCopyFrames;
++    }
++
+     if (colorGradingConfig.customResolve) {
+         assert_invariant(fg.getDescriptor(colorPassOutput.linearColor).samples <= 1);
+         // TODO: we have to "uncompress" (i.e. detonemap) the color buffer here because it's used
+@@ -2790,7 +2804,9 @@
+     // this is only used later for comparing it with the output after post-processing
+     FrameGraphId<FrameGraphTexture> const postProcessInput = colorGradingConfig.asSubpass ?
+                                                              colorPassOutput.tonemappedColor :
+-                                                             colorPassOutput.linearColor;
++                                                             solumV1WholeViewWorkingColor ?
++                                                                     solumV1WholeViewWorkingColor :
++                                                                     colorPassOutput.linearColor;
+ 
+     // input can change below
+     FrameGraphId<FrameGraphTexture> input = postProcessInput;
+@@ -2966,7 +2982,6 @@
+         bool const inputIsColorPass = (input == postProcessInput);
+         if (blendModeTranslucent ||
+             xvp != svp ||
+-            solumV1Reuse ||
+             (inputIsColorPass &&
+                     (msaaSampleCount > 1 ||
+                     colorGradingConfig.asSubpass ||
+@@ -2976,9 +2991,6 @@
+                             .width = vp.width, .height = vp.height,
+                             .format = colorGradingConfig.ldrFormat },
+                     SamplerMagFilter::NEAREST, SamplerMinFilter::NEAREST);
+-            if (solumV1Reuse) {
+-                ++mSolumV1.wholeHistoryPresentBlitFrames;
+-            }
+         }
+     }
+ 
+@@ -3182,6 +3194,7 @@
+         mSolumV1.wholeDepthOnlyFrames = 0;
+         mSolumV1.wholeHistoryAttachmentWrites = 0;
+         mSolumV1.wholeHistoryPresentBlitFrames = 0;
++        mSolumV1.wholeHistoryWorkingCopyFrames = 0;
+         mSolumV1.descriptorSingleSampleNormalizationFrames = 0;
+         mSolumV1.actualRefractionCurrentFrames = 0;
+         mSolumV1.descriptorRawMismatchMask = 0;
+@@ -3329,6 +3342,8 @@
+         << mSolumV1.wholeHistoryAttachmentWrites
+         << ",\"whole_history_present_blit_frames\":"
+         << mSolumV1.wholeHistoryPresentBlitFrames
++        << ",\"whole_history_working_copy_frames\":"
++        << mSolumV1.wholeHistoryWorkingCopyFrames
+         << ",\"descriptor_single_sample_normalization_frames\":"
+         << mSolumV1.descriptorSingleSampleNormalizationFrames
+         << ",\"actual_refraction_current_frames\":"
+--- a/filament/src/fg/details/Resource.h
++++ b/filament/src/fg/details/Resource.h
+@@ -42,6 +42,8 @@
+ class ResourceNode;
+ class ImportedRenderTarget;
+ 
++char const* getFrameGraphPassName(PassNode const* passNode) noexcept;
++
+ /*
+  * ResourceEdgeBase only exists to enforce type safety
+  */
+@@ -292,23 +294,25 @@
+     UTILS_NOINLINE
+     bool connect(DependencyGraph& graph,
+             PassNode* passNode, ResourceNode* resourceNode, FrameGraphTexture::Usage u) override {
+-        assertConnect(u);
++        assertConnect(u, getFrameGraphPassName(passNode), "write");
+         return Resource<RESOURCE>::connect(graph, passNode, resourceNode, u);
+     }
+ 
+     UTILS_NOINLINE
+     bool connect(DependencyGraph& graph,
+             ResourceNode* resourceNode, PassNode* passNode, FrameGraphTexture::Usage u) override {
+-        assertConnect(u);
++        assertConnect(u, getFrameGraphPassName(passNode), "read");
+         return Resource<RESOURCE>::connect(graph, resourceNode, passNode, u);
+     }
+ 
+ private:
+     UTILS_NOINLINE
+-    void assertConnect(FrameGraphTexture::Usage u) const {
++    void assertConnect(FrameGraphTexture::Usage u, char const* passName,
++            char const* direction) const {
+         FILAMENT_CHECK_PRECONDITION((u & this->usage) == u)
+                 << "Requested usage " << utils::to_string(u).c_str()
+                 << " not available on imported resource \"" << this->name.c_str() << "\" with usage "
+-                << utils::to_string(this->usage).c_str();
++                << utils::to_string(this->usage).c_str()
++                << "; pass=\"" << passName << "\" direction=" << direction;
+     }
+ };
+--- a/filament/src/fg/Resource.cpp
++++ b/filament/src/fg/Resource.cpp
+@@ -24,6 +24,10 @@
+ 
+ namespace filament {
+ 
++char const* getFrameGraphPassName(PassNode const* passNode) noexcept {
++    return passNode ? passNode->getName() : "UNKNOWN_PASS";
++}
++
+ VirtualResource::~VirtualResource() noexcept = default;
+ 
+ UTILS_ALWAYS_INLINE

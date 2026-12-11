@@ -1,0 +1,457 @@
+--- a/android/filament-android/src/main/cpp/Renderer.cpp
++++ b/android/filament-android/src/main/cpp/Renderer.cpp
+@@ -364,3 +364,23 @@
+         return env->NewStringUTF(snapshot.c_str());
+     });
+ }
++
++extern "C" JNIEXPORT void JNICALL
++Java_com_google_android_filament_SolumCascadeLocalShadowAdmission_nSet(
++        JNIEnv *env, jclass, jlong nativeRenderer, jlong nativeView, jboolean enabled) {
++    Renderer* renderer = (Renderer*) nativeRenderer;
++    View* view = (View*) nativeView;
++    wrapJniBackend(env, [=]() {
++        renderer->setSolumCascadeLocalShadowAdmission(view, enabled);
++    });
++}
++
++extern "C" JNIEXPORT jstring JNICALL
++Java_com_google_android_filament_SolumCascadeLocalShadowAdmission_nGetStats(
++        JNIEnv *env, jclass, jlong nativeRenderer) {
++    Renderer* renderer = (Renderer*) nativeRenderer;
++    return wrapJni<jstring>(env, [=]() {
++        utils::CString snapshot = renderer->getSolumCascadeLocalShadowAdmissionStats();
++        return env->NewStringUTF(snapshot.c_str());
++    });
++}
+--- a/filament/include/filament/Renderer.h
++++ b/filament/include/filament/Renderer.h
+@@ -180,6 +180,17 @@
+     utils::CString getSolumShadowHistoryStats() const;
+ 
+     /**
++     * Isolated SOLUM probe: use each existing directional cascade light frustum to conservatively
++     * admit shadow casters before that cascade's command buffer is generated. SOURCE union
++     * admission remains the fail-closed path.
++     */
++    void setSolumCascadeLocalShadowAdmission(
++            View const* UTILS_NULLABLE targetView, bool enabled);
++
++    /** Returns requested/actual/effective state and bounded native work counters as JSON. */
++    utils::CString getSolumCascadeLocalShadowAdmissionStats() const;
++
++    /**
+      * Use FrameRateOptions to set the desired frame rate and control how quickly the system
+      * reacts to GPU load changes.
+      *
+--- a/filament/src/Renderer.cpp
++++ b/filament/src/Renderer.cpp
+@@ -185,4 +185,14 @@
+     return downcast(this)->getSolumShadowHistoryStats();
+ }
+ 
++void Renderer::setSolumCascadeLocalShadowAdmission(
++        View const* targetView, bool const enabled) {
++    downcast(this)->setSolumCascadeLocalShadowAdmission(
++            targetView ? downcast(targetView) : nullptr, enabled);
++}
++
++utils::CString Renderer::getSolumCascadeLocalShadowAdmissionStats() const {
++    return downcast(this)->getSolumCascadeLocalShadowAdmissionStats();
++}
++
+ } // namespace filament
+--- a/filament/src/ShadowMap.h
++++ b/filament/src/ShadowMap.h
+@@ -52,6 +52,7 @@
+ // VISIBLE_RENDERABLE                            X
+ // VISIBLE_DIR_SHADOW_RENDERABLE               X
+ // VISIBLE_DYN_SHADOW_RENDERABLE             X
++// SOLUM cascade-local directional probe     X
+ 
+ // A "shadow renderable" is a renderable rendered to the shadow map during a shadow pass:
+ // PCF shadows: only shadow casters
+@@ -60,10 +61,13 @@
+ static constexpr size_t VISIBLE_RENDERABLE_BIT              = 0u;
+ static constexpr size_t VISIBLE_DIR_SHADOW_RENDERABLE_BIT   = 1u;
+ static constexpr size_t VISIBLE_DYN_SHADOW_RENDERABLE_BIT   = 2u;
++static constexpr size_t VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE_BIT = 3u;
+ 
+ static constexpr Culler::result_type VISIBLE_RENDERABLE = 1u << VISIBLE_RENDERABLE_BIT;
+ static constexpr Culler::result_type VISIBLE_DIR_SHADOW_RENDERABLE = 1u << VISIBLE_DIR_SHADOW_RENDERABLE_BIT;
+ static constexpr Culler::result_type VISIBLE_DYN_SHADOW_RENDERABLE = 1u << VISIBLE_DYN_SHADOW_RENDERABLE_BIT;
++static constexpr Culler::result_type VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE =
++        1u << VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE_BIT;
+ 
+ class ShadowMap {
+ public:
+--- a/filament/src/ShadowMapManager.cpp
++++ b/filament/src/ShadowMapManager.cpp
+@@ -63,6 +63,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
++#include <chrono>
+ #include <cstring>
+ #include <functional>
+ #include <iterator>
+@@ -299,7 +300,7 @@
+ FrameGraphId<FrameGraphTexture> ShadowMapManager::render(FEngine& engine, FrameGraph& fg,
+         RenderPassBuilder const& passBuilder,
+         FView& view, CameraInfo const& mainCameraInfo,
+-        float4 const& userTime) noexcept {
++        float4 const& userTime, bool const solumCascadeLocalAdmission) noexcept {
+ 
+     FScene* scene = view.getScene();
+     assert_invariant(scene);
+@@ -308,6 +309,37 @@
+     VsmShadowOptions const& vsmShadowOptions = view.getVsmShadowOptions();
+     TextureAtlasRequirements const textureRequirements = mTextureAtlasRequirements;
+     assert_invariant(textureRequirements.layers <= CONFIG_MAX_SHADOW_LAYERS);
++
++    auto& solumCascadeStats = mSolumCascadeLocalAdmission;
++    ++solumCascadeStats.frameCount;
++    solumCascadeStats.requested = solumCascadeLocalAdmission;
++    solumCascadeStats.actual = solumCascadeLocalAdmission && !view.hasVSM() &&
++            view.needsDirectionalShadowMaps() && getCascadedShadowMap().size() > 1u;
++    solumCascadeStats.effective = false;
++    solumCascadeStats.healthy = true;
++    solumCascadeStats.cascadesVisited = 0;
++    solumCascadeStats.unionRenderableCandidates = 0;
++    solumCascadeStats.localRenderableCandidates = 0;
++    solumCascadeStats.renderablesRemoved = 0;
++    solumCascadeStats.submittedCommands = 0;
++    solumCascadeStats.submittedTriangles = 0;
++    solumCascadeStats.cullNanos = 0;
++    solumCascadeStats.unionByCascade.fill(0);
++    solumCascadeStats.localByCascade.fill(0);
++    solumCascadeStats.commandsByCascade.fill(0);
++    solumCascadeStats.trianglesByCascade.fill(0);
++    if (!solumCascadeLocalAdmission) {
++        solumCascadeStats.fallbackReason = "DISABLED_SOURCE_UNION";
++    } else if (view.hasVSM()) {
++        solumCascadeStats.fallbackReason = "VSM_UNSUPPORTED_SOURCE_UNION";
++    } else if (!view.needsDirectionalShadowMaps()) {
++        solumCascadeStats.fallbackReason = "NO_DIRECTIONAL_SHADOW_SOURCE_UNION";
++    } else if (getCascadedShadowMap().size() <= 1u) {
++        solumCascadeStats.fallbackReason = "SINGLE_CASCADE_SOURCE_UNION";
++    } else {
++        ++solumCascadeStats.activeFrameCount;
++        solumCascadeStats.fallbackReason = "NONE";
++    }
+ 
+     // -------------------------------------------------------------------------------------------
+     // Prepare Shadow Pass
+@@ -323,6 +355,7 @@
+             mutable uint64_t instrumentCommands = 0;
+             mutable uint64_t instrumentTriangles = 0;
+             mutable uint64_t inputRevision = 0;
++            bool cascadeLocalAdmission = false;
+         };
+         // the actual shadow map atlas (currently a 2D texture array)
+         FrameGraphId<FrameGraphTexture> shadows;
+@@ -379,7 +412,10 @@
+                         if (shadowMap.hasVisibleShadows()) {
+                             passList.push_back({
+                                     {}, {}, &shadowMap, directionalShadowCastersRange,
+-                                    VISIBLE_DIR_SHADOW_RENDERABLE });
++                                    solumCascadeStats.actual
++                                            ? VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE
++                                            : VISIBLE_DIR_SHADOW_RENDERABLE,
++                                    0, 0, 0, solumCascadeStats.actual });
+                         }
+                     }
+                 }
+@@ -446,6 +482,55 @@
+                 // Generate a RenderPass for each shadow map
+                 for (auto const& entry : data.passList) {
+                     ShadowMap const& shadowMap = *entry.shadowMap;
++
++                    if (entry.cascadeLocalAdmission && shadowMap.isDirectionalShadow()) {
++                        auto const cullStart = std::chrono::steady_clock::now();
++                        FView::cullRenderables(engine.getJobSystem(),
++                                scene->getRenderableData(),
++                                shadowMap.getCamera().getCullingFrustum(),
++                                VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE_BIT);
++                        mSolumCascadeLocalAdmission.cullNanos += uint64_t(
++                                std::chrono::duration_cast<std::chrono::nanoseconds>(
++                                        std::chrono::steady_clock::now() - cullStart).count());
++
++                        auto const* const masks = scene->getRenderableData()
++                                .data<FScene::VISIBLE_MASK>();
++                        auto* const mutableMasks = scene->getRenderableData()
++                                .data<FScene::VISIBLE_MASK>();
++                        auto const* const visibility = scene->getRenderableData()
++                                .data<FScene::VISIBILITY_STATE>();
++                        uint64_t unionCount = 0;
++                        uint64_t localCount = 0;
++                        for (uint32_t const index : entry.range) {
++                            bool const inUnion =
++                                    (masks[index] & VISIBLE_DIR_SHADOW_RENDERABLE) != 0u;
++                            // Preserve Filament's explicit culling=false contract. Also intersect
++                            // the new bit with the authoritative union bit so this probe can only
++                            // remove work from the current SOURCE admission set, never add a new
++                            // shadow caster or bypass layer/cast-shadow policy.
++                            bool const inLocal = inUnion && (!visibility[index].culling ||
++                                    (masks[index] &
++                                            VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE) != 0u);
++                            if (inLocal) {
++                                mutableMasks[index] |=
++                                        VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE;
++                            } else {
++                                mutableMasks[index] &=
++                                        ~VISIBLE_DIR_SHADOW_CASCADE_RENDERABLE;
++                            }
++                            unionCount += inUnion;
++                            localCount += inLocal;
++                        }
++                        ++mSolumCascadeLocalAdmission.cascadesVisited;
++                        mSolumCascadeLocalAdmission.unionRenderableCandidates += unionCount;
++                        mSolumCascadeLocalAdmission.localRenderableCandidates += localCount;
++                        mSolumCascadeLocalAdmission.renderablesRemoved += unionCount - localCount;
++                        uint32_t const cascade = shadowMap.getShadowIndex();
++                        if (cascade < CONFIG_MAX_SHADOW_CASCADES) {
++                            mSolumCascadeLocalAdmission.unionByCascade[cascade] = unionCount;
++                            mSolumCascadeLocalAdmission.localByCascade[cascade] = localCount;
++                        }
++                    }
+ 
+                     // Note: this loop can generate a lot of commands that come out of the
+                     //       "per frame command arena". The allocation persists until the
+@@ -518,6 +603,25 @@
+                             .geometry(scene->getRenderableData(), entry.range)
+                             .commandTypeFlags(RenderPass::CommandTypeFlags::SHADOW)
+                             .build(engine, driver);
++
++                    if (shadowMap.isDirectionalShadow()) {
++                        uint64_t const commandCount = uint64_t(pass.end() - pass.begin());
++                        uint64_t triangleCount = 0;
++                        mSolumCascadeLocalAdmission.submittedCommands += commandCount;
++                        for (auto const* command = pass.begin(); command != pass.end(); ++command) {
++                            triangleCount += uint64_t(command->info.indexCount / 3u) *
++                                    uint64_t(command->info.instanceCount);
++                        }
++                        mSolumCascadeLocalAdmission.submittedTriangles += triangleCount;
++                        uint32_t const cascade = shadowMap.getShadowIndex();
++                        if (cascade < CONFIG_MAX_SHADOW_CASCADES) {
++                            mSolumCascadeLocalAdmission.commandsByCascade[cascade] = commandCount;
++                            mSolumCascadeLocalAdmission.trianglesByCascade[cascade] = triangleCount;
++                        }
++                        mSolumCascadeLocalAdmission.effective =
++                                mSolumCascadeLocalAdmission.actual &&
++                                mSolumCascadeLocalAdmission.renderablesRemoved > 0u;
++                    }
+ 
+                     pass.finalize(engine, driver);
+ 
+--- a/filament/src/ShadowMapManager.h
++++ b/filament/src/ShadowMapManager.h
+@@ -136,7 +136,34 @@
+     // Renders all the shadow maps.
+     FrameGraphId<FrameGraphTexture> render(FEngine& engine, FrameGraph& fg,
+             RenderPassBuilder const& passBuilder,
+-            FView& view, CameraInfo const& mainCameraInfo, math::float4 const& userTime) noexcept;
++            FView& view, CameraInfo const& mainCameraInfo, math::float4 const& userTime,
++            bool solumCascadeLocalAdmission) noexcept;
++
++    /** Bounded readback for the isolated cascade-local caster-admission probe. */
++    struct SolumCascadeLocalAdmissionStats {
++        uint64_t frameCount = 0;
++        uint64_t activeFrameCount = 0;
++        uint64_t cascadesVisited = 0;
++        uint64_t unionRenderableCandidates = 0;
++        uint64_t localRenderableCandidates = 0;
++        uint64_t renderablesRemoved = 0;
++        uint64_t submittedCommands = 0;
++        uint64_t submittedTriangles = 0;
++        uint64_t cullNanos = 0;
++        std::array<uint64_t, CONFIG_MAX_SHADOW_CASCADES> unionByCascade{};
++        std::array<uint64_t, CONFIG_MAX_SHADOW_CASCADES> localByCascade{};
++        std::array<uint64_t, CONFIG_MAX_SHADOW_CASCADES> commandsByCascade{};
++        std::array<uint64_t, CONFIG_MAX_SHADOW_CASCADES> trianglesByCascade{};
++        bool requested = false;
++        bool actual = false;
++        bool effective = false;
++        bool healthy = true;
++        char const* fallbackReason = "DISABLED";
++    };
++
++    SolumCascadeLocalAdmissionStats getSolumCascadeLocalAdmissionStats() const noexcept {
++        return mSolumCascadeLocalAdmission;
++    }
+ 
+     FrameGraphId<FrameGraphTexture> gaussianBlurSeparatedPass(
+         FEngine& engine,
+@@ -207,6 +234,8 @@
+     explicit ShadowMapManager(FEngine& engine);
+ 
+     void terminate(FEngine& engine);
++
++    SolumCascadeLocalAdmissionStats mSolumCascadeLocalAdmission{};
+ 
+     static void updateNearFarPlanes(math::mat4f* projection,
+             float nearDistance, float farDistance) noexcept;
+--- a/filament/src/details/Renderer.cpp
++++ b/filament/src/details/Renderer.cpp
+@@ -22,6 +22,7 @@
+ #include "PostProcessManager.h"
+ #include "RendererUtils.h"
+ #include "RenderPass.h"
++#include "ShadowMapManager.h"
+ #include "TextureCache.h"
+ 
+ #include "details/Engine.h"
+@@ -1390,6 +1391,9 @@
+ 
+     bool const solumShadowRequested = mSolumShadowHistory.requested &&
+             mSolumShadowHistory.targetView == &view;
++    bool const solumCascadeLocalShadowAdmission =
++            mSolumCascadeLocalShadowAdmission.requested &&
++            mSolumCascadeLocalShadowAdmission.targetView == &view;
+     bool solumShadowSupported = false;
+     bool solumShadowReuse = false;
+     uint64_t solumShadowCameraKey = 1469598103934665603ull;
+@@ -1602,7 +1606,7 @@
+             shadows = view.renderShadowMaps(engine, fg, cameraInfo, mShaderUserTime,
+                     RenderPassBuilder{ commandArena }
+                         .renderFlags(renderFlags)
+-                        .variant(shadowVariant));
++                        .variant(shadowVariant), solumCascadeLocalShadowAdmission);
+         }
+         blackboard["shadows"] = shadows;
+ 
+@@ -3550,4 +3554,72 @@
+     return utils::CString(out.str().c_str());
+ }
+ 
++void FRenderer::setSolumCascadeLocalShadowAdmission(
++        FView const* const targetView, bool const enabled) noexcept {
++    mSolumCascadeLocalShadowAdmission.targetView = targetView;
++    mSolumCascadeLocalShadowAdmission.requested = enabled && targetView;
++}
++
++utils::CString FRenderer::getSolumCascadeLocalShadowAdmissionStats() const {
++    auto const& request = mSolumCascadeLocalShadowAdmission;
++    ShadowMapManager const* manager = request.targetView
++            ? request.targetView->getShadowMapManagerOrNull() : nullptr;
++    ShadowMapManager::SolumCascadeLocalAdmissionStats stats{};
++    if (manager) {
++        stats = manager->getSolumCascadeLocalAdmissionStats();
++    }
++    bool const requested = request.requested;
++    bool const actual = requested && manager && stats.actual;
++    bool const effective = actual && stats.effective;
++    bool const healthy = !requested || (manager && stats.healthy);
++    char const* reason = !requested ? "DISABLED_SOURCE_UNION"
++            : !manager ? "WAITING_SHADOW_MANAGER"
++            : stats.fallbackReason;
++    std::ostringstream out;
++    out << "{\"abi\":1"
++        << ",\"requested\":" << (requested ? "true" : "false")
++        << ",\"actual\":" << (actual ? "true" : "false")
++        << ",\"effective\":" << (effective ? "true" : "false")
++        << ",\"healthy\":" << (healthy ? "true" : "false")
++        << ",\"owner\":\"ShadowMapManager_directional_cascade_command_admission\""
++        << ",\"sourceAdmission\":\"WHOLE_CAMERA_FRUSTUM_UNION\""
++        << ",\"candidateAdmission\":\"EXISTING_CASCADE_LIGHT_CAMERA_FRUSTUM\""
++        << ",\"newGpuPasses\":0"
++        << ",\"frameCount\":" << stats.frameCount
++        << ",\"activeFrameCount\":" << stats.activeFrameCount
++        << ",\"cascadesVisited\":" << stats.cascadesVisited
++        << ",\"unionRenderableCandidates\":" << stats.unionRenderableCandidates
++        << ",\"localRenderableCandidates\":" << stats.localRenderableCandidates
++        << ",\"renderablesRemoved\":" << stats.renderablesRemoved
++        << ",\"submittedCommands\":" << stats.submittedCommands
++        << ",\"submittedTriangles\":" << stats.submittedTriangles
++        << ",\"cullNanos\":" << stats.cullNanos
++        << ",\"unionByCascade\":[";
++    for (size_t i = 0; i < stats.unionByCascade.size(); ++i) {
++        if (i) out << ',';
++        out << stats.unionByCascade[i];
++    }
++    out << "]"
++        << ",\"localByCascade\":[";
++    for (size_t i = 0; i < stats.localByCascade.size(); ++i) {
++        if (i) out << ',';
++        out << stats.localByCascade[i];
++    }
++    out << "]"
++        << ",\"commandsByCascade\":[";
++    for (size_t i = 0; i < stats.commandsByCascade.size(); ++i) {
++        if (i) out << ',';
++        out << stats.commandsByCascade[i];
++    }
++    out << "]"
++        << ",\"trianglesByCascade\":[";
++    for (size_t i = 0; i < stats.trianglesByCascade.size(); ++i) {
++        if (i) out << ',';
++        out << stats.trianglesByCascade[i];
++    }
++    out << "]"
++        << ",\"fallbackReason\":\"" << reason << "\"}";
++    return utils::CString(out.str().c_str());
++}
++
+ } // namespace filament
+--- a/filament/src/details/Renderer.h
++++ b/filament/src/details/Renderer.h
+@@ -190,6 +190,9 @@
+             bool dependenciesKnown, uint64_t lightRevision, uint64_t casterRevision,
+             uint64_t settingsRevision) noexcept;
+     utils::CString getSolumShadowHistoryStats() const;
++    void setSolumCascadeLocalShadowAdmission(
++            FView const* targetView, bool enabled) noexcept;
++    utils::CString getSolumCascadeLocalShadowAdmissionStats() const;
+ 
+ private:
+     friend class Renderer;
+@@ -396,6 +399,10 @@
+         char const* fallbackReason = "DISABLED";
+         char const* lifecycleState = "SOURCE_CURRENT";
+     } mSolumShadowHistory;
++    struct SolumCascadeLocalShadowAdmissionState {
++        FView const* targetView = nullptr;
++        bool requested = false;
++    } mSolumCascadeLocalShadowAdmission;
+     backend::TextureFormat mHdrTranslucent;
+     backend::TextureFormat mHdrQualityMedium;
+     backend::TextureFormat mHdrQualityHigh;
+--- a/filament/src/details/View.cpp
++++ b/filament/src/details/View.cpp
+@@ -1467,9 +1467,11 @@
+ 
+ FrameGraphId<FrameGraphTexture> FView::renderShadowMaps(FEngine& engine, FrameGraph& fg,
+         CameraInfo const& cameraInfo, float4 const& userTime,
+-        RenderPassBuilder const& passBuilder) noexcept {
++        RenderPassBuilder const& passBuilder,
++        bool const solumCascadeLocalAdmission) noexcept {
+     assert_invariant(needsShadowMap());
+-    return mShadowMapManager->render(engine, fg, passBuilder, *this, cameraInfo, userTime);
++    return mShadowMapManager->render(engine, fg, passBuilder, *this, cameraInfo, userTime,
++            solumCascadeLocalAdmission);
+ }
+ 
+ void FView::commitFrameHistory(FEngine& engine) noexcept {
+--- a/filament/src/details/View.h
++++ b/filament/src/details/View.h
+@@ -225,7 +225,8 @@
+ 
+     FrameGraphId<FrameGraphTexture> renderShadowMaps(FEngine& engine, FrameGraph& fg,
+             CameraInfo const& cameraInfo, math::float4 const& userTime,
+-            RenderPassBuilder const& passBuilder) noexcept;
++            RenderPassBuilder const& passBuilder,
++            bool solumCascadeLocalAdmission = false) noexcept;
+ 
+     FrameGraphTexture::Descriptor getShadowAtlasDescriptor() const noexcept {
+         assert_invariant(mShadowMapManager);
+@@ -522,6 +523,10 @@
+     MaterialGlobals getMaterialGlobals() const { return mMaterialGlobals; }
+ 
+     ShadowMapManager const& getShadowMapManager() const noexcept { return *mShadowMapManager; }
++
++    ShadowMapManager const* getShadowMapManagerOrNull() const noexcept {
++        return mShadowMapManager.get();
++    }
+ 
+ private:
+     struct FPickingQuery : public PickingQuery {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import platform
 import resource
@@ -194,29 +195,132 @@ def find_oodle_helper() -> Path:
 def _helper_limits(raw_size: int) -> None:
     # Keep a malformed stream inside a small disposable process. The upstream
     # decoder may write 64 bytes past output by design; the helper allocates it.
-    memory = max(256 * 1024 * 1024, raw_size * 8 + 32 * 1024 * 1024)
-    resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+    # RLIMIT_AS is not compatible with the Android Oodle runtime: its virtual
+    # mappings can exceed the actual resident/data allocation and it aborts
+    # before decoding even a 256 KiB fixture. RLIMIT_DATA bounds allocations
+    # while preserving the runtime mappings; the Android fixture is covered by
+    # an exact-byte/hash integration check.
+    memory = max(128 * 1024 * 1024, raw_size * 8 + 32 * 1024 * 1024)
+    resource.setrlimit(resource.RLIMIT_DATA, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
     resource.setrlimit(resource.RLIMIT_FSIZE, (raw_size + 4096, raw_size + 4096))
 
 
+def _write_oodle_receipt(payload: dict[str, object]) -> None:
+    configured = os.environ.get("UEASSET_OODLE_RECEIPT")
+    if not configured:
+        return
+    target = Path(configured)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    with temporary.open("w", encoding="utf-8") as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(target)
+    directory_fd = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def _oodle_block(helper: Path, data: bytes, raw_size: int, *, timeout: int = 45) -> bytes:
+    helper_abi = os.environ.get("UEASSET_OODLE_HELPER_ABI", "ooz")
+    if helper_abi not in ("ooz", "android"):
+        raise UnsupportedError(
+            f"unsupported UEASSET_OODLE_HELPER_ABI {helper_abi!r}; expected 'ooz' or 'android'"
+        )
+    base_receipt: dict[str, object] = {
+        "schema": "ueassettool.oodle-receipt/v1",
+        "owner": "ueassettool.compression._oodle_block",
+        "helper": str(helper),
+        "helper_abi": helper_abi,
+        "compressed_size": len(data),
+        "expected_size": raw_size,
+    }
+    _write_oodle_receipt({
+        **base_receipt,
+        "status": "STARTED",
+        "reason_code": "EXTERNAL_DECODER_RUNNING",
+        "action_taken": "WAIT_BOUNDED",
+    })
     with tempfile.TemporaryDirectory(prefix="ueasset-oodle-") as td:
         source = Path(td) / "block.oodle"
         target = Path(td) / "block.raw"
         source.write_bytes(data)
-        result = subprocess.run(
-            [str(helper), str(source), str(target), str(raw_size)],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            preexec_fn=lambda: _helper_limits(raw_size),
+        command = (
+            [str(helper), str(source), str(raw_size), str(target)]
+            if helper_abi == "android"
+            else [str(helper), str(source), str(target), str(raw_size)]
         )
+        try:
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                preexec_fn=lambda: _helper_limits(raw_size),
+            )
+        except subprocess.TimeoutExpired as exc:
+            _write_oodle_receipt({
+                **base_receipt,
+                "status": "FAILED",
+                "reason_code": "TIMEOUT",
+                "timeout_seconds": timeout,
+                "exit_code": None,
+                "signal": None,
+                "action_taken": "OUTPUT_REJECTED",
+            })
+            raise FormatError(f"Oodle helper timed out after {timeout}s") from exc
         if result.returncode:
-            raise FormatError(f"Oodle helper rejected block: {result.stderr.strip()[-1000:]}")
+            signal_number = -result.returncode if result.returncode < 0 else None
+            _write_oodle_receipt({
+                **base_receipt,
+                "status": "FAILED",
+                "reason_code": "HELPER_EXIT_NONZERO",
+                "exit_code": result.returncode,
+                "signal": signal_number,
+                "stderr_tail": result.stderr.strip()[-1000:],
+                "action_taken": "OUTPUT_REJECTED",
+            })
+            raise FormatError(
+                f"Oodle helper rejected block with exit {result.returncode}: "
+                f"{result.stderr.strip()[-1000:]}"
+            )
+        if not target.is_file():
+            _write_oodle_receipt({
+                **base_receipt,
+                "status": "FAILED",
+                "reason_code": "OUTPUT_MISSING",
+                "exit_code": 0,
+                "signal": None,
+                "action_taken": "OUTPUT_REJECTED",
+            })
+            raise FormatError("Oodle helper exited successfully without an output file")
         output = target.read_bytes()
         if len(output) != raw_size:
+            _write_oodle_receipt({
+                **base_receipt,
+                "status": "FAILED",
+                "reason_code": "OUTPUT_SIZE_MISMATCH",
+                "exit_code": 0,
+                "signal": None,
+                "actual_size": len(output),
+                "action_taken": "OUTPUT_REJECTED",
+            })
             raise FormatError(f"Oodle helper wrote {len(output)} bytes, expected {raw_size}")
+        _write_oodle_receipt({
+            **base_receipt,
+            "status": "COMPLETE",
+            "reason_code": "EXACT_SIZE_ACCEPTED",
+            "exit_code": 0,
+            "signal": None,
+            "actual_size": len(output),
+            "output_sha256": hashlib.sha256(output).hexdigest(),
+            "action_taken": "OUTPUT_ACCEPTED_PENDING_CONTAINER_HASH",
+        })
         return output
 
 

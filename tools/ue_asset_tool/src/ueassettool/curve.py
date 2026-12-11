@@ -11,6 +11,24 @@ from .properties import PropertyParser
 
 
 CURVE_CLASSES = {"CurveFloat", "CurveVector", "CurveLinearColor"}
+# Native DI call identity includes its receiver class: Vector4Curve and
+# ColorCurve both declare SampleColorCurve in the pinned UE5.1 contract.
+NIAGARA_NATIVE_CURVE_SIGNATURES = {
+    ("SampleCurve", "/Script/Niagara.NiagaraDataInterfaceCurve"):
+        ("Curve", 1, "/Script/Niagara.NiagaraFloat"),
+    ("SampleVector2DCurve", "/Script/Niagara.NiagaraDataInterfaceVector2DCurve"):
+        ("Vector2DCurve", 2, "/Script/CoreUObject.Vector2f"),
+    ("SampleVectorCurve", "/Script/Niagara.NiagaraDataInterfaceVectorCurve"):
+        ("VectorCurve", 3, "/Script/CoreUObject.Vector3f"),
+    ("SampleColorCurve", "/Script/Niagara.NiagaraDataInterfaceVector4Curve"):
+        ("Vector4Curve", 4, "/Script/CoreUObject.LinearColor"),
+    ("SampleColorCurve", "/Script/Niagara.NiagaraDataInterfaceColorCurve"):
+        ("ColorCurve", 4, "/Script/CoreUObject.LinearColor"),
+}
+NIAGARA_NATIVE_CURVE_CHANNELS = {
+    receiver: contract[1] for (_, receiver), contract in NIAGARA_NATIVE_CURVE_SIGNATURES.items()
+}
+NIAGARA_NATIVE_CURVE_FUNCTION_NAMES = frozenset(key[0] for key in NIAGARA_NATIVE_CURVE_SIGNATURES)
 INTERP_MODES = {0: "linear", 1: "constant", 2: "cubic", 3: "none"}
 TANGENT_MODES = {0: "auto", 1: "user", 2: "break", 3: "none"}
 TANGENT_WEIGHT_MODES = {0: "none", 1: "arrive", 2: "leave", 3: "both"}
@@ -70,6 +88,26 @@ def _key_provenance(source_path: Path, keys_property: dict[str, Any], index: int
 def _rich_curve(source_path: Path, value: Any) -> dict[str, Any]:
     fields = _decoded_fields(value)
     key_property = fields.get("Keys")
+    if (
+        key_property is None
+        and isinstance(value, dict)
+        and value.get("terminated") is True
+        and value.get("properties") == []
+    ):
+        # UE serializes an untouched FRichCurve as a terminated empty property bag.  This is a
+        # real zero-key channel, not missing native data; its runtime value comes from the curve
+        # consumer's ordinary empty-curve/default semantics.
+        return {
+            "status": "VERIFIED",
+            "key_count": 0,
+            "keys": [],
+            "pre_infinity_extrap": None,
+            "post_infinity_extrap": None,
+            "default_value": None,
+            "issues": [],
+            "empty_serialized_curve": True,
+            "keys_provenance": None,
+        }
     if key_property is None or not isinstance(key_property.get("value"), dict):
         return {"status": "UNSUPPORTED", "reason": "RichCurve.Keys is not exactly decoded", "keys": []}
     raw_keys = key_property["value"].get("items")
@@ -129,6 +167,7 @@ def _rich_curve(source_path: Path, value: Any) -> dict[str, Any]:
         "post_infinity_extrap": optional("PostInfinityExtrap"),
         "default_value": optional("DefaultValue"),
         "issues": issues,
+        "empty_serialized_curve": False,
         "keys_provenance": {
             "physical_offset": key_property["raw"]["physical_offset"],
             "size": key_property["raw"]["size"],

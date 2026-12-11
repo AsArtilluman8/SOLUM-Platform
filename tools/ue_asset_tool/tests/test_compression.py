@@ -1,12 +1,17 @@
 import hashlib
+import json
+import os
 import struct
+import sys
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 from ueassettool.compression import (
     COMPRESSED_BUFFER_MAGIC,
+    _oodle_block,
     decompress_compressed_buffer,
     decompress_legacy_chunked_zlib,
 )
@@ -15,6 +20,62 @@ from ueassettool.hashes import blake3_digest
 
 
 class CompressionTests(unittest.TestCase):
+    def test_android_oodle_abi_writes_complete_durable_receipt(self) -> None:
+        """Catches swapping Android Oodle's INPUT SIZE OUTPUT ABI or losing its receipt."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            helper = root / "android_oodle_helper.py"
+            helper.write_text(
+                f"#!{sys.executable}\n"
+                "import pathlib, sys\n"
+                "if len(sys.argv) != 4:\n"
+                "    raise SystemExit(31)\n"
+                "source, raw_size, output = sys.argv[1], int(sys.argv[2]), sys.argv[3]\n"
+                "if pathlib.Path(source).read_bytes() != b'encoded' or raw_size != 4:\n"
+                "    raise SystemExit(32)\n"
+                "pathlib.Path(output).write_bytes(b'PASS')\n",
+                encoding="utf-8",
+            )
+            helper.chmod(0o755)
+            receipt = root / "receipt.json"
+            with patch.dict(os.environ, {
+                "UEASSET_OODLE_HELPER_ABI": "android",
+                "UEASSET_OODLE_RECEIPT": str(receipt),
+            }):
+                decoded = _oodle_block(helper, b"encoded", 4, timeout=2)
+
+            self.assertEqual(decoded, b"PASS")
+            saved = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "COMPLETE")
+            self.assertEqual(saved["helper_abi"], "android")
+            self.assertEqual(saved["expected_size"], 4)
+            self.assertEqual(saved["actual_size"], 4)
+            self.assertEqual(saved["exit_code"], 0)
+
+    def test_android_oodle_failure_receipt_preserves_exit_code(self) -> None:
+        """Catches an external decoder failure disappearing without causal evidence."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            helper = root / "failing_android_oodle_helper.py"
+            helper.write_text(
+                f"#!{sys.executable}\n"
+                "raise SystemExit(23)\n",
+                encoding="utf-8",
+            )
+            helper.chmod(0o755)
+            receipt = root / "receipt.json"
+            with patch.dict(os.environ, {
+                "UEASSET_OODLE_HELPER_ABI": "android",
+                "UEASSET_OODLE_RECEIPT": str(receipt),
+            }):
+                with self.assertRaisesRegex(FormatError, "exit 23"):
+                    _oodle_block(helper, b"encoded", 4, timeout=2)
+
+            saved = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "FAILED")
+            self.assertEqual(saved["exit_code"], 23)
+            self.assertEqual(saved["action_taken"], "OUTPUT_REJECTED")
+
     def test_uncompressed_zero_exponent_compressed_buffer(self) -> None:
         raw = b"official-layout-uncompressed-payload" * 3
         header = struct.pack(">II", COMPRESSED_BUFFER_MAGIC, 0)

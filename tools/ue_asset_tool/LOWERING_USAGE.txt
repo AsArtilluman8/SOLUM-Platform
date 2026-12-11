@@ -1,0 +1,39 @@
+2026-09-22: bounded offline lowering preparation (NOT complete Niagara importer).
+
+preflight-vfx <root.source-contract.json> --contracts-dir <decoded-directory> -o <report.json>
+  Recursively resolves nested serialized object/soft-object references against contract exports.
+  Groups material/module/render/curve requirements before implementation. Exit 3 blocks capture.
+  Cycles terminate; ambiguous identities reject resolution; reports/LUTs cannot certify inputs.
+  Conservative scope includes inactive references and engine symbols. Missing contract does NOT
+  mean missing raw resource. This is not yet raw .uasset import or active-graph compilation.
+  Also builds each direct-parent material-instance plan automatically. Service package/type
+  references are classified separately. Internal identities require actual declarations.
+
+plan-material <material.json> --instance <instance.json> -o <plan.json>
+  Traces connected material outputs, prunes verified static branches, records instance overrides,
+  class-default evidence, separate vertex/particle/dynamic/UV/depth input obligations.
+  UE5.1 static bool false defaults are version-gated to serialized source.engine 5.1.*.
+  Unknown versions retain both branches and report a blocker. Function bodies, shader compile,
+  output consumption rules and runtime binding remain separate gates. Exit 3: NOT executable.
+
+Use PYTHONPATH=tools/ue_asset_tool/src python -m ueassettool.
+
+compile-curve-lut <verified.curve.json> -o <result.lut.json>
+  Optional: --samples 256 --start 0 --end 1
+  --clamp-endpoints and --empty-default are explicit caller assumptions, not inferred parity.
+  Supports linear, constant, unweighted cubic Hermite; rejects unknown/weighted modes.
+  Output float32 samples are deterministic. Continuous-curve sampling error is NOT certified.
+  No GPU texture or runtime binding is created. Empty alpha/default must be justified by
+  the consumer before promotion. LUT output is never an execution receipt.
+
+audit-lowering <explicit contract files...> -o <coverage.json>
+  Supply only source ueassettool JSON contracts, not generated LUT/coverage files.
+  Exit 3 is expected until exact lowering + execution receipts can be verified.
+  Inventories Niagara module calls, renderers, material expressions and curve channels.
+  Each row includes file hash + JSON pointer and explicit missing-lowering reason.
+  Dependency imports missing from supplied contracts remain NOT_IN_INPUT_SET.
+  This is not recursive package discovery, reachability analysis, or complete closure.
+  DECODED is not LOWERED; a handwritten fixture is not an automatic-lowering receipt.
+
+Remaining: atlas mapping/adjustments and source defaults; LUT binding; graph/module lowering
+and receipt verifier; transitive dependency coverage; physical parity. No video promotion yet.

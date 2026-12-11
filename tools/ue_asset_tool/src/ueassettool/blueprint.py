@@ -21,8 +21,12 @@ MAIN_EDGRAPH_PIN_SOURCE_INDEX = 49
 FRAMEWORK_PIN_CONTAINER_TYPE = 25
 FRAMEWORK_PINS_STORE_FNAME = 30
 RELEASE_PIN_TYPE_UOBJECT_WRAPPER = 31
-UE5_RELEASE_REAL_NUMBERS = 28
-UE5_RELEASE_SINGLE_PRECISION_DEFAULT = 35
+# UE5.0.0 Release stream enum: LargeWorldCoordinates=28,
+# BlueprintPinsUseRealNumbers=29, SerializeFloatPinDefaultValuesAsSinglePrecision=36.
+# Treating 35 as the latter consumed four non-existent bytes from Niagara pin
+# streams saved at version 35 and made InitializeParticle graphs appear empty.
+UE5_RELEASE_REAL_NUMBERS = 29
+UE5_RELEASE_SINGLE_PRECISION_DEFAULT = 36
 BLUEPRINT_ADVANCED_CONTAINER_SUPPORT = 5
 BLUEPRINT_EDGRAPH_PIN_OPTIMIZED = 3
 EDITOR_CULTURE_INVARIANT_TEXT_KEY_STABILITY = 31

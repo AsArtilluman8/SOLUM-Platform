@@ -71,6 +71,29 @@ def _exports(package: UnrealPackage, predicate: Callable[[int, str, str], bool])
         try:
             decoded = parser.parse_export(index)
             decoded["truth_status"] = "VERIFIED" if decoded.get("parse_status") == "decoded_properties" and not decoded.get("trailing_native") else "RAW_VERIFIED"
+            if class_name in ("Enum", "UserDefinedEnum"):
+                try:
+                    decoded["native_enum"] = parser.parse_enum_native(decoded)
+                except UEAssetError as exc:
+                    # Preserve independent tagged data. Unknown native
+                    # values must never become guessed sequential indices.
+                    decoded["native_enum"] = {
+                        "status": "NATIVE_ENUM_SCHEMA_UNSUPPORTED", "owner": "PropertyParser/UEnum",
+                        "reason_code": type(exc).__name__,
+                        "input_state": {"export": index, "class": class_name,
+                                        "file_version_ue4": package.summary.file_version_ue4},
+                        "expected": "Exact source-versioned Names/int64 values/CppForm",
+                        "actual": str(exc),
+                        "action_taken": "Retain raw native/tagged fields;reject enum-dependent lowering until resolved",
+                    }
+            if class_name == "NiagaraEmitter":
+                defaults = _niagara_native_emitter_defaults(package, index, decoded)
+                if defaults is not None:
+                    decoded["native_emitter_defaults"] = defaults
+            if class_name == "NiagaraSpriteRendererProperties":
+                defaults = _niagara_native_sprite_atlas_defaults(package,index,decoded)
+                if defaults is not None:
+                    decoded["native_renderer_defaults"] = defaults
             result.append(decoded)
         except (UEAssetError, UnicodeError) as exc:
             result.append({
@@ -78,6 +101,91 @@ def _exports(package: UnrealPackage, predicate: Callable[[int, str, str], bool])
                 "status": "UNSUPPORTED", "reason": str(exc),
             })
     return result
+
+
+def _niagara_native_emitter_defaults(package, export_index, decoded):
+    """Only the proven UE5.0 native CDO, not an inferred parent/live override.
+
+    UObjectGlobals.cpp zero-initializes allocation; NiagaraEmitter.cpp's native
+    constructor does not change these three fields. Parent is an editor merge
+    dependency, NOT the export's UObject archetype. A different archetype,
+    versioned data, release, class or incomplete property stream stays unknown.
+    """
+    version = package.summary.saved_by_engine_version
+    engine = version.display if version else None
+    export = package.exports[export_index - 1]
+    # object_path(0) denotes a package root, not a TemplateIndex archetype.
+    archetype='None' if export.template_index==0 else package.object_path(export.template_index)
+    names = {p.get("name") for p in decoded.get("properties", [])}
+    if (not isinstance(engine, str) or not engine.startswith("5.0.0-")
+            or package.object_path(export.class_index) != "/Script/Niagara.NiagaraEmitter"
+            or archetype not in ("None", "/Script/Niagara.Default__NiagaraEmitter")
+            or decoded.get("truth_status") != "VERIFIED" or
+            decoded.get("property_terminator_found") is not True or "VersionData" in names):
+        return None
+    return {"status": "SOURCE_PROVEN_NATIVE_CDO_DEFAULTS", "class": "/Script/Niagara.NiagaraEmitter",
+            "engine": engine, "archetype": archetype,
+            "source_commit": "05ce24e3038cb1994a7c71d4d0058dbdb112f52b",
+            "source_owners": ["CoreUObject/Private/UObject/UObjectGlobals.cpp::StaticAllocateObject",
+                              "Niagara/Private/NiagaraEmitter.cpp::UNiagaraEmitter"],
+            "values": {name: value for name, value in (
+                ("bDeterminism", False), ("RandomSeed", 0), ("SimTarget", "ENiagaraSimTarget::CPUSim"))
+                if name not in names}, "scope": "SERIALIZED_NATIVE_DEFAULTS_NOT_LIVE_OR_POSTLOAD_MERGE"}
+
+
+def _niagara_native_script_versioning_defaults(package,export_index,decoded,*,target_loader_commit):
+    """Missing versioning flag under the pinned UE5.1 native CDO only.
+
+    This describes interpretation by that target loader, NOT behavior of the
+    asset's historical saved engine. Custom archetypes/unterminated streams and
+    present fields cannot silently inherit this native default.
+    """
+    commit='bd14f12b6ec2153ef168a4ae958be8f68d3cd68b'
+    if target_loader_commit!=commit:return None
+    export=package.exports[export_index-1]
+    archetype=package.object_path(export.template_index) if export.template_index else None
+    if (package.object_path(export.class_index)!='/Script/Niagara.NiagaraScript'
+            or archetype not in (None,'/Script/Niagara.Default__NiagaraScript')
+            or decoded.get('truth_status')!='VERIFIED'
+            or decoded.get('property_terminator_found') is not True
+            or any(p.get('name')=='bVersioningEnabled' for p in decoded.get('properties',[]))):
+        return None
+    return dict(status='PINNED_TARGET_NATIVE_CDO_DEFAULT_NOT_POSTLOAD_OR_SAVED_ENGINE_PARITY',
+                target_loader_commit=commit,archetype=archetype,values={'bVersioningEnabled':False},
+                source_header=dict(path='Engine/Plugins/FX/Niagara/Source/Niagara/Classes/NiagaraScript.h',
+                                   git_blob='ec9a52c6a781bc1b46636b6e083e79365493ec2a'),
+                source_constructor=dict(path='Engine/Plugins/FX/Niagara/Source/Niagara/Private/NiagaraScript.cpp',
+                                        git_blob='9128c2a9d3343fa8aa5ed83de590fdfb44eed925'))
+
+
+def _niagara_native_sprite_atlas_defaults(package,export_index,decoded):
+    """Exact native UE5.1 CDO defaults; no inherited/custom archetype guesses.
+
+    Pinned NiagaraSpriteRendererProperties.cpp constructor explicitly sets
+    SubImageSize(1,1), bSubImageBlend(false). Serialized presence, even an
+    unsupported value, suppresses that field's default.
+    """
+    version=package.summary.saved_by_engine_version
+    engine=version.display if version else None
+    export=package.exports[export_index-1]
+    archetype='None' if export.template_index==0 else package.object_path(export.template_index)
+    cls='/Script/Niagara.NiagaraSpriteRendererProperties'
+    if (engine!='5.1.1-23901901 ++UE5+Release-5.1'
+            or package.object_path(export.class_index)!=cls
+            or archetype not in
+                ('None','/Script/Niagara.Default__NiagaraSpriteRendererProperties')
+            or decoded.get('truth_status')!='VERIFIED'
+            or decoded.get('property_terminator_found') is not True):
+        return None
+    names={p.get('name') for p in decoded.get('properties',[])}
+    return dict(status='SOURCE_PROVEN_NATIVE_CDO_DEFAULTS',engine=engine,
+        class_path=cls,archetype=archetype,
+        source_commit='bd14f12b6ec2153ef168a4ae958be8f68d3cd68b',
+        source_owner='NiagaraSpriteRendererProperties.cpp:45-54',
+        source_sha256='38ccb69367b92f7f66b42966d87cf906ddbbe6b1ff4a8cfafbdd343bbd62dd1d',
+        values={name:value for name,value in
+            (('SubImageSize',dict(x=1.0,y=1.0)),('bSubImageBlend',False)) if name not in names},
+        scope='NATIVE_CDO_ATLAS_POLICY_NOT_LIVE_OVERRIDES')
 
 
 def _dependencies(package: UnrealPackage) -> list[dict[str, Any]]:
@@ -123,6 +231,37 @@ def _is_blueprint_contract_export(class_name: str, object_path: str) -> bool:
         or class_name.endswith("BlueprintGeneratedClass")
         or object_name.startswith("Default__")
     )
+
+
+def _blueprint_component_template_indices(
+    package: UnrealPackage, exports: list[dict[str, Any]],
+) -> tuple[set[int], list[dict[str, Any]]]:
+    """Follow SCS ComponentTemplate references; generated instances are not templates."""
+    indices: set[int] = set()
+    references: list[dict[str, Any]] = []
+    for node in exports:
+        if node.get("class") != "SCS_Node":
+            continue
+        props = [prop for prop in node.get("properties", [])
+                 if prop.get("name") == "ComponentTemplate"
+                 and prop.get("decode_status") == "decoded"]
+        if len(props) != 1:
+            references.append({"node": node.get("object"), "status": "UNSUPPORTED",
+                               "reason": "SCS_COMPONENT_TEMPLATE_REFERENCE_MISSING_OR_AMBIGUOUS"})
+            continue
+        value = props[0].get("value")
+        index = value.get("package_index") if isinstance(value, dict) else None
+        object_path = value.get("object") if isinstance(value, dict) else None
+        if (not isinstance(index, int) or isinstance(index, bool)
+                or index <= 0 or index > len(package.exports)
+                or object_path != package.object_path(index)):
+            references.append({"node": node.get("object"), "status": "UNSUPPORTED",
+                               "reason": "SCS_COMPONENT_TEMPLATE_REFERENCE_INVALID"})
+            continue
+        indices.add(index)
+        references.append({"node": node.get("object"), "status": "VERIFIED",
+                           "template_export_index": index, "template_object": object_path})
+    return indices, references
 
 
 def _decoded_values(value: Any) -> dict[str, Any]:
@@ -180,10 +319,12 @@ def _niagara_scalar(data: bytes, offset: int, type_object: str | None) -> dict[s
     value: Any = values[0] if len(values) == 1 else list(values)
     if kind == "bool32":
         raw_value = int(value)
-        if raw_value not in (0, 1):
+        # FNiagaraBool::True = INDEX_NONE (-1), False = 0; IsValid checks
+        # those two masks. A native bool's 1 is not a valid Niagara VM mask.
+        if raw_value not in (0, -1):
             return {
                 "status": "RAW_VERIFIED", "kind": kind,
-                "reason": f"bool32 value {raw_value} is outside 0/1",
+                "reason": f"bool32 value {raw_value} is outside Niagara masks 0/-1",
                 "raw_value": raw_value, "size": size, "raw_hex": raw.hex(),
             }
         value = bool(raw_value)
@@ -357,7 +498,8 @@ def _niagara_system_summary(package: UnrealPackage) -> list[dict[str, Any]]:
                 emitters.append({
                     "name": fields.get("Name"), "id": fields.get("Id"), "id_name": fields.get("IdName"),
                     "enabled": fields.get("bIsEnabled"), "mode": fields.get("EmitterMode"),
-                    "emitter": versioned.get("Emitter"), "version": versioned.get("Version"),
+                    "emitter": versioned.get("Emitter") or fields.get("Instance"),
+                    "version": versioned.get("Version"),
                     "stateless_emitter": fields.get("StatelessEmitter"),
                 })
         exposed = _decoded_values(values.get("ExposedParameters"))
@@ -572,6 +714,251 @@ def _niagara_script_version(item: Any) -> dict[str, Any]:
     }
 
 
+def _niagara_binding_graph(graph: dict[str, Any]) -> dict[str, Any]:
+    """Preserve stage-local ParameterMap and dynamic-input wiring, not just module names.
+
+    Edges identify pins by export index/GUID. List order is not execution order. In particular
+    a ParameterMapSet owns module inputs that do not appear on the function-call pins.
+    Consumers must follow these links rather than substitute a function's editor defaults.
+    """
+    nodes = []
+    for node in graph.get("nodes", []):
+        nodes.append({
+            "export_index": node.get("export_index"), "object": node.get("object"),
+            "class": node.get("class"),
+            # Nodes such as Assignment/Op/Convert/StaticSwitch carry semantics
+            # outside their pins. Preserve source truth for shared lowering;
+            # this is not evidence that any of these nodes can execute yet.
+            "source_properties": node.get("properties", {}),
+            "pins": [_niagara_pin_contract(pin) for pin in node.get("pins", [])],
+        })
+    return {
+        "nodes": nodes, "edges": graph.get("edges", []),
+        "semantics": "SERIALIZED_STAGE_GRAPH_NOT_EXECUTION_RECEIPT",
+        "parameter_map_node_count": sum(node.get("class") in (
+            "NiagaraNodeParameterMapSet", "NiagaraNodeParameterMapGet") for node in nodes),
+    }
+
+
+def _niagara_script_source_link(package: UnrealPackage, script_index: int) -> dict[str, Any]:
+    """Resolve editor graph ownership without pretending a shared graph is script-owned.
+
+    Niagara stores ordinary system sources below a script, emitter sources below the emitter,
+    and may let a sibling script own the only system source.  Selection is deliberately unique
+    and fail-closed because choosing an arbitrary graph would silently translate the wrong stage.
+    """
+    if script_index <= 0 or script_index > len(package.exports):
+        return {
+            "status": "UNSUPPORTED", "export_index": None, "ownership": "NONE",
+            "reason": "SCRIPT_INDEX_OUT_OF_RANGE", "candidate_count": 0,
+        }
+    exports = package.exports
+    script = exports[script_index - 1]
+
+    def result(candidates: list[int], ownership: str, missing: str, ambiguous: str) -> dict[str, Any]:
+        if len(candidates) == 1:
+            return {
+                "status": "VERIFIED", "export_index": candidates[0],
+                "ownership": ownership, "reason": "NONE", "candidate_count": 1,
+            }
+        if len(candidates) > 1:
+            return {
+                "status": "UNSUPPORTED", "export_index": None, "ownership": ownership,
+                "reason": ambiguous, "candidate_count": len(candidates),
+            }
+        return {
+            "status": "UNSUPPORTED", "export_index": None, "ownership": "NONE",
+            "reason": missing, "candidate_count": 0,
+        }
+
+    direct = [
+        index for index, export in enumerate(exports, 1)
+        if export.class_name == "NiagaraScriptSource" and export.outer_index == script_index
+    ]
+    direct_result = result(
+        direct, "SCRIPT_DIRECT", "NO_DIRECT_SOURCE", "AMBIGUOUS_SCRIPT_DIRECT_SOURCE")
+    if direct_result["reason"] != "NO_DIRECT_SOURCE":
+        return direct_result
+
+    owner_index = script.outer_index
+    owner_is_emitter = (
+        0 < owner_index <= len(exports)
+        and exports[owner_index - 1].class_name == "NiagaraEmitter"
+    )
+    emitter_shared = [
+        index for index, export in enumerate(exports, 1)
+        if owner_is_emitter
+        and export.class_name == "NiagaraScriptSource"
+        and export.outer_index == owner_index
+    ]
+    emitter_result = result(
+        emitter_shared, "EMITTER_SHARED", "NO_EMITTER_SHARED_SOURCE",
+        "AMBIGUOUS_EMITTER_SHARED_SOURCE")
+    if emitter_result["reason"] != "NO_EMITTER_SHARED_SOURCE":
+        return emitter_result
+
+    sibling_shared = []
+    for index, export in enumerate(exports, 1):
+        if export.class_name != "NiagaraScriptSource":
+            continue
+        parent_index = export.outer_index
+        if parent_index <= 0 or parent_index > len(exports):
+            continue
+        parent = exports[parent_index - 1]
+        if parent.class_name == "NiagaraScript" and parent.outer_index == owner_index:
+            sibling_shared.append(index)
+    return result(
+        sibling_shared, "SIBLING_SCRIPT_SHARED", "SOURCE_NOT_FOUND",
+        "AMBIGUOUS_SIBLING_SCRIPT_SOURCE")
+
+
+def _niagara_usage_name(value: Any) -> str:
+    name = str(value or "").rsplit("::", 1)[-1]
+    if name == "ParticleSpawnScriptInterpolated":
+        return "ParticleSpawnScript"
+    return name
+
+
+def _niagara_graph_slice(graph: dict[str, Any] | None, usage: Any) -> dict[str, Any]:
+    """Return the connected parameter-map component for one Niagara script usage.
+
+    EdGraphPin links are emitted from whichever pin owns the serialized reference.  Their stored
+    direction is therefore not a reliable data-flow direction; stage ownership is the undirected
+    component connected to the unique usage output.
+    """
+    if not graph:
+        return {
+            "status": "UNSUPPORTED", "scope": "NONE", "reason": "GRAPH_MISSING",
+            "nodes": [], "edges": [], "output_usage": _niagara_usage_name(usage),
+        }
+    nodes = graph.get("nodes", [])
+    edges = graph.get("edges", [])
+    usage_name = _niagara_usage_name(usage)
+    if usage_name == "ParticleGPUComputeScript":
+        return {
+            "status": "RAW_VERIFIED", "scope": "GPU_COMBINED_GRAPH",
+            "reason": "GPU_SCRIPT_SPANS_PARTICLE_STAGES", "nodes": nodes, "edges": edges,
+            "output_usage": usage_name,
+        }
+    outputs = [
+        node for node in nodes
+        if node.get("class") == "NiagaraNodeOutput"
+        and _niagara_usage_name(node.get("properties", {}).get("ScriptType")) == usage_name
+    ]
+    if len(outputs) != 1:
+        return {
+            "status": "UNSUPPORTED", "scope": "NONE",
+            "reason": "OUTPUT_USAGE_MISSING" if not outputs else "OUTPUT_USAGE_AMBIGUOUS",
+            "nodes": [], "edges": [], "output_usage": usage_name,
+            "output_count": len(outputs),
+        }
+    reachable = {outputs[0].get("export_index")}
+    changed = True
+    while changed:
+        changed = False
+        for edge in edges:
+            from_node = edge.get("from_node")
+            to_node = edge.get("to_node")
+            if from_node in reachable and to_node not in reachable:
+                reachable.add(to_node)
+                changed = True
+            elif to_node in reachable and from_node not in reachable:
+                reachable.add(from_node)
+                changed = True
+    sliced_nodes = [node for node in nodes if node.get("export_index") in reachable]
+    sliced_edges = [
+        edge for edge in edges
+        if edge.get("from_node") in reachable and edge.get("to_node") in reachable
+    ]
+    return {
+        "status": "VERIFIED", "scope": "USAGE_REACHABLE", "reason": "NONE",
+        "nodes": sliced_nodes, "edges": sliced_edges, "output_usage": usage_name,
+        "output_count": 1,
+    }
+
+
+def _niagara_pin_contract(pin: Any) -> dict[str, Any]:
+    """Preserve the serialized Niagara module-pin value without inventing ownership.
+
+    A linked input may retain a stale/default editor string.  That string is evidence about the
+    package, but it is not the runtime value owner.  Callers therefore get both the serialized
+    default and an explicit value_source; ``literal`` is populated only when the graph does not
+    own the value through a link or object reference.
+    """
+    if not isinstance(pin, dict):
+        return {
+            "status": "UNSUPPORTED", "reason": "PIN_NOT_A_STRUCT",
+            "name": None, "direction": None, "literal": None,
+            "value_source": "UNKNOWN", "links": [], "linked_count": 0,
+        }
+    type_value = pin.get("type") if isinstance(pin.get("type"), dict) else {}
+    links = []
+    for link in pin.get("linked_to", []):
+        if not isinstance(link, dict):
+            continue
+        links.append({
+            "node_index": link.get("owning_node_index"),
+            "node": link.get("owning_node"),
+            "pin_id": link.get("pin_id"),
+        })
+    default_object_index = pin.get("default_object_index")
+    serialized_default = pin.get("default_value")
+    autogenerated_default = pin.get("autogenerated_default_value")
+    if links:
+        value_source = "LINKED_GRAPH"
+        literal = None
+    elif isinstance(default_object_index, int) and default_object_index != 0:
+        value_source = "DEFAULT_OBJECT"
+        literal = None
+    elif serialized_default not in (None, ""):
+        value_source = (
+            "LITERAL_OVERRIDE"
+            if serialized_default != autogenerated_default
+            else "AUTOGENERATED_DEFAULT"
+        )
+        literal = serialized_default
+    else:
+        value_source = "NO_VALUE"
+        literal = None
+    reference = pin.get("reference") if isinstance(pin.get("reference"), dict) else {}
+    provenance = pin.get("provenance") if isinstance(pin.get("provenance"), dict) else {}
+    return {
+        "status": "VERIFIED",
+        "reason": "NONE",
+        "name": pin.get("name"),
+        "direction": pin.get("direction"),
+        "pin_id": reference.get("pin_id"),
+        "source_index": pin.get("source_index"),
+        "type": {
+            "category": type_value.get("category"),
+            "subcategory": type_value.get("subcategory"),
+            "object_index": type_value.get("subcategory_object_index"),
+            "object": type_value.get("subcategory_object"),
+            "container": type_value.get("container"),
+            "is_reference": type_value.get("is_reference"),
+            "is_const": type_value.get("is_const"),
+        },
+        "value_source": value_source,
+        "literal": literal,
+        "serialized_default": serialized_default,
+        "autogenerated_default": autogenerated_default,
+        "default_object_index": default_object_index,
+        "default_object": pin.get("default_object"),
+        "linked_count": len(links),
+        "links": links,
+        "sub_pin_count": len(pin.get("sub_pins", [])),
+        "parent_pin": pin.get("parent_pin"),
+        "reference_pass_through": pin.get("reference_pass_through"),
+        "persistent_guid": pin.get("persistent_guid"),
+        "bitfield": pin.get("bitfield"),
+        "provenance": {
+            "physical_offset": provenance.get("physical_offset"),
+            "size": provenance.get("size"),
+            "sha256": provenance.get("sha256"),
+        },
+    }
+
+
 def _niagara_scripts(package: UnrealPackage, graph_contract: dict[str, Any]) -> list[dict[str, Any]]:
     parser = PropertyParser(package)
     decoded_by_index: dict[int, dict[str, Any]] = {}
@@ -587,15 +974,15 @@ def _niagara_scripts(package: UnrealPackage, graph_contract: dict[str, Any]) -> 
             continue
         decoded = decoded_by_index[index]
         values = _decoded_values(decoded)
-        source_index = next((
-            candidate for candidate, source_export in enumerate(package.exports, 1)
-            if source_export.class_name == "NiagaraScriptSource" and source_export.outer_index == index
-        ), None)
+        source_link = _niagara_script_source_link(package, index)
+        source_index = source_link.get("export_index")
         source_values = _decoded_values(decoded_by_index.get(source_index)) if source_index else {}
         graph_ref = source_values.get("NodeGraph")
         graph_index = graph_ref.get("package_index") if isinstance(graph_ref, dict) else None
         graph_path = graph_ref.get("object") if isinstance(graph_ref, dict) else None
-        graph = graphs_by_path.get(graph_path)
+        full_graph = graphs_by_path.get(graph_path)
+        graph_slice = _niagara_graph_slice(full_graph, values.get("Usage"))
+        graph = {"nodes": graph_slice["nodes"], "edges": graph_slice["edges"]}
         versions = [_niagara_script_version(item) for item in _array_items(values.get("VersionData"))]
         rapid_iteration = _niagara_parameter_store(values.get("RapidIterationParameters"))
         vm_id = _decoded_values(values.get("CachedScriptVMId"))
@@ -623,13 +1010,21 @@ def _niagara_scripts(package: UnrealPackage, graph_contract: dict[str, Any]) -> 
         custom_hlsl = []
         for node in (graph or {}).get("nodes", []):
             properties = node.get("properties", {})
-            if node.get("class") == "NiagaraNodeFunctionCall":
+            if node.get("class") in ("NiagaraNodeFunctionCall", "NiagaraNodeAssignment"):
+                pin_contracts = [_niagara_pin_contract(pin) for pin in node.get("pins", [])]
                 function_calls.append({
                     "node": node.get("object"), "display_name": properties.get("FunctionDisplayName"),
+                    "node_class": node.get("class"),
                     "function_script": properties.get("FunctionScript"),
                     "selected_script_version": properties.get("SelectedScriptVersion"),
                     "signature": properties.get("Signature"),
                     "function_specifiers": properties.get("FunctionSpecifiers"),
+                    "input_pins": [
+                        pin for pin in pin_contracts if pin.get("direction") == "input"
+                    ],
+                    "output_pins": [
+                        pin for pin in pin_contracts if pin.get("direction") == "output"
+                    ],
                 })
             elif node.get("class") == "NiagaraNodeInput":
                 inputs.append({"node": node.get("object"), "variable": _niagara_variable_summary(properties.get("Input"))})
@@ -646,7 +1041,8 @@ def _niagara_scripts(package: UnrealPackage, graph_contract: dict[str, Any]) -> 
                     "signature": properties.get("Signature"),
                 })
         status = "VERIFIED" if all((
-            graph is not None,
+            source_link.get("status") == "VERIFIED",
+            graph_slice.get("status") == "VERIFIED",
             graph_contract.get("status") == "VERIFIED",
             rapid_iteration.get("status") == "VERIFIED",
             bool(versions),
@@ -655,14 +1051,30 @@ def _niagara_scripts(package: UnrealPackage, graph_contract: dict[str, Any]) -> 
         scripts.append({
             "status": status, "export_index": index, "object": package.object_path(index),
             "usage": values.get("Usage"), "exposed_version": values.get("ExposedVersion"),
+            "versioning_enabled": values.get("bVersioningEnabled"),
+            "versioning_state_provenance": ("SERIALIZED_PROPERTY" if type(values.get("bVersioningEnabled")) is bool
+                                            else "NATIVE_DEFAULT_OR_ARCHETYPE_CLOSURE_REQUIRED"),
             "versions": versions, "version_count": len(versions),
-            "source": {"export_index": source_index, "node_graph": graph_ref},
+            "source": {
+                "export_index": source_index, "node_graph": graph_ref,
+                "status": source_link.get("status"),
+                "ownership": source_link.get("ownership"),
+                "reason": source_link.get("reason"),
+                "candidate_count": source_link.get("candidate_count"),
+            },
             "graph": {
                 "object": graph_path, "node_count": len((graph or {}).get("nodes", [])),
                 "edge_count": len((graph or {}).get("edges", [])),
+                "total_node_count": len((full_graph or {}).get("nodes", [])),
+                "total_edge_count": len((full_graph or {}).get("edges", [])),
+                "assignment_status": graph_slice.get("status"),
+                "scope": graph_slice.get("scope"),
+                "reason": graph_slice.get("reason"),
+                "output_usage": graph_slice.get("output_usage"),
             },
             "inputs": inputs, "outputs": outputs, "operations": operations,
             "function_calls": function_calls, "custom_hlsl": custom_hlsl,
+            "binding_graph": _niagara_binding_graph(graph or {}),
             "script_variables": script_variables,
             "rapid_iteration_parameters": rapid_iteration,
             "cached_parameter_collections": _array_items(values.get("CachedParameterCollectionReferences")),
@@ -682,25 +1094,51 @@ def _niagara_scripts(package: UnrealPackage, graph_contract: dict[str, Any]) -> 
     return scripts
 
 
-def export_blueprint_contract(path: str | Path) -> dict[str, Any]:
+def export_blueprint_contract(path: str | Path, *, components_only: bool = False) -> dict[str, Any]:
     with UnrealPackage(path) as package:
         exports = _exports(
             package,
-            lambda _i, cls, path: _is_blueprint_contract_export(cls, path),
+            lambda _i, cls, path: (cls in ("SCS_Node", "SimpleConstructionScript")
+                                  if components_only else _is_blueprint_contract_export(cls, path)),
         )
-        graph = BlueprintGraphDecoder(package).decode(include_niagara=False)
-        bytecode = StructScriptDecoder(package).decode_functions()
+        template_indices, template_refs = _blueprint_component_template_indices(package, exports)
+        if template_indices:
+            exports.extend(_exports(package, lambda i, _cls, _path: i in template_indices))
+            exports.sort(key=lambda item: item["export_index"])
+        graph = None if components_only else BlueprintGraphDecoder(package).decode(include_niagara=False)
+        bytecode = None if components_only else StructScriptDecoder(package).decode_functions()
         return {
-            "schema": "ueassettool.blueprint-contract/v1", "status": _aggregate_status(exports),
-            "source": _source(package), "exports": exports, "graph": graph, "bytecode": bytecode,
+            "schema": "ueassettool.blueprint-contract/v1",
+            "status": _aggregate_status(exports + template_refs),
+            "source": _source(package), "exports": exports,
+            "component_templates": template_refs, "graph": graph, "bytecode": bytecode,
+            "export_scope": "SCS_COMPONENTS_ONLY" if components_only else "FULL_BLUEPRINT",
             "dependencies": _dependencies(package),
-            "semantics": "Serialized editor graph/default contract; not decompiled C++.",
+            "semantics": "Serialized editor graph/default/SCS component template contract; not decompiled C++.",
         }
+
+
+def export_niagara_enum_contract(path: str | Path) -> dict[str, Any]:
+    """Decode enum exports with the same parser/status as the full contract.
+
+    Static-switch resolution needs tagged enum labels, not graphs, scripts,
+    VM data or a dependency inventory. Keep the original export selection so
+    the caller's single-export/status guard is identical, rather than hiding
+    an unexpected second Niagara object in a purported enum package.
+    """
+    with UnrealPackage(path) as package:
+        exports = _exports(package, lambda _i, cls, obj: "Niagara" in cls or cls.startswith("EdGraph") or "Niagara" in obj
+                           or cls in ("Enum", "UserDefinedEnum"))
+        return {"status": _aggregate_status(exports), "exports": exports}
 
 
 def export_niagara_contract(path: str | Path) -> dict[str, Any]:
     with UnrealPackage(path) as package:
-        exports = _exports(package, lambda _i, cls, obj: "Niagara" in cls or cls.startswith("EdGraph") or "Niagara" in obj)
+        # Plugin enums need not contain "Niagara" in their saved object name
+        # (e.g. a source comparison-mode enum). Select their exact class,
+        # not a naming heuristic;the existing native UEnum decoder owns data.
+        exports = _exports(package, lambda _i, cls, obj: "Niagara" in cls or cls.startswith("EdGraph") or "Niagara" in obj
+                           or cls in ("Enum", "UserDefinedEnum"))
         graph = BlueprintGraphDecoder(package).decode(include_niagara=True)
         systems = _niagara_system_summary(package)
         scripts = _niagara_scripts(package, graph)

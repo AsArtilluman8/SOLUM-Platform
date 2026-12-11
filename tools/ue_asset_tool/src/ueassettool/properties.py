@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,11 @@ GUID_NIAGARA = "fcf57afa-50764283-b9a9e658-ffa02d32"
 GUID_EDITOR = "e4b068ed-f49442e9-a231da0b-2e46bb41"
 NIAGARA_VARIABLES_USE_TYPEDEF_REGISTRY = 64
 EDITOR_CULTURE_INVARIANT_TEXT_KEY_STABILITY = 31
+GUID_CORE = "375ec13c-06e448fb-b50084f0-262a717e"
+CORE_ENUM_PROPERTIES = 2
+GUID_FRAMEWORK = "cffc743f-43b04480-939114df-171d2073"
+GUID_RELEASE = "9c54d522-a8264fbe-94210746-61b482d0"
+GUID_UE5_RELEASE = "d89b5e42-24bd4d46-8412aca8-df641779"
 
 
 @dataclass
@@ -58,6 +64,8 @@ class PropertyParser:
     def __init__(self, package: Any):
         self.package = package
         self.summary = package.summary
+        self._export_class: str | None = None
+        self._struct_context: str | None = None
 
     def _fname(self, r: BinaryReader) -> FNameRef:
         return self.package.fname(r.fname_raw())
@@ -71,7 +79,8 @@ class PropertyParser:
             raise FormatError(f"invalid inner type count {count} for {name} at 0x{r.position - 4:x}")
         return TypeNode(name, [self._read_type_node(r, depth=depth + 1) for _ in range(count)])
 
-    def _legacy_type(self, r: BinaryReader, type_name: str) -> tuple[TypeNode, dict[str, Any]]:
+    def _legacy_type(self, r: BinaryReader, type_name: str,
+                     property_name: str | None = None) -> tuple[TypeNode, dict[str, Any]]:
         meta: dict[str, Any] = {}
         params: list[TypeNode] = []
         if type_name == "StructProperty":
@@ -99,6 +108,26 @@ class PropertyParser:
             value = self._fname(r).display
             params.extend((TypeNode(key), TypeNode(value)))
             meta.update(inner_type=key, value_type=value)
+            # UE5.1.1 NiagaraNodeParameterMapGet.h declares this reflected
+            # property as TMap<FGuid, FGuid>. Legacy tags erase both struct
+            # names. Resolve ONLY this class/property pair, never infer an
+            # arbitrary StructProperty map from byte count or pin order.
+            if (self._export_class == "NiagaraNodeParameterMapGet"
+                    and property_name == "PinOutputToPinDefaultPersistentId"
+                    and key == value == "StructProperty"):
+                params = [TypeNode("StructProperty", [TypeNode("Guid")])
+                          for _ in range(2)]
+                meta["reflected_type_source"] = (
+                    "UE5.1.1/NiagaraNodeParameterMapGet.h:TMap<FGuid,FGuid>")
+            elif (self._struct_context == "NiagaraUserRedirectionParameterStore"
+                    and property_name == "UserParameterRedirects"
+                    and key == value == "StructProperty"):
+                # Exact reflected owner, not the enclosing System/Emitter
+                # or an arbitrary map with a similar byte count.
+                params = [TypeNode("StructProperty", [TypeNode("NiagaraVariable")])
+                          for _ in range(2)]
+                meta["reflected_type_source"] = (
+                    "UE5.1.1/NiagaraUserRedirectionParameterStore.h:102:TMap<FNiagaraVariable,FNiagaraVariable>")
         return TypeNode(type_name, params), meta
 
     def _raw_info(self, r: BinaryReader, start: int, end: int) -> dict[str, Any]:
@@ -146,7 +175,7 @@ class PropertyParser:
             size = r.i32()
             array_index = r.i32()
             flags = 0
-            type_node, type_meta = self._legacy_type(r, type_name)
+            type_node, type_meta = self._legacy_type(r, type_name, name.display)
             meta.update(type_meta)
             property_guid = None
             if self.summary.file_version_ue4 >= ver.UE4_PROPERTY_GUID_IN_PROPERTY_TAG:
@@ -378,8 +407,18 @@ class PropertyParser:
         return result
 
     def _decode_struct(self, r: BinaryReader, node: TypeNode, end: int) -> Any:
+        previous = self._struct_context
+        self._struct_context = self._struct_name(node)
+        try:
+            return self._decode_struct_payload(r, node, end)
+        finally:
+            self._struct_context = previous
+
+    def _decode_struct_payload(self, r: BinaryReader, node: TypeNode, end: int) -> Any:
         name = self._struct_name(node)
         size = end - r.position
+        if name == "EdGraphPinType":
+            return self._decode_edgraph_pin_type(r, end)
         if name == "SoftObjectPath":
             return self._decode_soft_object_path(r, end, "SoftObjectPath")
         if name in ("NiagaraVariable", "NiagaraVariableBase", "NiagaraVariableWithOffset"):
@@ -408,6 +447,13 @@ class PropertyParser:
             return {"x": _safe_float(r.f32()), "y": _safe_float(r.f32())}
         if name in ("Vector2D", "Vector2d") and size == 16:
             return {"x": _safe_float(r.f64()), "y": _safe_float(r.f64())}
+        # Pinned UE5.1 Core Math serializers load pre-LWC double vectors
+        # from float components. Do not reinterpret a modern short payload.
+        if (name in ("Vector2D", "Vector2d") and size == 8
+                and self.summary.file_version_ue5 < ver.UE5_LARGE_WORLD_COORDINATES):
+            return {"x": _safe_float(r.f32()), "y": _safe_float(r.f32())}
+        if name in ("Vector2D", "Vector2d") and size == 8:
+            raise UnsupportedError("modern LWC Vector2 requires double components")
         if name in ("Vector3f", "Vector", "Rotator", "Rotator3f") and size == 12:
             labels = ("pitch", "yaw", "roll") if name in ("Rotator", "Rotator3f") else ("x", "y", "z")
             return {k: _safe_float(r.f32()) for k in labels}
@@ -418,6 +464,42 @@ class PropertyParser:
             return {k: _safe_float(r.f32()) for k in ("x", "y", "z", "w")}
         if name in ("Vector4", "Vector4d", "Quat", "Quat4d") and size == 32:
             return {k: _safe_float(r.f64()) for k in ("x", "y", "z", "w")}
+        if (name in ("Vector4", "Vector4d") and size == 16
+                and self.summary.file_version_ue5 < ver.UE5_LARGE_WORLD_COORDINATES):
+            return {k: _safe_float(r.f32()) for k in ("x", "y", "z", "w")}
+        if name in ("Vector4", "Vector4d") and size == 16:
+            raise UnsupportedError("modern LWC Vector4 requires double components")
+        if name in ("Box", "Box3f", "Box3d"):
+            # Box.h: TBox serializes Min, Max, then uint8 IsValid; never
+            # infer a box from an unrelated struct's payload length.
+            width = (4 if name == "Box3f" or
+                     self.summary.file_version_ue5 < ver.UE5_LARGE_WORLD_COORDINATES else 8)
+            if size != 6 * width + 1:
+                raise UnsupportedError(f"{name} serialized width {size}, expected {6 * width + 1}")
+            component = r.f32 if width == 4 else r.f64
+            return {
+                "min": {k: _safe_float(component()) for k in ("x", "y", "z")},
+                "max": {k: _safe_float(component()) for k in ("x", "y", "z")},
+                "is_valid": r.u8(),
+                "serialization_variant": "float32" if width == 4 else "float64",
+            }
+        if name == "PerPlatformFloat":
+            # PerPlatformProperties.cpp: cooked marker, Default/Value,
+            # then the native TMap<FName,float> only for uncooked data.
+            # This is not FMapProperty's removed/replace encoding.
+            cooked = r.boolean32()
+            default = _safe_float(r.f32())
+            overrides = []
+            if not cooked:
+                count = r.count("PerPlatformFloat overrides", maximum=100_000)
+                if count * 12 > end - r.position:
+                    raise BoundsError("PerPlatformFloat override count crosses payload boundary")
+                for _ in range(count):
+                    platform = self._fname(r).display
+                    overrides.append({"platform": platform, "value": _safe_float(r.f32())})
+            if r.position != end:
+                raise UnsupportedError("PerPlatformFloat has unsupported native suffix")
+            return {"cooked": cooked, "default": default, "overrides": overrides}
         if name in ("Transform3f", "FTransform3f") and size == 40:
             return {
                 "serialization_variant": "FTransform3f",
@@ -466,6 +548,64 @@ class PropertyParser:
         except (BoundsError, FormatError, UnsupportedError):
             r.seek(start)
             raise UnsupportedError(f"native/unknown struct {name or '<unspecified>'} ({size} bytes)")
+
+    def _decode_edgraph_pin_type(self, r: BinaryReader, end: int) -> dict[str, Any]:
+        # EdGraphPin.cpp / EdGraphNode.cpp, pinned UE5.1 source. Modern
+        # persistent editor packages only; older FString/container layouts
+        # need independent source branches, never a byte-size guess.
+        framework = self.package.custom_version(GUID_FRAMEWORK)
+        release = self.package.custom_version(GUID_RELEASE)
+        ue5_release = self.package.custom_version(GUID_UE5_RELEASE)
+        if (not 503 <= self.summary.file_version_ue4 <= ver.UE4_AUTOMATIC_VERSION
+                or framework < 31):
+            raise UnsupportedError("EdGraphPinType requires modern persistent FName schema")
+
+        def object_ref() -> dict[str, Any]:
+            index = r.i32()
+            return {"package_index": index,
+                    "object": self.package.object_path(index) if index else None}
+
+        def categories() -> dict[str, Any]:
+            category = self._fname(r).display
+            subcategory = self._fname(r).display
+            return {"category": category, "subcategory": subcategory,
+                    "subcategory_object": object_ref()}
+
+        def real_fixup(value: dict[str, Any]) -> dict[str, Any]:
+            result = dict(value)
+            if ue5_release < 29 and value['category'] in ('float', 'double'):
+                result.update(category='real', subcategory='double')
+            return result
+
+        saved = categories()
+        container = r.u8()
+        if container > 3:
+            raise FormatError("EdGraphPinType has invalid EPinContainerType")
+        saved['container_type'] = ('None', 'Array', 'Set', 'Map')[container]
+        if container == 3:
+            terminal = categories()
+            terminal.update(is_const=r.boolean32(), is_weak_pointer=r.boolean32())
+            terminal['is_uobject_wrapper'] = r.boolean32() if release >= 32 else False
+            saved['value_terminal'] = terminal
+        saved.update(is_reference=r.boolean32(), is_weak_pointer=r.boolean32())
+        saved['member_reference'] = {"parent": object_ref(),
+                                     "name": self._fname(r).display, "guid": r.guid()}
+        saved['is_const'] = r.boolean32()
+        saved['is_uobject_wrapper'] = r.boolean32() if release >= 32 else False
+        saved['serialize_float_as_single_precision'] = (r.boolean32() if ue5_release >= 36
+                                                       else saved['category'] == 'float')
+        if r.position != end:
+            raise UnsupportedError("EdGraphPinType has unsupported persistent editor suffix")
+        loaded = real_fixup(saved)
+        if 'value_terminal' in saved:
+            loaded['value_terminal'] = real_fixup(saved['value_terminal'])
+        if loaded['is_uobject_wrapper'] and saved['category'] not in (
+                'class', 'object', 'interface', 'softclass', 'softobject'):
+            loaded['is_uobject_wrapper'] = False
+        return {"serialized": saved, "ue_editor_loaded": loaded,
+                "format_scope": "modern_persistent_editor_package",
+                "versions": {"framework": framework, "release": release,
+                             "ue5_release": ue5_release}}
 
     def _decode_fixed_item(self, r: BinaryReader, node: TypeNode, end: int, remaining_items: int) -> Any:
         name = node.name
@@ -762,10 +902,59 @@ class PropertyParser:
                 raise FormatError("property parser made no forward progress")
         return {"properties": properties, "terminated": terminated}
 
+    def parse_enum_native(self, decoded: dict[str, Any]) -> dict[str, Any]:
+        """UE5.1 UEnum::Serialize Names + CppForm, never array-index values.
+
+        Scope is package versions 503..522 and CoreObjectVersion >=
+        EnumProperties. Older uint8/sequential forms are rejected explicitly.
+        Native subclass suffixes are retained, not silently consumed.
+        """
+        if decoded.get("class") not in ("Enum", "UserDefinedEnum"):
+            raise UnsupportedError("native enum decoder requires exact UEnum class")
+        # ObjectVersion.h orders ENUM_CLASS_SUPPORT/TIGHTLY_PACKED_ENUMS
+        # before PROPERTY_GUID_IN_PROPERTY_TAG (503). This conservative
+        # bound includes the retained 517..522 packages without guessing
+        # either older native layout.
+        if (not ver.UE4_PROPERTY_GUID_IN_PROPERTY_TAG <= self.summary.file_version_ue4 <= ver.UE4_AUTOMATIC_VERSION
+                or self.package.custom_version(GUID_CORE) < CORE_ENUM_PROPERTIES):
+            raise UnsupportedError("native enum legacy schema requires separate source-version proof")
+        if not decoded.get("property_terminator_found") or decoded.get("object_guid_marker") is None:
+            raise UnsupportedError("native enum UObject prefix is not proven")
+        tail = decoded.get("trailing_native") or {}
+        if not tail or tail.get("size", 0) < 5:
+            raise UnsupportedError("native enum Names/CppForm payload unavailable")
+        export = self.package.exports[decoded["export_index"] - 1]
+        source = Path(export.payload_source or self.package.path)
+        with BinaryReader(source) as reader:
+            start, size = tail["physical_offset"], tail["size"]
+            reader.seek(start)
+            with reader.bounded(start + size):
+                payload = reader.read(size)
+                if hashlib.sha256(payload).hexdigest() != tail["sha256"]:
+                    raise FormatError("native enum serialized payload hash mismatch")
+                reader.seek(start)
+                count = reader.count("native enum names", maximum=100_000)
+                if count * 16 + 1 > reader.limit - reader.position:
+                    raise BoundsError("native enum Names count crosses payload boundary")
+                names = []
+                for _ in range(count):
+                    name = self._fname(reader)
+                    value = reader.i64()
+                    names.append({"name": name.display, "value": value})
+                cpp_form = reader.u8()
+                if cpp_form > 2:
+                    raise UnsupportedError(f"native enum CppForm {cpp_form} is unknown")
+                remaining = self._raw_info(reader, reader.position, reader.limit) if reader.position < reader.limit else None
+        return {"status": "EXACT_NATIVE_ENUM_NAMES_NOT_VISIBILITY_OR_EXECUTION", "names": names,
+                "cpp_form": cpp_form, "native_subclass_suffix": remaining,
+                "physical_offset": start, "sha256": tail["sha256"],
+                "source_rule": "UE5.1 UEnum::Serialize/CoreObjectVersion::EnumProperties=2"}
+
     def parse_export(self, export_index: int) -> dict[str, Any]:
         if not 1 <= export_index <= len(self.package.exports):
             raise FormatError(f"export index {export_index} outside 1..{len(self.package.exports)}")
         export = self.package.exports[export_index - 1]
+        self._export_class = export.class_name
         base = {
             "export_index": export_index,
             "object": self.package.object_path(export_index),
@@ -781,7 +970,13 @@ class PropertyParser:
 
         source = Path(export.payload_source or self.package.path)
         physical = int(export.payload_physical_offset or 0)
-        with BinaryReader(source) as r:
+        # Niagara packages may have thousands of exports. Reopening the same
+        # .uasset per export dominates I/O on Android shared storage. This
+        # package reader is already owned by the caller; bounded() restores
+        # its limit after each export.
+        reader_context = (nullcontext(self.package.reader) if source == self.package.path
+                          else BinaryReader(source))
+        with reader_context as r:
             r.seek(physical)
             end = physical + export.serial_size
             with r.bounded(end):

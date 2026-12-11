@@ -40,6 +40,218 @@ class _Package:
 
 
 class ContainerPropertyTests(unittest.TestCase):
+    def test_edgraph_pin_type_version_branches_preserve_saved_and_editor_loaded(self):
+        from ueassettool.properties import GUID_FRAMEWORK,GUID_RELEASE,GUID_UE5_RELEASE
+        from ueassettool.errors import FormatError,UnsupportedError
+        def payload(category=1,container=0,release=44,ue5_release=33):
+            raw=struct.pack('<5iB',category,0,0,0,0,container)
+            if container==3:
+                raw+=struct.pack('<7i',category,0,0,0,0,1,0)
+                if release>=32:raw+=struct.pack('<i',1)
+            raw+=struct.pack('<3i',1,0,0)+struct.pack('<2i',0,0)+bytes(16)+struct.pack('<i',0)
+            if release>=32:raw+=struct.pack('<i',1)
+            if ue5_release>=36:raw+=struct.pack('<i',1)
+            return raw
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'pin.bin'
+            for release,ue5_release,container in ((22,-1,0),(44,33,0),(44,36,0),(44,33,3)):
+                package=_Package(custom_versions={GUID_FRAMEWORK:37,GUID_RELEASE:release,GUID_UE5_RELEASE:ue5_release})
+                package.names=('None','float')
+                raw=payload(release=release,ue5_release=ue5_release,container=container)
+                path.write_bytes(raw)
+                with BinaryReader(path) as reader:
+                    result=PropertyParser(package)._decode_struct(reader,TypeNode('StructProperty',[TypeNode('EdGraphPinType')]),len(raw))
+                self.assertEqual(result['serialized']['category'],'float')
+                self.assertEqual(result['ue_editor_loaded']['category'],'real' if ue5_release<29 else 'float')
+                self.assertFalse(result['ue_editor_loaded']['is_uobject_wrapper'])
+                self.assertEqual(result['serialized']['is_uobject_wrapper'],release>=32)
+                self.assertIsNone(result['serialized']['subcategory_object']['object'])
+                self.assertTrue(result['serialized']['serialize_float_as_single_precision'])
+                if container==3:
+                    self.assertEqual(result['serialized']['value_terminal']['category'],'float')
+            package=_Package(custom_versions={GUID_FRAMEWORK:37,GUID_RELEASE:44,GUID_UE5_RELEASE:33})
+            package.names=('None','float')
+            for raw,error in ((payload(container=4),FormatError),(payload()+bytes(4),UnsupportedError)):
+                path.write_bytes(raw)
+                with BinaryReader(path) as reader:
+                    with self.assertRaises(error):
+                        PropertyParser(package)._decode_struct(reader,TypeNode('StructProperty',[TypeNode('EdGraphPinType')]),len(raw))
+            package.custom_versions[GUID_FRAMEWORK]=30
+            path.write_bytes(payload())
+            with BinaryReader(path) as reader:
+                with self.assertRaises(UnsupportedError):
+                    PropertyParser(package)._decode_struct(reader,TypeNode('StructProperty',[TypeNode('EdGraphPinType')]),len(payload()))
+                self.assertEqual(reader.position,0)
+
+    def test_per_platform_float_uses_native_map_not_tagged_map_replacement(self):
+        from ueassettool.errors import BoundsError,UnsupportedError
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"platform.bin"
+            for raw, cooked, overrides in (
+                    (struct.pack('<if',1,0.5),True,[]),
+                    (struct.pack('<ifi',0,0.25,0),False,[]),
+                    (struct.pack('<ifiiif',0,0.25,1,1,0,0.75),False,[dict(platform='InputPin',value=0.75)])):
+                path.write_bytes(raw)
+                with BinaryReader(path) as reader:
+                    got = PropertyParser(_Package())._decode_struct(reader,TypeNode('StructProperty',[TypeNode('PerPlatformFloat')]),len(raw))
+                self.assertEqual(got['cooked'],cooked)
+                self.assertEqual(got['overrides'],overrides)
+            for raw,error in ((struct.pack('<ifi',0,0.25,99),BoundsError),
+                               (struct.pack('<ifi',1,0.25,0),UnsupportedError)):
+                path.write_bytes(raw)
+                with BinaryReader(path) as reader:
+                    with self.assertRaises(error):
+                        PropertyParser(_Package())._decode_struct(reader,TypeNode('StructProperty',[TypeNode('PerPlatformFloat')]),len(raw))
+
+    def test_user_redirect_schema_is_bound_to_exact_nested_struct_not_system_or_name(self):
+        package = _Package(ue5=1000)
+        package.names = ("StructProperty",)
+        raw = struct.pack("<4i",0,0,0,0)
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"map_tag.bin"
+            path.write_bytes(raw)
+            for owner, name, expected in (
+                    ("NiagaraUserRedirectionParameterStore","UserParameterRedirects","NiagaraVariable"),
+                    ("NiagaraSystem","UserParameterRedirects",None),
+                    ("Unrelated","UserParameterRedirects",None),
+                    ("NiagaraUserRedirectionParameterStore","Unrelated",None)):
+                parser = PropertyParser(package)
+                parser._struct_context = owner
+                with BinaryReader(path) as reader:
+                    node,_ = parser._legacy_type(reader,"MapProperty",name)
+                self.assertEqual([p.parameters[0].name if p.parameters else None for p in node.parameters],[expected,expected])
+            parser._struct_context = "outer"
+            from unittest.mock import patch
+            with patch.object(parser,"_decode_struct_payload",side_effect=ValueError("probe")):
+                with BinaryReader(path) as reader:
+                    with self.assertRaises(ValueError):
+                        parser._decode_struct(reader,TypeNode("StructProperty",[TypeNode("Inner")]),len(raw))
+            self.assertEqual(parser._struct_context,"outer")
+
+    def test_native_enum_retains_authored_values_and_subclass_suffix(self):
+        import hashlib
+        from ueassettool.properties import GUID_CORE
+        from ueassettool.errors import UnsupportedError
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "enum.bin"
+            # Deliberately sparse/negative values: order is not the value.
+            raw = struct.pack("<iiiqiiqB",2,1,0,-5,2,0,37,2) + b"extra"
+            path.write_bytes(raw)
+            package = _Package(custom_versions={GUID_CORE:4})
+            package.path = path
+            package.exports = [SimpleNamespace(payload_source=str(path))]
+            decoded = dict(export_index=1, **{'class':'UserDefinedEnum'},
+                           property_terminator_found=True,object_guid_marker={'has_guid':False},
+                           trailing_native=dict(physical_offset=0,size=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
+            parser = PropertyParser(package)
+            result = parser.parse_enum_native(decoded)
+            self.assertEqual(result['names'],[dict(name='InputPin',value=-5),dict(name='Keys',value=37)])
+            self.assertEqual(result['cpp_form'],2)
+            self.assertEqual(result['native_subclass_suffix']['size'],5)
+            package.summary.file_version_ue4 = 517
+            self.assertEqual(parser.parse_enum_native(decoded)['names'],result['names'])
+            package.custom_versions[GUID_CORE] = 1
+            with self.assertRaisesRegex(UnsupportedError,'legacy schema'):
+                parser.parse_enum_native(decoded)
+
+    def test_native_enum_rejects_bad_hash_count_and_cpp_form(self):
+        import hashlib
+        from ueassettool.properties import GUID_CORE
+        from ueassettool.errors import BoundsError,FormatError,UnsupportedError
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "enum.bin"
+            package = _Package(custom_versions={GUID_CORE:4})
+            package.path = path
+            package.exports = [SimpleNamespace(payload_source=str(path))]
+            for raw,error in ((struct.pack('<iB',100,2),BoundsError),
+                               (struct.pack('<iB',0,255),UnsupportedError)):
+                path.write_bytes(raw)
+                decoded = dict(export_index=1, **{'class':'UserDefinedEnum'},property_terminator_found=True,
+                    object_guid_marker={'has_guid':False},trailing_native=dict(physical_offset=0,size=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
+                with self.assertRaises(error):PropertyParser(package).parse_enum_native(decoded)
+                decoded['trailing_native']['sha256'] = '0'*64
+                with self.assertRaisesRegex(FormatError,'hash mismatch'):
+                    PropertyParser(package).parse_enum_native(decoded)
+
+    def test_box_native_order_width_and_raw_validity_are_preserved(self):
+        from ueassettool.errors import UnsupportedError
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "box.bin"
+            for ue5, name, fmt in ((1008,"Box","d"),(1001,"Box","f"),
+                                    (1008,"Box3f","f"),(1008,"Box3d","d")):
+                raw = struct.pack("<6"+fmt+"B", -3., -2., -1., 4., 5., 6., 255)
+                path.write_bytes(raw)
+                with BinaryReader(path) as reader:
+                    got = PropertyParser(_Package(ue5=ue5))._decode_struct(
+                        reader,TypeNode("StructProperty",[TypeNode(name)]),len(raw))
+                    self.assertEqual(reader.position,len(raw))
+                    self.assertEqual(got['min'],dict(x=-3.,y=-2.,z=-1.))
+                    self.assertEqual(got['max'],dict(x=4.,y=5.,z=6.))
+                    self.assertEqual(got['is_valid'],255)  # uint8, not a guessed boolean32
+                with BinaryReader(path) as reader:
+                    with self.assertRaises(UnsupportedError):
+                        PropertyParser(_Package(ue5=ue5))._decode_struct(
+                            reader,TypeNode("StructProperty",[TypeNode(name)]),len(raw)-1)
+                    self.assertEqual(reader.position,0)
+
+    def test_pre_lwc_vector2_and_vector4_decode_only_legacy_short_width(self):
+        from ueassettool.errors import UnsupportedError
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "vectors.bin"
+            for name, count in (("Vector2D",2),("Vector4",4)):
+                raw = struct.pack("<"+str(count)+"f", *range(count))
+                path.write_bytes(raw)
+                with BinaryReader(path) as reader:
+                    got = PropertyParser(_Package(ue5=1001))._decode_struct(
+                        reader,TypeNode("StructProperty",[TypeNode(name)]),len(raw))
+                    self.assertEqual(list(got.values()),list(range(count)))
+                    self.assertEqual(reader.position,len(raw))
+                with BinaryReader(path) as reader:
+                    with self.assertRaisesRegex(UnsupportedError,"modern LWC"):
+                        PropertyParser(_Package(ue5=1008))._decode_struct(
+                            reader,TypeNode("StructProperty",[TypeNode(name)]),len(raw))
+                    self.assertEqual(reader.position,0)
+
+    def test_real_niagara_map_get_default_guids_are_decoded_not_inferred(self):
+        from ueassettool.contracts import export_niagara_contract
+        from ueassettool.module_graph import compile_graph_contract
+        root = Path("/storage/emulated/0/Download/SOLUM_VFX_DONORS")
+        for version in ("ue50", "ue51"):
+            path = root / (version + "_builtin_selected/Modules/Spawn/Initialization/"
+                           "V2/InitializeParticle.uasset")
+            if not path.is_file():
+                self.skipTest("pinned Initialize V2 source unavailable")
+            contract = export_niagara_contract(path)
+            graph = compile_graph_contract(contract,
+                "/Niagara/Modules/Spawn/Initialization/V2/InitializeParticle.InitializeParticle",
+                "80093910-437b53c3-f4abfba3-c3df178b")
+            self.assertEqual(sum(len(n.get("default_pin_bindings", {}))
+                                 for n in graph["nodes"]), 45)
+            for node in graph["nodes"]:
+                pins = {p["id"]: p for p in node["pins"]}
+                for output, default in node.get("default_pin_bindings", {}).items():
+                    self.assertEqual(pins[output]["direction"], "output")
+                    self.assertEqual(pins[default]["direction"], "input")
+                    self.assertEqual(pins[output]["type"], pins[default]["type"])
+
+    def test_reflected_guid_map_does_not_apply_to_unrelated_classes(self):
+        package = _Package(ue5=1000)
+        package.names = ("StructProperty",)
+        raw = struct.pack("<4i", 0, 0, 0, 0)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy_types.bin"
+            path.write_bytes(raw)
+            for owner, name, expected in (
+                    ("NiagaraNodeParameterMapGet", "PinOutputToPinDefaultPersistentId", "Guid"),
+                    ("Unrelated", "PinOutputToPinDefaultPersistentId", None),
+                    ("NiagaraNodeParameterMapGet", "Unrelated", None)):
+                parser = PropertyParser(package)
+                parser._export_class = owner
+                with BinaryReader(path) as reader:
+                    node, metadata = parser._legacy_type(reader, "MapProperty", name)
+                self.assertEqual([p.parameters[0].name if p.parameters else None
+                                  for p in node.parameters], [expected, expected])
+
     def test_transform3f_and_transform3d_consume_exact_serialized_widths(self) -> None:
         transform3f = struct.pack("<10f", *(float(value) for value in range(10)))
         transform3d = struct.pack("<10d", *(float(value) for value in range(10)))

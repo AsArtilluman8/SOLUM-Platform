@@ -18,7 +18,8 @@ class UnrealPackage:
     unsupported native serialization can never masquerade as a decoded value.
     """
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, hash_export_payloads: bool = True,
+                 read_dependency_maps: bool = True):
         self.path = Path(path)
         self.issues: list[dict[str, Any]] = []
         self.reader = BinaryReader(self.path)
@@ -29,11 +30,13 @@ class UnrealPackage:
             self.soft_object_paths = self._read_soft_object_paths()
             self.imports = self._read_imports()
             self.exports = self._read_exports()
-            self._resolve_exports()
+            self._resolve_exports(hash_export_payloads=hash_export_payloads)
             self.soft_package_references = self._read_soft_package_references()
-            self.depends_map = self._read_depends_map()
-            self.preload_dependencies = self._read_preload_dependencies()
-            self._resolve_preload_dependencies()
+            self.dependency_maps_loaded = read_dependency_maps
+            self.depends_map = self._read_depends_map() if read_dependency_maps else None
+            self.preload_dependencies = self._read_preload_dependencies() if read_dependency_maps else None
+            if read_dependency_maps:
+                self._resolve_preload_dependencies()
         except Exception:
             self.reader.close()
             raise
@@ -542,7 +545,7 @@ class UnrealPackage:
         parent = self.object_path(obj.outer_index, seen) if obj.outer_index else self.summary.package_name
         return f"{parent}.{obj.object_name.display}" if parent else obj.object_name.display
 
-    def _resolve_exports(self) -> None:
+    def _resolve_exports(self, *, hash_export_payloads: bool = True) -> None:
         for i, item in enumerate(self.exports, 1):
             item.class_name = self.resolve_index_name(item.class_index)
             item.outer_path = self.object_path(item.outer_index) if item.outer_index else self.summary.package_name
@@ -590,6 +593,8 @@ class UnrealPackage:
                 "size": item.serial_size,
                 "required": str(sidecar),
             })
+        if not hash_export_payloads:
+            return
         for item in self.exports:
             if item.payload_availability not in ("available", "empty"):
                 continue

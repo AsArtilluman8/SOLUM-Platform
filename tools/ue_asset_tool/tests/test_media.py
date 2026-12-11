@@ -4,6 +4,8 @@ import zlib
 
 from ueassettool.errors import FormatError
 from ueassettool.media import (
+    _normalize_texture_source_png,
+    _texture_sampling_contract,
     _decode_uedelta_bgra8, _decode_uedelta_texture_source, _uedelta_view_rectangles,
     _encode_source_hdr, _encode_source_npy, blake3_digest,
     _ogg_crc32, _verify_recovered_compressed_buffer_payload,
@@ -17,6 +19,81 @@ def png_chunk(kind: bytes, payload: bytes) -> bytes:
 
 
 class MediaTests(unittest.TestCase):
+    def test_ue51_internal_bgra_png_is_not_a_ready_rgba_resource(self):
+        # UE Compress stores BGRA bytes as PNG RGBA; the decoder must restore
+        # display RGB. Distinct R/B and nonopaque A catch no-op and alpha damage.
+        ihdr=struct.pack('>IIBBBBB',2,1,8,6,0,0,0)
+        source=(b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',ihdr)
+            +png_chunk(b'IDAT',zlib.compress(bytes([0,8,16,240,64,9,17,200,255])))
+            +png_chunk(b'IEND',b''))
+        from PIL import Image
+        import io
+        result,receipt=_normalize_texture_source_png(source,'TSF_BGRA8',5,1)
+        pixels=list(Image.open(io.BytesIO(result)).get_flattened_data())
+        self.assertEqual(pixels,[(240,16,8,64),(200,17,9,255)])
+        self.assertEqual(receipt['transform'],'UE51_INTERNAL_PNG_BGRA8_RB_TO_RGBA')
+        self.assertEqual(_normalize_texture_source_png(source,'TSF_RGBA16',5,1),(source,None))
+        with self.assertRaisesRegex(Exception,'PNG_BGRA_SOURCE_VERSION_UNVERIFIED'):
+            _normalize_texture_source_png(source,'TSF_BGRA8',5,7)
+
+    def test_internal_png_rb_normalization_preserves_all_five_filter_modes(self):
+        from PIL import Image
+        import io
+        rows=[bytes([8,16,240,64,9,17,200,255]),bytes([32,48,128,80,64,96,160,200])]
+        for mode in range(5):
+            scan=bytearray();previous=bytes(8)
+            for raw in rows:
+                scan.append(mode)
+                for x, value in enumerate(raw):
+                    left=raw[x-4] if x>=4 else 0
+                    up=previous[x];ul=previous[x-4] if x>=4 else 0
+                    p=left+up-ul;dist=[abs(p-left),abs(p-up),abs(p-ul)]
+                    paeth=(left,up,ul)[dist.index(min(dist))]
+                    predictor=(0,left,up,(left+up)//2,paeth)[mode]
+                    scan.append((value-predictor)&255)
+                previous=raw
+            source=(b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',struct.pack('>IIBBBBB',2,2,8,6,0,0,0))
+                +png_chunk(b'IDAT',zlib.compress(scan))+png_chunk(b'IEND',b''))
+            result,_=_normalize_texture_source_png(source,'TSF_BGRA8',5,1)
+            self.assertEqual(list(Image.open(io.BytesIO(result)).get_flattened_data()),
+                [(240,16,8,64),(200,17,9,255),(128,48,32,80),(160,96,64,200)])
+
+    def test_ue51_curve_atlas_sampling_uses_its_own_constructor_not_texture2d(self):
+        d=_texture_sampling_contract({},5,1,'CurveLinearColorAtlas')
+        self.assertEqual(d['color_space'],'LINEAR_DATA')
+        self.assertEqual(d['address_u'],'CLAMP')
+        self.assertEqual(d['address_v'],'CLAMP')
+        self.assertEqual(d['filter'],'LINEAR')
+        self.assertEqual(d['filter_state'],'SOURCE_BILINEAR_PHYSICAL_UNVERIFIED')
+        tagged=_texture_sampling_contract({'SRGB':True,'AddressY':'TA_Mirror','Filter':'TF_Nearest'},
+                                          5,1,'CurveLinearColorAtlas')
+        self.assertEqual(tagged['color_space'],'SRGB_COLOR')
+        self.assertEqual(tagged['address_v'],'MIRROR')
+        self.assertNotIn('filter',tagged)
+        self.assertIsNone(_texture_sampling_contract({},5,0,'CurveLinearColorAtlas')['color_space'])
+
+    def test_ue51_texture_sampling_preserves_tagged_and_constructor_defaults(self) -> None:
+        default = _texture_sampling_contract({}, 5, 1, "Texture2D")
+        self.assertEqual(default["color_space"], "SRGB_COLOR")
+        self.assertEqual(default["address_u"], "REPEAT")
+        self.assertEqual(default["address_v"], "REPEAT")
+        self.assertEqual(default["color_space_basis"], "UE5.1_TEXTURE2D_CONSTRUCTOR_DEFAULT")
+        tagged = _texture_sampling_contract(
+            {"SRGB": False, "AddressX": "TA_Clamp", "AddressY": "TA_Mirror"},
+            5, 1, "Texture2D")
+        self.assertEqual(tagged["color_space"], "LINEAR_DATA")
+        self.assertEqual(tagged["address_u"], "CLAMP")
+        self.assertEqual(tagged["address_v"], "MIRROR")
+        self.assertEqual(tagged["color_space_basis"], "TAGGED_PROPERTY")
+        ue50=_texture_sampling_contract({},5,0,'Texture2D')
+        self.assertEqual(ue50['color_space'],'SRGB_COLOR')
+        self.assertEqual(ue50['address_u'],'REPEAT')
+        self.assertEqual(ue50['address_v'],'REPEAT')
+        self.assertEqual(ue50['color_space_basis'],'UE5.0_TEXTURE2D_CONSTRUCTOR_DEFAULT')
+        self.assertIsNone(_texture_sampling_contract({},5,2,'Texture2D')['color_space'])
+        self.assertIsNone(_texture_sampling_contract({"AddressX": "TA_Unknown"}, 5, 1,
+                                                      "Texture2D")["address_u"])
+
     def test_recovered_payload_requires_full_serialized_hash_and_size(self) -> None:
         raw = b"exact recovered TextureSource bytes"
         expected = blake3_digest(raw).hex()

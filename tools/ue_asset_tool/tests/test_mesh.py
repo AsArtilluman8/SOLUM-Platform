@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ueassettool.errors import BoundsError
-from ueassettool.mesh import mesh_description_to_glb, parse_mesh_description, validate_glb
+from ueassettool.errors import BoundsError, FormatError
+from ueassettool.mesh import mesh_description_to_glb, parse_mesh_description, validate_glb, source_mesh_build_settings
 from ueassettool.trailer import FOOTER_TAG, HEADER_TAG, PACKAGE_TAG, read_package_trailer
 
 
@@ -48,7 +48,14 @@ def container(name: str, valid: list[bool], attributes: list[bytes]) -> bytes:
     return fstring(name) + bit_array(valid) + struct.pack("<ii", len(valid), len(attributes)) + b"".join(attributes)
 
 
-def triangle_mesh_description() -> bytes:
+def multichannel_container(name: str, channels: list[tuple[list[bool], list[bytes]]]) -> bytes:
+    return fstring(name) + struct.pack("<i", len(channels)) + b"".join(
+        bit_array(valid)[4:] + struct.pack("<ii", len(valid), len(attributes)) + b"".join(attributes)
+        for valid, attributes in channels
+    )
+
+
+def triangle_mesh_description(*, reverse_winding: bool = False) -> bytes:
     vertices = container("Vertices", [True] * 3, [attribute(
         "Position", 1, 1, [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (0.0, 100.0, 0.0)], (0.0, 0.0, 0.0)
     )])
@@ -62,7 +69,8 @@ def triangle_mesh_description() -> bytes:
     ])
     triangles = container("Triangles", [True], [
         # UE left-handed winding that agrees with the serialized +Z normal.
-        attribute("VertexInstanceIndex", 4, 3, [0, 2, 1], -1, flags=16),
+        attribute("VertexInstanceIndex", 4, 3,
+                  [0, 1, 2] if reverse_winding else [0, 2, 1], -1, flags=16),
         attribute("PolygonGroupIndex", 4, 1, [0], -1, flags=16),
     ])
     groups = container("PolygonGroups", [True], [name_attribute("ImportedMaterialSlotName", ["TestMaterial"])])
@@ -71,6 +79,51 @@ def triangle_mesh_description() -> bytes:
 
 
 class MeshTests(unittest.TestCase):
+    def test_source_build_settings_never_certify_raw_mesh_as_render_data(self):
+        self.assertEqual(source_mesh_build_settings({})['status'], 'SOURCE_MODELS_UNAVAILABLE')
+        model = {'terminated': True, 'properties': [
+            {'name': 'StaticMeshDescriptionBulkData', 'value': {'package_index': 8}},
+            {'name': 'BuildSettings', 'decode_status': 'decoded', 'raw': {'sha256': 'a'*64},
+             'value': {'terminated': True, 'properties': [
+                 {'name': 'bRecomputeTangents', 'decode_status': 'decoded', 'value': True},
+                 {'name': 'bUseMikkTSpace', 'decode_status': 'decoded', 'value': False},
+                 {'name': 'UnknownInput', 'decode_status': 'raw', 'value': None}]}}]}
+        source = {'properties': [{'name': 'SourceModels', 'decode_status': 'decoded',
+                  'raw': {'sha256': 'b'*64}, 'value': {'count': 1, 'items': [model]}}]}
+        result = source_mesh_build_settings(source)
+        self.assertFalse(result['render_data_certified'])
+        self.assertIs(result['lods'][0]['fields']['bRecomputeTangents'], True)
+        self.assertIs(result['lods'][0]['fields']['bUseMikkTSpace'], False)
+        self.assertEqual(result['lods'][0]['unavailable_fields'], ['UnknownInput'])
+        self.assertEqual(result['lods'][0]['bulk_reference'], {'package_index': 8})
+        model['terminated'] = False
+        self.assertEqual(source_mesh_build_settings(source)['lods'][0]['fields'], {})
+
+    def test_multiple_mesh_element_channels_are_parsed_not_mistaken_for_marker(self) -> None:
+        original = triangle_mesh_description()
+        single = container("UVs", [], [])
+        multiple = multichannel_container("UVs", [([], []), ([True, False], [])])
+        mesh = parse_mesh_description(original.replace(single, multiple, 1))
+        self.assertEqual(mesh.summary()["containers"]["UVs"]["element_channels"], 2)
+        self.assertEqual(mesh.extra_channels["UVs"][0].valid, [True, False])
+
+    def test_explicit_vfx_override_preserves_authored_winding_despite_inverted_normals(self) -> None:
+        mesh = parse_mesh_description(triangle_mesh_description(reverse_winding=True))
+        source = {"object_name": "UnlitVfxCard", "status": "VERIFIED"}
+        with self.assertRaisesRegex(FormatError, "winding disagrees"):
+            mesh_description_to_glb(mesh, source=source)
+        try:
+            glb, report = mesh_description_to_glb(
+                mesh, source=source, allow_inverted_face_normals=True)
+        except (TypeError, FormatError) as exc:
+            self.fail("explicit authored-winding preservation was rejected: " + str(exc))
+        self.assertEqual(report["inverted_face_normal_triangles"], 1)
+        self.assertLess(report["face_normal_alignment_min"], 0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "authored-winding.glb"
+            path.write_bytes(glb)
+            self.assertEqual(validate_glb(path)["status"], "VERIFIED")
+
     def test_mesh_description_to_valid_glb(self) -> None:
         mesh = parse_mesh_description(triangle_mesh_description())
         glb, report = mesh_description_to_glb(mesh, source={"object_name": "Triangle", "status": "VERIFIED"})

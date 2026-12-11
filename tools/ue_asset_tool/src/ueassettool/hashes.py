@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import struct
+import ctypes
+import os
+from functools import lru_cache
 
 try:
     from blake3 import blake3 as _native_blake3
@@ -124,12 +127,7 @@ def _parent_output(left: tuple[int, ...], right: tuple[int, ...]) -> _Output:
     return _Output(_IV, left + right, 0, 64, _PARENT)
 
 
-def blake3_digest(data: bytes, length: int = 32) -> bytes:
-    """Return an unkeyed BLAKE3 digest, with a strict portable fallback."""
-    if length < 0:
-        raise ValueError("negative BLAKE3 output length")
-    if _native_blake3 is not None:
-        return _native_blake3(data).digest(length=length)
+def _portable_blake3_digest(data: bytes, length: int) -> bytes:
     chunk_count = max(1, (len(data) + 1023) // 1024)
     stack: list[tuple[int, ...]] = []
     for chunk_index in range(chunk_count - 1):
@@ -145,3 +143,36 @@ def blake3_digest(data: bytes, length: int = 32) -> bytes:
     for left in reversed(stack):
         output = _parent_output(left, output.chaining_value())
     return output.root_bytes(length)
+
+
+@lru_cache(maxsize=1)
+def _verified_helper():
+    path = os.environ.get("UEASSET_BLAKE3_HELPER")
+    if not path:
+        return None
+    library = ctypes.CDLL(path)
+    function = library.solum_blake3_32
+    function.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_ubyte))
+    function.restype = ctypes.c_int
+
+    def digest(data: bytes) -> bytes:
+        target = (ctypes.c_ubyte * 32)()
+        if function(data, len(data), target) != 0:
+            raise ValueError("BLAKE3_HELPER_FAILED")
+        return bytes(target)
+
+    # Reject an incompatible or corrupt binary before trusting source payloads.
+    for sample in (b"", b"abc", b"a" * 1025, b"b" * 5000):
+        if digest(sample) != _portable_blake3_digest(sample, 32):
+            raise ValueError("BLAKE3_HELPER_SELF_TEST_MISMATCH")
+    return digest
+
+
+def blake3_digest(data: bytes, length: int = 32) -> bytes:
+    """Return unkeyed BLAKE3; optional scalar helper must match portable vectors."""
+    if length < 0:
+        raise ValueError("negative BLAKE3 output length")
+    if _native_blake3 is not None:
+        return _native_blake3(data).digest(length=length)
+    helper = _verified_helper() if length == 32 else None
+    return helper(data) if helper is not None else _portable_blake3_digest(data, length)

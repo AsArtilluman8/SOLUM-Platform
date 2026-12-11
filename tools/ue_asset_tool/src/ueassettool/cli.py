@@ -23,6 +23,13 @@ from .media import export_media
 from .map import MapContractBuilder, build_map_gate, inventory_maps
 from .source import PackageIndex, prepare_source_roots
 from .refine import refine_existing_map_gate, refresh_refinement_reports
+from .curve_lut import compile_curve_lut
+from .lowering_coverage import audit_contracts
+from .import_preflight import preflight
+from .material_plan import plan_material
+from .vfx_pipeline import import_vfx
+from .blueprint_actor_plan import plan_vfx_actor
+from .binding_plan import plan_owner_timeline_bindings, plan_owner_material_scalar_bindings, plan_owner_execution_routes
 
 
 def _json_dump(data: object, path: str | None) -> None:
@@ -77,6 +84,10 @@ def build_parser() -> argparse.ArgumentParser:
     mesh.add_argument("-o", "--output", required=True)
     mesh.add_argument("--manifest", help="write mesh/export verification JSON")
     mesh.add_argument("--max-output", type=int, default=2 * 1024 * 1024 * 1024)
+    mesh.add_argument("--allow-inverted-face-normals", action="store_true",
+                      help="preserve authored winding for verified unlit VFX meshes even when normals disagree")
+    mesh.add_argument("--allow-unlit-invalid-tangents", action="store_true",
+                      help="omit invalid tangents only after separately certifying unlit material use")
     glb = sub.add_parser("validate-glb", help="validate GLB structure, chunk and buffer bounds")
     glb.add_argument("glb")
     verify = sub.add_parser("verify", help="verify package ranges, companions and package trailer")
@@ -129,12 +140,108 @@ def build_parser() -> argparse.ArgumentParser:
         contract = sub.add_parser(command, help=help_text)
         contract.add_argument("asset")
         contract.add_argument("-o", "--output")
+    actor = sub.add_parser("plan-vfx-actor", help="decode Blueprint VFX components and expose execution gaps")
+    actor.add_argument("asset", help="source Blueprint .uasset")
+    actor.add_argument("-o", "--output")
+    owner = sub.add_parser("bind-owner-timelines", help="transfer accepted saved owner tracks; no asset reexport or gameplay launch")
+    owner.add_argument("ledger", help="current source behavior requirements JSON")
+    owner.add_argument("-o", "--output", required=True)
+    execution = sub.add_parser("bind-owner-execution", help="transfer exact owner exec routes; current native handlers required")
+    execution.add_argument("ledger", help="current source behavior requirements JSON")
+    execution.add_argument("-o", "--output", required=True)
+    owner_material = sub.add_parser("bind-owner-material-scalars", help="join saved owner MID members to live kernel metadata; no renderer admission")
+    owner_material.add_argument("owners", help="admitted owner timeline bindings JSON")
+    owner_material.add_argument("kernels", help="source material kernels JSON")
+    owner_material.add_argument("-o", "--output", required=True)
+    lut = sub.add_parser("compile-curve-lut", help="sample verified RichCurve; does not claim runtime binding")
+    lut.add_argument("contract")
+    lut.add_argument("--samples", type=int, default=256)
+    lut.add_argument("--start", type=float, default=0.0)
+    lut.add_argument("--end", type=float, default=1.0)
+    lut.add_argument("--empty-default", type=float)
+    lut.add_argument("--clamp-endpoints", action="store_true")
+    lut.add_argument("--sampling", choices=("inclusive", "ue51_atlas"), default="inclusive")
+    lut.add_argument("-o", "--output", required=True)
+    coverage = sub.add_parser("audit-lowering", help="inventory supplied contracts without confusing decoding with execution")
+    coverage.add_argument("contracts", nargs="+")
+    coverage.add_argument("-o", "--output", required=True)
+    pre = sub.add_parser("preflight-vfx", help="discover decoded-contract dependencies and group all lowering blockers")
+    pre.add_argument("root")
+    pre.add_argument("--contracts-dir", required=True)
+    pre.add_argument("-o", "--output", required=True)
+    mp = sub.add_parser("plan-material", help="trace active output graph with exact instance overrides")
+    mp.add_argument("material")
+    mp.add_argument("--instance")
+    mp.add_argument("-o", "--output", required=True)
+    pipeline = sub.add_parser("import-vfx", help="resume one UE Niagara package or decoded contract; incomplete execution blocks publication")
+    pipeline.add_argument("root", help="Niagara .uasset or decoded source-contract JSON")
+    pipeline.add_argument("--contracts-dir", help="optional predecoded contract root for JSON input; raw .uasset resolves its own /Game material family")
+    pipeline.add_argument("--output-dir", required=True)
+    pipeline.add_argument("--source-mount", action="append", default=[], metavar="NAME=DIR",
+                          help="explicit UE content mount (for example Niagara=/path/to/Niagara/Content)")
+    pipeline.add_argument("--scene-depth-handoff", choices=["opaque-color-copy"],
+                          help="compile host DepthFade programs for an explicitly available current opaque-depth handoff; runtime remains blocked")
+    pipeline.add_argument("--source-material-bindings", help="retained renderer reconciliation JSON; requires explicit source stream opt-in")
+    pipeline.add_argument("--source-material-stream", choices=["indexed39"],
+                          help="source Mesh/Sprite material transport; host compilation does not certify runtime/parity")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "import-vfx":
+            mount_roots = {}
+            for entry in args.source_mount:
+                name, separator, directory = entry.partition("=")
+                if not separator or not name or not directory or name in mount_roots:
+                    raise UEAssetError("IMPORT_SOURCE_MOUNT_ARGUMENT_INVALID")
+                mount_roots[name] = directory
+            scene_depth_contract = ({"source": "FULL_RES_CURRENT_OPAQUE_COLOR_COPY",
+                                     "ue_mobile_depth_clamp": True}
+                                    if args.scene_depth_handoff == "opaque-color-copy" else None)
+            source_material_bundle=None
+            material_stream_contract=None
+            if bool(args.source_material_bindings) != bool(args.source_material_stream):
+                raise UEAssetError('IMPORT_SOURCE_MATERIAL_BINDINGS_AND_STREAM_REQUIRED')
+            if args.source_material_bindings:
+                from .material_kernel import SOURCE_INDEXED_MATERIAL_STREAM
+                document=json.loads(Path(args.source_material_bindings).read_text(encoding='utf-8'))
+                source_material_bundle=document.get('current_material_dataset_bundle')
+                if not isinstance(source_material_bundle,dict):
+                    raise UEAssetError('IMPORT_CURRENT_SOURCE_MATERIAL_DATASET_BUNDLE_REQUIRED')
+                material_stream_contract=SOURCE_INDEXED_MATERIAL_STREAM
+            result = import_vfx(args.root, args.contracts_dir or str(Path(args.root).parent),
+                                args.output_dir, scene_depth_contract=scene_depth_contract,
+                                mount_roots=mount_roots,source_material_bundle=source_material_bundle,
+                                material_stream_contract=material_stream_contract)
+            _json_dump({k: result[k] for k in ("status", "cache_hit", "active_renderer_count", "material_plans",
+                        "material_kernels_lowered", "primary_material_blockers", "primary_backend_blockers", "pending_stages",
+                        "texture_resource_count", "texture_resource_verified", "texture_resource_blockers",
+                        "texture_runtime_upload_obligations",
+                        "material_program_count", "material_program_compiled", "material_program_blockers",
+                        "material_dependency_count", "material_dependency_verified", "material_dependency_blockers",
+                        "motion_stage_count", "motion_binding_blockers",
+                        "motion_additional_semantic_obligations",
+                        "bundle_published", "ready_for_capture")}, None)
+            return 3 if result["status"] == "BLOCKED" else 0
+        if args.command == "plan-material":
+            _json_dump(plan_material(json.loads(Path(args.material).read_text()),
+                                    json.loads(Path(args.instance).read_text()) if args.instance else None), args.output)
+            return 3
+        if args.command == "preflight-vfx":
+            _json_dump(preflight(args.root, args.contracts_dir), args.output)
+            return 3
+        if args.command == "audit-lowering":
+            _json_dump(audit_contracts(args.contracts), args.output)
+            return 3  # Intentional: no automatic execution promotion from decoded data.
+        if args.command == "compile-curve-lut":
+            contract = json.loads(Path(args.contract).read_text(encoding="utf-8"))
+            data = compile_curve_lut(contract, samples=args.samples, start=args.start, end=args.end,
+                                     empty_default=args.empty_default, clamp_endpoints=args.clamp_endpoints,
+                                     sampling=args.sampling)
+            _json_dump(data, args.output)
+            return 0
         if args.command == "inspect":
             with UnrealPackage(args.asset) as package:
                 data = package.inspect_dict()
@@ -192,7 +299,9 @@ def main(argv: list[str] | None = None) -> int:
             _json_dump(data, args.manifest)
             return 0
         if args.command == "export-mesh":
-            data = export_static_mesh(args.asset, args.output, max_output=args.max_output)
+            data = export_static_mesh(args.asset, args.output, max_output=args.max_output,
+                                      allow_inverted_face_normals=args.allow_inverted_face_normals,
+                                      allow_unlit_invalid_tangents=args.allow_unlit_invalid_tangents)
             data["glb_validation"] = validate_glb(args.output)
             _json_dump(data, args.manifest)
             return 0
@@ -263,6 +372,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "export-blueprint":
             _json_dump(export_blueprint_contract(args.asset), args.output)
             return 0
+        if args.command == "plan-vfx-actor":
+            _json_dump(plan_vfx_actor(export_blueprint_contract(args.asset, components_only=True)), args.output)
+            return 0
+        if args.command == "bind-owner-timelines":
+            ledger=json.loads(Path(args.ledger).read_text(encoding="utf-8"))
+            _json_dump(plan_owner_timeline_bindings(
+                ledger["stage2_warrior_owner_semantic_program_v1"]),args.output)
+            return 0
+        if args.command == "bind-owner-execution":
+            ledger=json.loads(Path(args.ledger).read_text(encoding="utf-8"))
+            _json_dump(plan_owner_execution_routes(
+                ledger["stage2_warrior_owner_semantic_program_v1"]),args.output)
+            return 0
+        if args.command == "bind-owner-material-scalars":
+            owners=json.loads(Path(args.owners).read_text(encoding="utf-8"))
+            kernels=json.loads(Path(args.kernels).read_text(encoding="utf-8"))
+            _json_dump(plan_owner_material_scalar_bindings(owners,kernels["kernels"]),args.output)
+            return 0
         if args.command == "export-niagara":
             _json_dump(export_niagara_contract(args.asset), args.output)
             return 0
@@ -279,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "contract":
             _json_dump(export_auto_contract(args.asset), args.output)
             return 0
-    except (UEAssetError, OSError) as exc:
+    except (UEAssetError, OSError, json.JSONDecodeError) as exc:
         print(f"uex: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     return 1

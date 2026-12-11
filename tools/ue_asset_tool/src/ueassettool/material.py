@@ -902,6 +902,28 @@ class MaterialContractDecoder:
                         "class": _reference_class(package, int(reference["package_index"])),
                     })
 
+        # Some cooked UE5 materials serialize their connected outputs on the
+        # Material export itself and have no separate EditorOnlyData output.
+        # Use that exact serialized source only when the editor-data path is empty.
+        if not material_outputs:
+            for index in relevant_indices:
+                if package.exports[index - 1].class_name not in MATERIAL_ROOT_CLASSES:
+                    continue
+                decoded = decoded_by_index[index]
+                for key, item in _property_keys(decoded.get("properties", [])):
+                    if not str(item.get("decode_status", "")).startswith("decoded"):
+                        continue
+                    for slot, input_value, input_provenance in _iter_expression_inputs(
+                        item.get("value"), key, _provenance(item)
+                    ):
+                        record, link = self._input_record(
+                            index, package.object_path(index), slot, input_value,
+                            input_provenance, kind="material_output",
+                        )
+                        material_outputs.append(record)
+                        if link:
+                            links.append(link)
+
         collection_indices = [int(item["package_index"]) for item in expression_collection]
         expression_set = set(expression_indices)
         collection_set = set(collection_indices)

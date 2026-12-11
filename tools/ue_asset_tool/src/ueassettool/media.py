@@ -458,8 +458,108 @@ def _nested_values(value: Any) -> dict[str, Any]:
     return _property_values(value)
 
 
+def _texture_sampling_contract(values: dict[str, Any], engine_major: int | None,
+                               engine_minor: int | None, texture_class: str) -> dict[str, Any]:
+    """Keep texture sampling separate from exported pixel bytes.
+
+    UE5.1 UTexture2D constructor defaults SRGB to true and AddressX/Y to
+    TA_Wrap. An absent tagged property is not a linear/clamped texture.
+    Unknown versions/classes remain unknown instead of inheriting this proof.
+    """
+    # UE5.0.0 pinned05ce24e: Texture.cpp107 / Texture2D.cpp74 SRGB=true;
+    # Texture.h64 TA_Wrap=0, zero-initialized UObject AddressX/Y defaults.
+    # This is separately checked authority, not automatic UE5.1 carry-over.
+    certified_default = engine_major==5 and engine_minor in (0,1) and texture_class=='Texture2D'
+    texture_default_basis='UE5.'+str(engine_minor)+'_TEXTURE2D_CONSTRUCTOR_DEFAULT'
+    # Pinned UE5.1.1 CurveLinearColorAtlas.cpp constructor: SRGB=false,
+    # AddressX/Y=TA_Clamp, Filter=TF_Bilinear. This class is NOT Texture2D's
+    # default profile even though its exported bytes share the upload path.
+    atlas_default = (engine_major, engine_minor, texture_class) == (5, 1, "CurveLinearColorAtlas")
+    srgb = values.get("SRGB")
+    if isinstance(srgb, bool):
+        color_space = "SRGB_COLOR" if srgb else "LINEAR_DATA"
+        basis = "TAGGED_PROPERTY"
+    elif "SRGB" not in values and certified_default:
+        color_space, basis = "SRGB_COLOR", texture_default_basis
+    elif "SRGB" not in values and atlas_default:
+        color_space, basis = "LINEAR_DATA", "UE5.1_CURVE_ATLAS_CONSTRUCTOR_DEFAULT"
+    else:
+        color_space, basis = None, "UNVERIFIED"
+    address_map = {"TA_Wrap": "REPEAT", "TA_Clamp": "CLAMP", "TA_Mirror": "MIRROR"}
+    axes = {}
+    for property_name, axis in (("AddressX", "u"), ("AddressY", "v")):
+        raw = values.get(property_name)
+        if raw is None and property_name not in values and certified_default:
+            axes[axis] = ("REPEAT", texture_default_basis)
+        elif raw is None and property_name not in values and atlas_default:
+            axes[axis] = ("CLAMP", "UE5.1_CURVE_ATLAS_CONSTRUCTOR_DEFAULT")
+        else:
+            address = address_map.get(raw) if isinstance(raw, str) else None
+            axes[axis] = (address, "TAGGED_PROPERTY" if address else "UNVERIFIED")
+    result = {"color_space": color_space, "color_space_basis": basis,
+            "address_u": axes["u"][0], "address_u_basis": axes["u"][1],
+            "address_v": axes["v"][0], "address_v_basis": axes["v"][1],
+            "filter_state": "UNVERIFIED_DEVICE_PROFILE"}
+    if atlas_default and (values.get('Filter')=='TF_Bilinear' or 'Filter' not in values):
+        result.update(filter='LINEAR',filter_state='SOURCE_BILINEAR_PHYSICAL_UNVERIFIED',
+                      filter_basis='TAGGED_PROPERTY' if 'Filter' in values else
+                                   'UE5.1_CURVE_ATLAS_CONSTRUCTOR_DEFAULT')
+    return result
+
+
 def _png_chunk(kind: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+
+def _normalize_texture_source_png(encoded: bytes, source_format: str,
+                                  engine_major: int | None, engine_minor: int | None):
+    """Normalize UE's internal PNG, NOT an arbitrary user's PNG resource.
+
+    UE5.1 FTextureSource::Compress stores BGRA8 as RGBA; TryDecompressData
+    applies TransposeImageRGBABGRA. Merely copying the embedded PNG bypasses
+    that step. PNG filters operate independently per channel (bpp4), so the
+    same R/B permutation on filtered scanlines commutes with all five filters.
+    Alpha and G are bit-exact; no gamma/tint/quantization is introduced.
+    """
+    if source_format != 'TSF_BGRA8':
+        return encoded, None
+    if (engine_major, engine_minor) != (5, 1):
+        raise FormatError('PNG_BGRA_SOURCE_VERSION_UNVERIFIED')
+    if len(encoded) > 32 * 1024 * 1024:
+        raise BoundsError('PNG_BGRA_SOURCE_ENCODED_BUDGET')
+    if len(encoded)<33:
+        raise BoundsError('PNG_BGRA_SOURCE_PIXEL_BUDGET')
+    width,height=struct.unpack_from('>II',encoded,16)
+    if width>4096 or height>4096 or width*height*4>32*1024*1024:
+        raise BoundsError('PNG_BGRA_SOURCE_PIXEL_BUDGET')
+    try:
+        info = validate_png(encoded)
+    except UnsupportedError as exc:
+        # A signature-only fallback must never promote unnormalized source art.
+        raise FormatError('PNG_BGRA_SOURCE_LAYOUT_UNVERIFIED') from exc
+    if info['bit_depth']!=8 or info['color_type']!=6:
+        raise FormatError('PNG_BGRA_SOURCE_REQUIRES_RGBA8')
+    chunks=[];position=8
+    while position < len(encoded):
+        size=struct.unpack_from('>I',encoded,position)[0]
+        kind=encoded[position+4:position+8]
+        if kind==b'IDAT':chunks.append(encoded[position+8:position+8+size])
+        position+=size+12
+    scan=bytearray(zlib.decompress(b''.join(chunks)))
+    stride=info['width']*4+1
+    for row in range(info['height']):
+        start=row*stride+1;end=(row+1)*stride
+        red=scan[start:end:4]
+        scan[start:end:4]=scan[start+2:end:4]
+        scan[start+2:end:4]=red
+    result=(encoded[:8]+_png_chunk(b'IHDR',encoded[16:29])
+            +_png_chunk(b'IDAT',zlib.compress(scan,6))+_png_chunk(b'IEND',b''))
+    validate_png(result)
+    return result,dict(transform='UE51_INTERNAL_PNG_BGRA8_RB_TO_RGBA',
+        authority='UE5.1 Texture.cpp FTextureSource::Compress/TryDecompressData',
+        stored_sha256=hashlib.sha256(encoded).hexdigest(),
+        decoded_sha256=hashlib.sha256(result).hexdigest(),
+        alpha_preserved=True,gamma_transform='NONE',pixel_contract_revision=2)
 
 
 def _encode_source_png(raw: bytes, width: int, height: int, source_format: str) -> bytes:
@@ -906,12 +1006,15 @@ def _exact_texture_source(
     with UnrealPackage(asset) as package:
         candidates = [
             (index, export) for index, export in enumerate(package.exports, 1)
-            if export.class_name in ("Texture2D", "TextureCube", "VolumeTexture")
+            # UE5.1 CurveLinearColorAtlas inherits UTexture2D and uses the same native
+            # source-bulk serialization. Exact suffix/hash/format gates still apply.
+            # Source: Curves/CurveLinearColorAtlas.h at 9bd9c8450210e0785ab2f53e71a6f5e4dd880df4.
+            if export.class_name in ("Texture2D", "TextureCube", "VolumeTexture", "CurveLinearColorAtlas")
             and (index == export_index if export_index is not None else export.is_asset)
         ]
         if len(candidates) != 1:
             raise UnsupportedError(
-                f"expected one top-level Texture2D/TextureCube/VolumeTexture export, found {len(candidates)}"
+                f"expected one supported top-level texture export, found {len(candidates)}"
             )
         export_index, export = candidates[0]
         decoded = PropertyParser(package).parse_export(export_index)
@@ -1096,7 +1199,10 @@ def _exact_texture_source(
         if compression == "TSCF_PNG":
             if num_slices != 1 or num_mips != 1:
                 raise UnsupportedError("PNG TextureSource is only verified for one slice/mip")
-            image, suffix = raw, ".png"
+            version=package.summary.saved_by_engine_version
+            image,source_transform=_normalize_texture_source_png(raw,source_format,
+                version.major if version else None,version.minor if version else None)
+            suffix = ".png"
         elif compression == "TSCF_JPEG":
             if num_slices != 1 or num_mips != 1:
                 raise UnsupportedError("JPEG TextureSource is only verified for one slice/mip")
@@ -1171,6 +1277,14 @@ def _exact_texture_source(
                 "num_mips": num_mips,
                 "num_slices": num_slices,
                 "source_format": source_format,
+                "pixel_contract_revision": 2,
+                "sampling": _texture_sampling_contract(
+                    values,
+                    package.summary.saved_by_engine_version.major
+                    if package.summary.saved_by_engine_version else None,
+                    package.summary.saved_by_engine_version.minor
+                    if package.summary.saved_by_engine_version else None,
+                    export.class_name),
                 "compression_format": compression,
                 "compression_format_serialized": serialized_compression,
                 "compression_format_basis": compression_basis,

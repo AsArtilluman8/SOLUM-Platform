@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch,MagicMock
 
 from ueassettool.binary import BinaryReader
 from ueassettool.errors import BoundsError, FormatError
@@ -11,6 +12,25 @@ from ueassettool.properties import PropertyParser, TypeNode
 
 
 class PackageFoundationTests(unittest.TestCase):
+    def test_dependency_map_scope_is_explicit_and_full_read_remains_default(self):
+        methods=['_read_summary','_validate_summary','_read_names','_read_soft_object_paths',
+            '_read_imports','_read_exports','_resolve_exports','_read_soft_package_references',
+            '_read_depends_map','_read_preload_dependencies','_resolve_preload_dependencies']
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/'scope.bin';path.write_bytes(b'')
+            for scoped in (False,True):
+                mocks={name:MagicMock(return_value=[]) for name in methods}
+                with patch.multiple(UnrealPackage,**mocks):
+                    kwargs={'read_dependency_maps':False} if scoped else {}
+                    with UnrealPackage(path,**kwargs) as package:
+                        self.assertEqual(package.dependency_maps_loaded,not scoped)
+                        for name in ('_read_depends_map','_read_preload_dependencies',
+                                     '_resolve_preload_dependencies'):
+                            self.assertEqual(mocks[name].call_count,0 if scoped else 1)
+                        if scoped:
+                            self.assertIsNone(package.depends_map)
+                            self.assertIsNone(package.preload_dependencies)
+
     def _package_with_bytes(self, path: Path) -> UnrealPackage:
         package = UnrealPackage.__new__(UnrealPackage)
         package.path = path

@@ -11,7 +11,7 @@ from typing import Any
 from .binary import BinaryReader
 from .compression import decompress_compressed_buffer, read_compressed_buffer_header
 from .editor_bulk import match_trailer_entry, parse_mesh_description_bulk_data
-from .errors import BoundsError, FormatError, UnsupportedError
+from .errors import BoundsError, FormatError, UnsupportedError, UEAssetError
 from .package import UnrealPackage
 from .properties import PropertyParser
 from .trailer import PackageTrailer, TrailerEntry, load_local_payload, read_package_trailer
@@ -106,6 +106,7 @@ class MeshDescription:
     containers: dict[str, MeshElementContainer]
     source_size: int
     source_sha256: str
+    extra_channels: dict[str, list[MeshElementContainer]] | None = None
 
     def attribute(self, container: str, name: str) -> MeshAttribute:
         try:
@@ -125,6 +126,7 @@ class MeshDescription:
             "source_sha256": self.source_sha256,
             "containers": {
                 name: {
+                    "element_channels": 1 + len((self.extra_channels or {}).get(name, [])),
                     "array_size": len(container.valid),
                     "valid_elements": len(container.valid_ids),
                     "holes": container.num_holes,
@@ -214,40 +216,47 @@ def parse_mesh_description(data: bytes) -> MeshDescription:
     reader = BufferReader(data)
     container_count = reader.count("mesh element container", 64)
     containers: dict[str, MeshElementContainer] = {}
+    extra_channels: dict[str, list[MeshElementContainer]] = {}
     for _ in range(container_count):
         name = reader.fstring()
         if not name or name in containers:
             raise FormatError(f"invalid/duplicate mesh container {name!r}")
-        bit_array_marker = reader.i32()
-        if bit_array_marker != 1:
-            raise UnsupportedError(f"TBitArray serialization marker {bit_array_marker} for {name}")
-        bit_count = reader.count(f"{name} bit", MAX_ELEMENTS)
-        words = (bit_count + 31) // 32
-        packed = reader.read(words * 4)
-        valid = [bool(packed[i >> 3] & (1 << (i & 7))) for i in range(bit_count)]
-        # UE masks unused high bits to zero or one depending on the TBitArray allocator; ignore only outside NumBits.
-        holes = reader.count(f"{name} hole", MAX_ELEMENTS)
-        actual_holes = valid.count(False)
-        if holes != actual_holes:
-            raise FormatError(f"{name} NumHoles {holes} != zero bits {actual_holes}")
-        num_elements = reader.count(f"{name} attribute element", MAX_ELEMENTS)
-        if num_elements != bit_count:
-            raise FormatError(f"{name} attribute array size {num_elements} != bit array size {bit_count}")
-        attribute_count = reader.count(f"{name} attribute", 4096)
-        attributes: dict[str, MeshAttribute] = {}
-        for _ in range(attribute_count):
-            attr_name = reader.fstring()
-            if not attr_name or attr_name in attributes:
-                raise FormatError(f"invalid/duplicate {name} attribute {attr_name!r}")
-            attributes[attr_name] = _attribute(reader, attr_name, num_elements)
-        containers[name] = MeshElementContainer(name, valid, holes, num_elements, attributes)
+        channel_count = reader.count(f"{name} element channel", 64)
+        if channel_count == 0:
+            raise FormatError(f"{name} has no element channels")
+        channels: list[MeshElementContainer] = []
+        for channel_index in range(channel_count):
+            label = f"{name}[{channel_index}]"
+            bit_count = reader.count(f"{label} bit", MAX_ELEMENTS)
+            words = (bit_count + 31) // 32
+            packed = reader.read(words * 4)
+            valid = [bool(packed[i >> 3] & (1 << (i & 7))) for i in range(bit_count)]
+            # UE masks unused high bits; only NumBits participates in validity.
+            holes = reader.count(f"{label} hole", MAX_ELEMENTS)
+            actual_holes = valid.count(False)
+            if holes != actual_holes:
+                raise FormatError(f"{label} NumHoles {holes} != zero bits {actual_holes}")
+            num_elements = reader.count(f"{label} attribute element", MAX_ELEMENTS)
+            if num_elements != bit_count:
+                raise FormatError(f"{label} attribute array size {num_elements} != bit array size {bit_count}")
+            attribute_count = reader.count(f"{label} attribute", 4096)
+            attributes: dict[str, MeshAttribute] = {}
+            for _ in range(attribute_count):
+                attr_name = reader.fstring()
+                if not attr_name or attr_name in attributes:
+                    raise FormatError(f"invalid/duplicate {label} attribute {attr_name!r}")
+                attributes[attr_name] = _attribute(reader, attr_name, num_elements)
+            channels.append(MeshElementContainer(name, valid, holes, num_elements, attributes))
+        containers[name] = channels[0]
+        if len(channels) > 1:
+            extra_channels[name] = channels[1:]
     if reader.remaining:
         raise FormatError(f"MeshDescription left {reader.remaining} unconsumed bytes at 0x{reader.pos:x}")
     required = {"Vertices", "VertexInstances", "Triangles", "PolygonGroups"}
     missing = required - containers.keys()
     if missing:
         raise FormatError(f"MeshDescription missing containers: {sorted(missing)}")
-    return MeshDescription(containers, len(data), hashlib.sha256(data).hexdigest())
+    return MeshDescription(containers, len(data), hashlib.sha256(data).hexdigest(), extra_channels)
 
 
 def _tuples(attribute: MeshAttribute, channel: int = 0) -> list[Any]:
@@ -295,7 +304,9 @@ class GlbBuilder:
         return index
 
 
-def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
+def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any],
+                            allow_inverted_face_normals: bool = False,
+                            allow_unlit_invalid_tangents: bool = False) -> tuple[bytes, dict[str, Any]]:
     vertices = mesh.containers["Vertices"]
     instances = mesh.containers["VertexInstances"]
     triangles = mesh.containers["Triangles"]
@@ -382,8 +393,13 @@ def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any]) ->
     has_tangents = all(0.99 <= value <= 1.01 for value in tangent_lengths)
     if not has_tangents and not all(value <= 1e-8 for value in tangent_lengths):
         raise FormatError("mesh contains a mixture of invalid/non-unit vertex-instance tangents")
-    if has_tangents and max(tangent_normal_dot, default=0.0) > 1e-3:
-        raise FormatError("mesh tangent is not orthogonal to normal")
+    nonorthogonal_tangents = has_tangents and max(tangent_normal_dot, default=0.0) > 1e-3
+    if nonorthogonal_tangents:
+        if not allow_unlit_invalid_tangents:
+            raise FormatError("mesh tangent is not orthogonal to normal")
+        # Caller must independently certify an unlit material without tangent-space inputs.
+        # Preserve positions, winding, normals and UVs; do not synthesize a false tangent.
+        has_tangents = False
     if has_tangents and any(abs(abs(value[3]) - 1.0) > 1e-5 for value in out_tangents):
         raise FormatError("mesh tangent handedness is not -1 or +1")
 
@@ -394,6 +410,7 @@ def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any]) ->
         return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
     alignments: list[float] = []
+    inverted_face_normal_triangles = 0
     for indices in by_group.values():
         for start in range(0, len(indices), 3):
             ia, ib, ic = indices[start:start + 3]
@@ -404,8 +421,12 @@ def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any]) ->
             if face_length <= 1e-20 or average_length <= 1e-20:
                 raise FormatError("mesh contains a degenerate triangle or zero averaged normal")
             alignment = sum(x * y for x, y in zip(face, average)) / (face_length * average_length)
-            if not math.isfinite(alignment) or alignment <= 0.0:
+            if not math.isfinite(alignment):
+                raise FormatError("triangle face-normal alignment is non-finite")
+            if alignment <= 0.0 and not allow_inverted_face_normals:
                 raise FormatError("triangle winding disagrees with serialized normals")
+            if alignment <= 0.0:
+                inverted_face_normal_triangles += 1
             alignments.append(alignment)
 
     builder = GlbBuilder()
@@ -457,7 +478,8 @@ def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any]) ->
         "buffers": [{"byteLength": len(builder.data)}],
         "bufferViews": builder.views,
         "accessors": builder.accessors,
-        "extras": {"ueAssetTruth": source, "coordinateConversion": "(UE.Y, UE.Z, -UE.X) * 0.01; serialized winding preserved"},
+        "extras": {"ueAssetTruth": source, "coordinateConversion": "(UE.Y, UE.Z, -UE.X) * 0.01; serialized winding preserved",
+                   "uvConvention": "UE_TO_GLTF_FLIP_V"},
     }
     json_chunk = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     json_chunk += b" " * ((-len(json_chunk)) % 4)
@@ -470,10 +492,15 @@ def mesh_description_to_glb(mesh: MeshDescription, *, source: dict[str, Any]) ->
         "vertex_count": len(out_positions), "triangle_count": sum(len(v) for v in by_group.values()) // 3,
         "primitive_count": len(primitives), "bounds_min": mins, "bounds_max": maxs,
         "normal_length_range": [min(normal_lengths), max(normal_lengths)],
-        "tangent_status": "serialized" if has_tangents else "omitted_serialized_zero_vectors",
+        "tangent_status": "serialized" if has_tangents else
+            "omitted_invalid_for_certified_unlit" if nonorthogonal_tangents else
+            "omitted_serialized_zero_vectors",
         "tangent_length_range": [min(tangent_lengths), max(tangent_lengths)],
         "max_abs_normal_tangent_dot": max(tangent_normal_dot, default=0.0) if has_tangents else None,
         "face_normal_alignment_min": min(alignments),
+        "inverted_face_normal_triangles": inverted_face_normal_triangles,
+        "authored_winding_preserved_override": bool(allow_inverted_face_normals),
+        "unlit_invalid_tangent_override": bool(nonorthogonal_tangents and allow_unlit_invalid_tangents),
         "glb_size": len(glb), "glb_sha256": hashlib.sha256(glb).hexdigest(),
     }
     return glb, report
@@ -575,7 +602,35 @@ def _matching_legacy_mesh_payload(
     return matches[0]
 
 
-def export_static_mesh(asset: str | Path, output: str | Path, *, max_output: int = 2 * 1024 * 1024 * 1024) -> dict[str, Any]:
+def source_mesh_build_settings(decoded: dict[str, Any]) -> dict[str, Any]:
+    """Retain source LOD build inputs; raw MeshDescription is not built RenderData."""
+    models = next((p for p in decoded.get("properties", []) if p.get("name") == "SourceModels"), None)
+    if models is None:
+        return {"status": "SOURCE_MODELS_UNAVAILABLE", "lods": [], "render_data_certified": False}
+    value = models.get("value")
+    if models.get("decode_status") != "decoded" or not isinstance(value, dict) or not isinstance(value.get("items"), list):
+        return {"status": "SOURCE_MODELS_NOT_DECODED", "lods": [], "render_data_certified": False}
+    lods = []
+    for index, model in enumerate(value["items"]):
+        properties = model.get("properties", []) if isinstance(model, dict) else []
+        build = next((p for p in properties if p.get("name") == "BuildSettings"), None)
+        bulk = next((p for p in properties if p.get("name") == "StaticMeshDescriptionBulkData"), None)
+        settings = build.get("value") if isinstance(build, dict) else None
+        ready = (isinstance(model, dict) and model.get("terminated") is True and isinstance(settings, dict)
+                 and build.get("decode_status") == "decoded" and settings.get("terminated") is True)
+        fields = settings.get("properties", []) if ready else []
+        lods.append({"lod": index, "status": "DECODED_SOURCE_BUILD_SETTINGS" if ready else "BUILD_SETTINGS_UNAVAILABLE",
+                     "bulk_reference": bulk.get("value") if isinstance(bulk, dict) else None,
+                     "settings_sha256": build.get("raw", {}).get("sha256") if isinstance(build, dict) else None,
+                     "fields": {p["name"]: p.get("value") for p in fields if p.get("decode_status") == "decoded"},
+                     "unavailable_fields": [p.get("name") for p in fields if p.get("decode_status") != "decoded"]})
+    return {"status": "SOURCE_MODELS_DECODED_NOT_BUILT", "lods": lods,
+            "source_models_sha256": models.get("raw", {}).get("sha256"), "render_data_certified": False}
+
+
+def export_static_mesh(asset: str | Path, output: str | Path, *, max_output: int = 2 * 1024 * 1024 * 1024,
+                       allow_inverted_face_normals: bool = False,
+                       allow_unlit_invalid_tangents: bool = False) -> dict[str, Any]:
     with UnrealPackage(asset) as package:
         static_meshes = [(i, e) for i, e in enumerate(package.exports, 1) if e.class_name == "StaticMesh" and e.is_asset]
         if len(static_meshes) != 1:
@@ -599,6 +654,17 @@ def export_static_mesh(asset: str | Path, output: str | Path, *, max_output: int
             payload_raw_size = compressed["total_raw_size"]
             payload_layout = "disk-backed-editor-bulk"
         mesh = parse_mesh_description(payload)
+        try:
+            build_settings = source_mesh_build_settings(PropertyParser(package).parse_export(export_index))
+        except (UEAssetError, UnicodeError) as exc:
+            # Optional source-build evidence must not destroy a legal raw
+            # MeshDescription export. It also must never certify RenderData.
+            build_settings = {"status": "SOURCE_BUILD_SETTINGS_EXTRACTION_BLOCKED",
+                "owner": "ueassettool.mesh", "reason_code": "SOURCE_BUILD_SETTINGS_PARSE_UNSUPPORTED",
+                "input_state": package.object_path(export_index),
+                "expected": "decoded source LOD build inputs", "actual": str(exc)[:512],
+                "action_taken": "KEEP_RAW_GEOMETRY_WITHOUT_BUILD_PARITY",
+                "render_data_certified": False, "lods": []}
         source = {
             "status": "VERIFIED", "path": str(package.path), "sha256": package.sha256,
             "engine": package.summary.saved_by_engine_version.display if package.summary.saved_by_engine_version else None,
@@ -608,8 +674,11 @@ def export_static_mesh(asset: str | Path, output: str | Path, *, max_output: int
             "payload_compressed_size": payload_compressed_size, "payload_raw_size": payload_raw_size,
             "payload_layout": payload_layout,
             "mesh_bulk_export": bulk_meta,
+            "mesh_build_settings": build_settings,
         }
-        glb, geometry = mesh_description_to_glb(mesh, source=source)
+        glb, geometry = mesh_description_to_glb(
+            mesh, source=source, allow_inverted_face_normals=allow_inverted_face_normals,
+            allow_unlit_invalid_tangents=allow_unlit_invalid_tangents)
         target = Path(output)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(target.name + ".tmp")

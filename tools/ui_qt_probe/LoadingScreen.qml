@@ -12,7 +12,7 @@ Item {
     property real spinnerAngle: 0
     readonly property bool wide: width > height
     property color accent: "#61c9cd"
-    Image { anchors.fill: parent; source: loading.visible && loading.showPoster ? Qt.resolvedUrl("assets/brand/loading-poster.png") : ""; fillMode: Image.PreserveAspectCrop; visible: loading.showPoster; asynchronous: true }
+    Image { anchors.fill: parent; source: loading.visible && loading.showPoster ? Qt.resolvedUrl("assets/brand/project-alpine-concept.png") : ""; fillMode: Image.PreserveAspectCrop; visible: loading.showPoster; asynchronous: true }
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {

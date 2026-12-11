@@ -28,6 +28,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Debug;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.Trace;
 import android.util.AtomicFile;
 import android.provider.MediaStore;
@@ -39,8 +40,10 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.SurfaceView;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -58,6 +61,7 @@ import android.view.inputmethod.EditorInfo;
 
 import com.google.android.filament.ColorGrading;
 import com.google.android.filament.Camera;
+import com.google.android.filament.CardinalManager;
 import com.google.android.filament.Engine;
 import com.google.android.filament.EntityManager;
 import com.google.android.filament.IndirectLight;
@@ -107,6 +111,9 @@ import com.solum.engine.environment.p63.SolumLandscapeHeightfield;
 import com.solum.engine.environment.p63.SolumLandscapeVfxSceneQuery;
 import com.solum.engine.environment.p63.SolumR1AutoProfiler;
 import com.solum.engine.environment.p63.SolumOneTapPerformanceCapture;
+import com.solum.engine.environment.p63.SolumBackendOracleV1;
+import com.solum.engine.environment.p63.SolumPerformanceProbePackV1;
+import com.solum.engine.environment.p63.SolumGate0SourceForensicsV1;
 import com.solum.engine.environment.p63.SolumMaterionFormaMainColorProfile;
 import com.solum.engine.environment.p63.SolumShadowHistoryProfile;
 import com.solum.engine.environment.p63.SolumCosmoforgeVisibilityProfile;
@@ -130,6 +137,8 @@ import com.solum.engine.environment.p63.SolumUdsSunTrajectory;
 import com.solum.engine.environment.p63.SolumUdsSunValues;
 import com.solum.engine.environment.p63.SolumWeatherState;
 import com.solum.engine.render.FilamentRenderController;
+import com.solum.engine.render.field.SolumUnifiedFieldRuntimeV1;
+import com.solum.engine.render.field.SolumFieldRepresentationPolicyV1;
 import com.solum.engine.render.vegetation.SolumPremiumGrassRenderer;
 import com.solum.engine.render.SolumFilamentFrameViewer;
 import com.solum.engine.render.SolumFilamentGpuProfilerBridge;
@@ -137,6 +146,18 @@ import com.solum.engine.render.SolumFilamentMaskAwareCoverageBridge;
 import com.solum.engine.render.SolumFilamentAdaptiveTaaBridge;
 import com.solum.engine.render.SolumFilamentTaaUpscalingBridge;
 import com.solum.engine.render.SolumFilamentV1ShadingReuseBridge;
+import com.solum.engine.runtime.SolumSceneRuntimeCore;
+import com.solum.engine.runtime.SolumFrameContext;
+import com.solum.engine.physics.SolumJoltPhysicsBackend;
+import com.solum.engine.physics.SolumP3PhysicsLabFixtureGroup;
+import com.solum.engine.coliseum.SolumColiseumController;
+import com.solum.engine.coliseum.SolumColiseumFilamentPresenter;
+import com.solum.engine.editor.SolumAdaptiveWorkbenchV1;
+import com.solum.engine.editor.SolumAuthoringAdaptersV1;
+import com.solum.engine.editor.SolumAuthoringOperationV1;
+import com.solum.engine.editor.SolumColiseumEditorActivityQaV1;
+import com.solum.engine.editor.SolumEditorGizmoHitTest;
+import com.solum.engine.editor.SolumEditorWorldMarkerPresenter;
 import com.solum.engine.render.RenderCostDiagnostics;
 import com.solum.engine.render.RenderActualState;
 import com.solum.engine.render.RenderControlApi;
@@ -144,6 +165,8 @@ import com.solum.engine.render.RenderFeatureDescriptor;
 import com.solum.engine.render.RenderOwnershipMap;
 import com.solum.engine.runtime.SolumRuntimeFeatureFlags;
 import com.solum.engine.runtime.SolumRuntimeTelemetry;
+import com.solum.engine.runtime.testing.SolumTestScenarioRunnerV1;
+import com.solum.engine.runtime.testing.SolumTestScenarioV1;
 import com.solum.engine.runtime.renderexperiments.SolumMeadowProjectedErrorSelector;
 import com.solum.engine.runtime.renderexperiments.SolumSensusFoliageActivationSearch;
 import com.solum.engine.runtime.renderexperiments.SolumSensusFoliageTestHarness;
@@ -167,7 +190,19 @@ import com.solum.engine.runtime.equipment.SolumActiveHandWeaponInvariant;
 import com.solum.engine.runtime.equipment.SolumWeaponDescriptor;
 import com.solum.engine.runtime.equipment.SolumWeaponContactQuery;
 import com.solum.engine.runtime.equipment.SolumSocketEquipment;
+import com.solum.engine.vfx.SolumVfxAuthoringApi;
+import com.solum.engine.vfx.SolumVfxEditorPreviewPolicy;
+import com.solum.engine.vfx.SolumVfxImpactEvent;
+import com.solum.engine.vfx.SolumVfxParameterSource;
+import com.solum.engine.vfx.SolumVfxRecipe;
+import com.solum.engine.vfx.SolumVfxRuntimeState;
+import com.solum.engine.vfx.SolumVfxSpaceBindings;
+import com.solum.engine.vfx.SolumVfxSpacePose;
+import com.solum.engine.vfx.SolumVfxSystem;
+import com.solum.engine.vfx.SolumVfxWorldEffectRequest;
+import com.solum.engine.vfx.SolumVfxWorldEffectInbox;
 import com.solum.engine.runtime.io.SolumDirectAssetBuffer;
+import com.solum.engine.runtime.assets.SolumAssetRegistryV1;
 import com.solum.engine.runtime.locomotion.SolumAirControl;
 import com.solum.engine.runtime.locomotion.SolumCrouchLocomotion;
 import com.solum.engine.runtime.locomotion.SolumDeerMountState;
@@ -242,9 +277,11 @@ import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -254,6 +291,7 @@ import java.util.zip.ZipOutputStream;
 
 import kotlin.jvm.functions.Function1;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public class FilamentGlbPreviewActivity extends Activity {
@@ -261,11 +299,38 @@ public class FilamentGlbPreviewActivity extends Activity {
     public static final String EXTRA_MODEL_NAME = "com.solum.engine.extra.MODEL_NAME";
 
     private static final String PREFS_NAME = "solum_engine_diagnostics";
+    private static final String PREF_RENDER_BACKEND_REQUESTED =
+        "render_backend_requested_v1";
+    private static final String PREF_EDITOR_VULKAN_BOOT_VERSION = "editor_vulkan_boot_version_v1";
+    private static final String PREF_RENDER_BACKEND_BOOT_STATE =
+        "render_backend_boot_state_v1";
+    private static final String PREF_RENDER_BACKEND_FAILURE_STAGE =
+        "render_backend_failure_stage_v1";
+    private static final String PREF_RENDER_BACKEND_FAILURE_DETAIL =
+        "render_backend_failure_detail_v1";
+    private static final String PREF_RENDER_BACKEND_INIT_RESULT =
+        "render_backend_init_result_v1";
+    private static final String PREF_DEVICE_TWIN_AUTO_CAPTURE_COMPLETED_BUILD_ID =
+        "device_twin_auto_capture_completed_build_id_v1";
+    private static final String PREF_BACKEND_ORACLE_ACTIVE =
+        "backend_oracle_active_v1";
+    private static final String PREF_BACKEND_ORACLE_SESSION =
+        "backend_oracle_session_v1";
+    private static final String PREF_BACKEND_ORACLE_STAGE =
+        "backend_oracle_stage_v1";
+    private static final String PREF_BACKEND_ORACLE_ORIGINAL_CELESTIAL =
+        "backend_oracle_original_celestial_v1";
+    private static final String PREF_BACKEND_ORACLE_FROZEN_CELESTIAL =
+        "backend_oracle_frozen_celestial_v1";
+    private static final String PREF_BACKEND_ORACLE_STARTED_MS =
+        "backend_oracle_started_ms_v1";
     private static final String PREF_ACTIVE_MODEL_LOCAL_PATH = "active_model_local_path";
     private static final String PREF_ACTIVE_MODEL_PATH = "active_model_path";
     private static final String PREF_ACTIVE_MODEL_NAME = "active_model_name";
+    private static final String PREF_ACTIVE_MODEL_ASSET_ID = "active_model_asset_id_v1";
     private static final String PREF_ACTIVE_IBL_PATH = "active_ibl_path";
     private static final String PREF_ACTIVE_IBL_NAME = "active_ibl_name";
+    private static final String PREF_ACTIVE_IBL_ASSET_ID = "active_ibl_asset_id_v1";
     private static final String PREF_FILAMENT_LIGHTING_PRESET = "filament_lighting_preset";
     private static final String PREF_FILAMENT_QUALITY_PROFILE = "filament_quality_profile";
     private static final String PREF_PREMIUM_GRASS_TEXTURE_TIER =
@@ -275,6 +340,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     private static final int MEADOW_REFERENCE_PRESET_VERSION = 1;
     private static final String PREF_FILAMENT_ACTIVE_TAB = "filament_active_tab";
     private static final String PREF_FILAMENT_PANEL_COLLAPSED = "filament_panel_collapsed";
+    private static final String PREF_WORKBENCH_SCENE_PANE = "workbench_scene_pane_v1";
+    private static final String PREF_WORKBENCH_ADVANCED_TABS = "workbench_advanced_tabs_v1";
     private static final String PREF_FILAMENT_SUN = "filament_sun";
     private static final String PREF_FILAMENT_AMBIENT = "filament_ambient_user";
     private static final String PREF_FILAMENT_FILL = "filament_fill";
@@ -362,10 +429,69 @@ public class FilamentGlbPreviewActivity extends Activity {
         "SOLUM_SENSUS_LIVE_TOGGLE_DEBUG.txt";
     private static final String CARDINAL_LIVE_DEBUG_NAME =
         "SOLUM_CARDINAL_LIVE_DEBUG.txt";
+    private static final String PROBE_PACK_DOWNLOAD_RELATIVE_DIR =
+        Environment.DIRECTORY_DOWNLOADS + "/SOLUMCreative/diagnostics/latest/";
+    private static final String PROBE_PACK_DOWNLOAD_VISIBLE_ROOT =
+        "/storage/emulated/0/Download/SOLUMCreative/diagnostics/latest/";
+    private static final String PROBE_PACK_LATEST_ZIP_NAME =
+        "SOLUM_LATEST_DIAGNOSTICS.zip";
+    private static final String DEVICE_TWIN_FRAME_CONTEXT_NAME =
+        "device_twin_frame_context.json";
+    private static final String DEVICE_TWIN_APK_FRAME_NAME =
+        "apk_source_frame.png";
+    private static final String DEVICE_TWIN_APK_METRICS_NAME =
+        "device_twin_apk_metrics.json";
+    private static final int DEVICE_TWIN_SETTLE_PRESENTED_FRAMES = 5;
+    private static final int DEVICE_TWIN_GPU_SAMPLED_FRAMES = 40;
+    private static final long DEVICE_TWIN_CALIBRATION_AUTO_DELAY_MS = 15_000L;
+    // Device Twin capture is an external calibration command, never an automatic user-session
+    // workload and never a normal-workspace UI feature.
+    private static final String EXTRA_DEVICE_TWIN_CAPTURE =
+        "com.solum.engine.extra.DEVICE_TWIN_CAPTURE";
+    private static final String UNIVERSAL_FIELD_STACK_RESULT_NAME =
+        "SOLUM_UNIVERSAL_FIELD_SENSUS_TESSERA_INTEGRATION_PROOF_V1_RESULT.txt";
+    private static final String GATE1_FIELD_CORRECTNESS_TRACE_FILE =
+        "gate1_field_play_correctness_v1.json";
+    private static final String FIELD_CREATE_BLOCKER_SUMMARY_FILE =
+        "00_FIELD_CREATE_BLOCKER_SUMMARY.txt";
+    private static final String FIELD_CREATE_BLOCKER_FILE =
+        "field_create_blocker.json";
+    private static final String FIELD_POSITIONAL_SIGNATURE_DIFF_FILE =
+        "field_positional_signature_diff.json";
+    private static final String GATE1_CORRECTNESS_SUMMARY_FILE =
+        "00_GATE1_CORRECTNESS_SUMMARY.txt";
+    private static final String GATE1_TRANSITION_TRACE_FILE =
+        "gate1_transition_trace.json";
+    private static final String GATE1_WORKUNIT_MISMATCH_FILE =
+        "gate1_workunit_mismatch.json";
+    private static final String GATE1_FIELD_EFFECTIVE_FILE =
+        "gate1_field_effective.json";
+    private static final String FIELD_EFFECTIVE_SUMMARY_FILE =
+        "00_FIELD_EFFECTIVE_SUMMARY.txt";
+    private static final String FIELD_MATERIAL_BINDING_FILE =
+        "field_material_binding.json";
+    private static final String FIELD_EXECUTION_TRUTH_FILE =
+        "field_execution_truth.json";
+    private static final String GATE1_CRASH_SUMMARY_FILE =
+        "00_GATE1_CRASH_SUMMARY.txt";
+    private static final String GATE1_CRASH_BREADCRUMBS_FILE =
+        "gate1_crash_breadcrumbs.json";
+    private static final String GATE1_PROCESS_EXIT_FILE =
+        "gate1_process_exit.txt";
+    private static final String GATE1_LAST_UNCAUGHT_EXCEPTION_FILE =
+        "gate1_last_uncaught_exception.txt";
+    private static final String GATE1_EXIT_TRACE_FILE =
+        "gate1_exit_trace.txt";
+    private static final String RUNTIME_CAUSAL_EVENT_FILE =
+        "runtime_last_causal_event.json";
+    private static final String PREF_GATE1_LAST_PROCESS_EXIT_TIMESTAMP =
+        "gate1_last_process_exit_timestamp";
+    private static final int GATE1_CRASH_BREADCRUMB_LIMIT = 48;
+    private static final int GATE1_EXIT_TRACE_MAX_BYTES = 256 * 1024;
     private static final String SCENEXUS_MEADOW_PACKAGE =
         "private_premium/scenexus/scenexus_meadow_universal_v1.slpk";
     private static final String CARDINAL_FILAMENT_VERSION =
-        "1.71.4-ci-perf-r24-shadow-history-v1";
+        "1.71.4-ci-perf-r25-main-pass-order-v1";
     private static final int CARDINAL_LIVE_DEBUG_HISTORY_LIMIT = 12;
     private static final int CARDINAL_LIVE_GPU_WINDOW_PRESENTED_FRAMES = 8;
     private static final int SENSUS_LIVE_TOGGLE_SETTLE_PRESENTED_FRAMES = 5;
@@ -390,6 +516,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     private static final int CONFIG_SCHEMA_VERSION = 9;
     private static final int REQUEST_IMPORT_MODEL = 4101;
     private static final int REQUEST_IMPORT_IBL = 4102;
+    private static final int REQUEST_QT_IMPORT_MODEL = 4103;
     private static final String P50_BRANCH_NAME = "patch/P50-full-render-control-center-mobile-ux";
     private static final String P50_RUNTIME_COMMIT = "unknown_runtime_build";
     private static final String CRASH_DIR_DOWNLOAD = "/storage/emulated/0/Download/SOLUM_CRASHES";
@@ -452,11 +579,26 @@ public class FilamentGlbPreviewActivity extends Activity {
         "env/p63/p63_r1_lean_stage_exact_v3.slpk";
     private static final String P63_R1_LEAN_STAGE_SHA256 =
         "77f188ee5e12607319ff50814c225b93403b3c6629ac27ca1ff899cdde0b12e2";
+    private static final String P63_GAMEPLAY_LAB_STAGE_ASSET_PATH =
+        "env/p63/p63_gameplay_lab_stage.glb";
+    private static final String P63_GAMEPLAY_LAB_STAGE_SHA256 =
+        "ae52ca833e47bcad04190acb53c860d02ff1fa3d99d62b53e5ee4553cd91efab";
+    private static final String P63_GAMEPLAY_LAB_HEIGHTFIELD_ASSET_PATH =
+        "env/p63/p63_gameplay_lab_flat.sht";
+    private static final String P63_GAMEPLAY_LAB_HEIGHTFIELD_SHA256 =
+        "1399764a584af861618b7389f13bb6ddfa97cd98acbe777ab88056d3e72904f9";
+    private static final String[] P63_GAMEPLAY_LAB_SUPPRESSED_SOURCE_RENDERABLES = {
+        "SOLUM_Meadow_Landscape", "SOLUM_CharacterWater_Surface"
+    };
     private static final String P63_IBL_ASSET_ROOT = "env/p63/p63_";
     private static final String PREF_P63_2A_STATE = "p63_2a_celestial_state_json";
     private static final String PREF_P63_USER_SNAPSHOT = "p63_user_saved_celestial_state_json";
-    private static final float P63_CAMERA_MIN_DISTANCE = 2.8f;
-    private static final float P63_CAMERA_MAX_DISTANCE = 70.0f;
+    // Editor orbit only. Play mode is routed through handleP63PlayLookTouch before this
+    // manipulator. Keep only safety bounds relative to the camera far plane, not the former
+    // restrictive 2.8..70 authoring range.
+    private static final float P63_CAMERA_MIN_DISTANCE = 0.20f;
+    private static final float P63_CAMERA_MAX_DISTANCE = 540.0f;
+    private static final float P63_EDITOR_ZOOM_INPUT_MULTIPLIER = 2.50f;
     private static final float P63_CAMERA_TARGET_MIN_X = -9.5f;
     private static final float P63_CAMERA_TARGET_MAX_X = 8.0f;
     private static final float P63_CAMERA_TARGET_MIN_Y = 0.0f;
@@ -636,6 +778,56 @@ public class FilamentGlbPreviewActivity extends Activity {
             "SOLUM_ULS_CLIMB_2_5_OBSTACLE", "CLIMB_2_5", true,
             8.0f, 1.78125f, -8.0f, 11.0f, 4.439187f, -4.0f),
     };
+    /** Exact AABBs of the simple generated lab solids; gameplay collision, not traversal tags. */
+    private static final SolumTraversalObstacle[] P63_GAMEPLAY_LAB_COLLISION_OBSTACLES = {
+        labObstacle("LAB_N_WALL", 0f, 2.4609375f, -79.5f, 80f, 1f, .5f),
+        labObstacle("LAB_S_WALL", 0f, 2.4609375f, 79.5f, 80f, 1f, .5f),
+        labObstacle("LAB_W_WALL", -79.5f, 2.4609375f, 0f, .5f, 1f, 80f),
+        labObstacle("LAB_E_WALL", 79.5f, 2.4609375f, 0f, .5f, 1f, 80f),
+        labObstacle("LAB_CENTER_PAD", 0f, 1.5209375f, 0f, 7.5f, .06f, 7.5f),
+        labObstacle("LAB_CENTER_BLOCK", 0f, 1.6309375f, 0f, .7f, .17f, .7f),
+        labObstacle("LAB_CENTER_W", -9f, 2.9609375f, 0f, .25f, 1.5f, 4f),
+        labObstacle("LAB_CENTER_E", 9f, 2.9609375f, 0f, .25f, 1.5f, 4f),
+        labObstacle("LAB_PARKOUR_1", -42f, 1.9609375f, -18f, 2f, .5f, 2f),
+        labObstacle("LAB_PARKOUR_2", -35f, 2.4609375f, -18f, 2f, 1f, 2f),
+        labObstacle("LAB_PARKOUR_3", -28f, 2.9609375f, -18f, 2f, 1.5f, 2f),
+        labObstacle("LAB_PARKOUR_WALL", -19f, 3.9609375f, -18f, 4f, 2.5f, 1f),
+        labObstacle("LAB_WALL_RUN", -31f, 4.4609375f, -5f, .5f, 3f, 8f),
+        labObstacle("LAB_HIGH_PAD", -22f, 5.9609375f, 4f, 5f, .5f, 5f),
+        labObstacle("LAB_COMBAT_PAD", 28f, 1.5609375f, 23f, 15f, .10f, 15f),
+        labObstacle("LAB_COMBAT_W", 13f, 2.4609375f, 23f, .35f, 1f, 15f),
+        labObstacle("LAB_COMBAT_E", 43f, 2.4609375f, 23f, .35f, 1f, 15f),
+        labObstacle("LAB_COMBAT_N", 28f, 2.4609375f, 8f, 15f, 1f, .35f),
+        labObstacle("LAB_COMBAT_S", 28f, 2.4609375f, 38f, 15f, 1f, .35f),
+        labObstacle("LAB_DRIVE_PAD", 30f, 1.5409375f, -40f, 25f, .08f, 9f),
+        labObstacle("LAB_WATER_W", -56f, 2.3609375f, 35f, .4f, .9f, 11f),
+        labObstacle("LAB_WATER_E", -28f, 2.3609375f, 35f, .4f, .9f, 11f),
+        labObstacle("LAB_WATER_N", -42f, 2.3609375f, 24f, 14f, .9f, .4f),
+        labObstacle("LAB_WATER_S", -42f, 2.3609375f, 46f, 14f, .9f, .4f),
+        labObstacle("LAB_NPC_WALL", 0f, 3.4609375f, 58f, 12f, 2f, .5f),
+    };
+    private static final SolumTraversalObstacle[] P63_GAMEPLAY_LAB_ALL_COLLISION_OBSTACLES =
+        combineLabObstacles();
+
+    private static SolumTraversalObstacle labObstacle(
+            String name, float x, float y, float z,
+            float halfX, float halfY, float halfZ) {
+        return new SolumTraversalObstacle(name, "GAMEPLAY_LAB_SOLID", false,
+            x - halfX, y - halfY, z - halfZ,
+            x + halfX, y + halfY, z + halfZ);
+    }
+
+    private static SolumTraversalObstacle[] combineLabObstacles() {
+        SolumTraversalObstacle[] combined = new SolumTraversalObstacle[
+            P63_TRAVERSAL_OBSTACLES.length
+                + P63_GAMEPLAY_LAB_COLLISION_OBSTACLES.length];
+        System.arraycopy(P63_TRAVERSAL_OBSTACLES, 0, combined, 0,
+            P63_TRAVERSAL_OBSTACLES.length);
+        System.arraycopy(P63_GAMEPLAY_LAB_COLLISION_OBSTACLES, 0, combined,
+            P63_TRAVERSAL_OBSTACLES.length,
+            P63_GAMEPLAY_LAB_COLLISION_OBSTACLES.length);
+        return combined;
+    }
     // Requested state is explicit and read back; Activity remains the single player-position writer.
     private boolean P63_PREMIUM_VEGETATION_CHARACTER_INTERACTION_ENABLED = true;
     private SurfaceView surfaceView;
@@ -647,8 +839,92 @@ public class FilamentGlbPreviewActivity extends Activity {
     private EnvironmentApi environmentApi;
     private SolumEnvironmentController p63EnvironmentController;
     private SolumFilamentEnvironmentAdapter p63EnvironmentAdapter;
+    private SolumSceneRuntimeCore sceneRuntimeCore;
+    private Button p3PhysicsSpawnButton;
+    private Button p3PhysicsRunButton;
+    private Button p3PhysicsFocusButton;
+    private Button p3PhysicsResetButton;
+    private Button p3PhysicsRemoveButton;
+    private Button p3PhysicsMatterButton;
+    private Button p3PhysicsDebugButton;
+    private TextView p3PhysicsStatusView;
+    private long p3PhysicsUiLastUpdateNanos;
+    private boolean deviceTwinCaptureActive;
+    private long deviceTwinCaptureSettleTarget;
+    private long deviceTwinCaptureMeasureStart;
+    private long deviceTwinCaptureMeasureStartNanos;
+    private boolean deviceTwinSavedHudSuppression;
+    private String deviceTwinCaptureStatus = "IDLE";
+    private String deviceTwinSourceOwnerStatus = "NOT_RUN";
+    private String deviceTwinFrameContextHash = "UNKNOWN";
+    private boolean deviceTwinAutoCaptureRequested;
+    private boolean deviceTwinCalibrationBuildAutoCapture;
+    private boolean deviceTwinCalibrationScreenshotSaved;
+    private boolean deviceTwinCalibrationMetricsSaved;
+    private String deviceTwinCaptureTrigger = "NONE";
+    private long deviceTwinAutoCaptureNotBeforeElapsedMs;
     private SolumEnvironmentAudioSystem p63EnvironmentAudio;
     private SolumPremiumGrassRenderer premiumGrassRenderer;
+    private SolumUnifiedFieldRuntimeV1 unifiedFieldRuntime;
+    private SolumUnifiedFieldRuntimeV1.Mode unifiedFieldRequestedMode =
+        SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+    private SolumUnifiedFieldRuntimeV1.Mode unifiedFieldPendingMode =
+        SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+    private String unifiedFieldPendingTrigger = "none";
+    private String unifiedFieldStatus = "NOT_PREPARED";
+    private boolean unifiedFieldTesseraTestActive;
+    private boolean gate1FieldTraceActive;
+    private final JSONArray gate1FieldTraceEvents = new JSONArray();
+    private String gate1FieldTraceLatestJson = "";
+    private String gate1FieldFirstMismatchOwner = "NONE_OBSERVED";
+    private String gate1FieldFirstMismatchWorkUnit = "NONE";
+    private TextView gate1FieldTraceStatusView;
+    private JSONArray gate1CrashBreadcrumbs = new JSONArray();
+    private String gate1CrashSequence = "UNSET";
+    private String gate1CrashStage = "NOT_STARTED";
+    private long gate1CrashSessionStartWallTime;
+    private long gate1CrashSessionStartRealtime;
+    private int gate1CrashPreviousPid = -1;
+    private long gate1CrashPreviousSessionStartWallTime;
+    private String gate1CrashPreviousBuildId = "UNKNOWN";
+    private boolean gate1CrashPreviousSessionRelevant;
+    private boolean gate1CrashAutoExportPending;
+    private boolean gate1CrashAutoExportScheduled;
+    private boolean gate1FieldRuntimeUpdateBreadcrumbPending;
+    private String gate1ProcessExitReason = "EXIT_RECORD_NOT_FOUND";
+    private int gate1ProcessExitSubreason = -1;
+    private int gate1ProcessExitStatus;
+    private long gate1ProcessExitTimestamp;
+    private String gate1ProcessExitDescription = "none";
+    private boolean gate1ProcessExitFound;
+    private boolean gate1ProcessExitAbnormal;
+    private boolean gate1ExitTraceFound;
+    private boolean gate1JavaExceptionFound;
+    private String gate1JavaExceptionClass = "NONE";
+    private String gate1JavaExceptionMessage = "none";
+    private String gate1JavaExceptionTopFrame = "none";
+    private boolean gate1CrashIsolationPending;
+    private String gate1CrashIsolationPhase = "IDLE";
+    private long gate1CrashIsolationDeadlineRealtime;
+    private boolean gate1CrashIsolationStartTraceAfterField;
+    private boolean gate1CrashIsolationStartPlayAfterField;
+    private final Runnable gate1CrashIsolationPoll = this::pollGate1CrashIsolation;
+    private final SolumTestScenarioRunnerV1 unifiedTestScenarioRunner =
+        new SolumTestScenarioRunnerV1();
+    private int unifiedTestScenarioIndex;
+    private boolean unifiedTestScenarioSavedPlayMode;
+    private float unifiedTestScenarioSavedInputX;
+    private float unifiedTestScenarioSavedInputY;
+    private float unifiedTestScenarioSavedTime = Float.NaN;
+    private float unifiedTestScenarioSavedCharacterX;
+    private float unifiedTestScenarioSavedCharacterY;
+    private float unifiedTestScenarioSavedCharacterZ;
+    private float unifiedTestScenarioSavedCharacterYaw;
+    private float unifiedTestScenarioSavedCameraYaw;
+    private float unifiedTestScenarioSavedCameraPitch;
+    private int unifiedTestScenarioPhaseIndex = -1;
+    private float unifiedTestScenarioPhaseStartYaw;
+    private boolean unifiedTestScenarioStateSaved;
     private String premiumGrassStatus = "not_initialized";
     private boolean scenexusProviderLoadAttempted;
     private int scenexusProviderLoadCount;
@@ -682,6 +958,10 @@ public class FilamentGlbPreviewActivity extends Activity {
     private Button sensusOverlayToggleButton;
     private Button sensusVisualCompareButton;
     private Button sensusVisualCompareNextPoseButton;
+    private Button renderBackendOpenGlButton;
+    private Button renderBackendVulkanButton;
+    private Button backendOracleRunButton;
+    private TextView renderBackendStatusView;
     private Button lightingButton;
     private Button iblButton;
     private Button advancedValuesButton;
@@ -727,9 +1007,26 @@ public class FilamentGlbPreviewActivity extends Activity {
     private Button qualityTabButton;
     private Button materialTabButton;
     private Button debugTabButton;
+    private Button testTabButton;
     private Button environmentTabButton;
+    private Button vfxTabButton;
+    private Button physicsTabButton;
+    private Button editorTabButton;
     private LinearLayout workspacePanel;
     private LinearLayout tabRow;
+    private HorizontalScrollView workbenchAdvancedTabScroll;
+    private Button workbenchObjectsButton;
+    private Button workbenchAssetsButton;
+    private Button workbenchPropertiesButton;
+    private Button workbenchMoreButton;
+    private Button workbenchPlayButton;
+    private Button workbenchVfxButton;
+    private Button workbenchPhysicsButton;
+    private Button workbenchMaterialButton;
+    private LinearLayout workbenchWorkspaceRow;
+    private LinearLayout coliseumObjectsPane;
+    private LinearLayout coliseumPropertiesPane;
+    private LinearLayout coliseumDeveloperPane;
     private LinearLayout assetsPanel;
     private LinearLayout lightingPanel;
     private LinearLayout renderPanel;
@@ -745,8 +1042,149 @@ public class FilamentGlbPreviewActivity extends Activity {
     private LinearLayout qualityPanel;
     private LinearLayout materialPanel;
     private LinearLayout debugPanel;
+    private LinearLayout testPanel;
     private LinearLayout environmentPanel;
+    private LinearLayout vfxPanel;
+    private LinearLayout physicsPanel;
+    private LinearLayout editorPanel;
+    private TextView coliseumEditorStatusView;
+    private final Button[] coliseumModeButtons = new Button[3];
+    private Button coliseumSpaceButton;
+    private final Button[] coliseumAxisButtons = new Button[3];
+    private Button coliseumSnapButton;
+    private Button coliseumLockButton;
+    private Button coliseumHideButton;
+    private Button coliseumQaButton;
+    private TextView coliseumQaStatusView;
+    private final SolumColiseumEditorActivityQaV1 coliseumEditorQa =
+        new SolumColiseumEditorActivityQaV1();
+    private SolumAuthoringOperationV1.Dispatcher coliseumAuthoringDispatcher;
+    private com.solum.engine.editor.SolumEditorOverlay qtEditorOverlay;
+    private com.solum.engine.editor.SolumProjectSceneBridge qtProjectSceneBridge;
+    private boolean qtProjectBootDeferred;
+    private JSONObject qtProjectBootstrapRequest;
+    private long qtProjectBootstrapSerial;
+    private boolean qtProjectBootstrapReady;
+    private boolean qtProjectRollbackDeferred;
+    private FrameLayout qtEditorRoot;
+    private final String qtEditorEpoch=java.util.UUID.randomUUID().toString();
+    private String qtGraphPreviewId="";
+    private SolumColiseumController qtGraphPreviewOwner;
+    private SolumColiseumController.AutomationSandbox qtGraphPreviewSandbox;
+    private long qtGraphPreviewRevision;
+    private String qtGraphPreviewEntity="";
+    private boolean qtGraphPreviewStopped;
+    private long qtEditorSceneEpoch;
+    private JSONArray qtEditorAssets=new JSONArray();
+    private JSONObject qtEditorInspectedAsset=new JSONObject();
+    private JSONObject qtEditorCommandResult=new JSONObject();
+    private long qtEditorCommandSerial;
+    private String qtEditorRequestId="NONE";
+    private boolean qtEditorAssetPageReady;
+    private String qtEditorAssetCursor="NONE";
+    private long qtEditorAssetGeneration;
+    private String qtEditorMessage="";
+    private boolean qtEditorActivityResumed,qtEditorReady;
+    private boolean qtEditorHudRequested,qtEditorLoadPending,qtEditorTelemetryScheduled;
+    private long qtEditorLoadGeneration;
+    private String qtEditorLoadTarget="",qtEditorLoadStage="IDLE";
+    // Map switch: the 150 MB Meadow stage read + SHA-256 ran on the UI thread inside
+    // map.open (ANR boundary, loading screen never drawn). The bytes are now prepared on
+    // a worker and handed to loadModel; the hash is still verified before binding.
+    private boolean qtEditorMapPrefetchPending;
+    private String qtMeadowPendingProjectCommand;
+    private SolumSceneRuntimeCore.PreparedMeadow qtPreparedMeadow;
+    private com.google.android.filament.Fence qtMeadowDrainFence;
+    private Engine qtMeadowDrainEngine;
+    private boolean qtMeadowUploadOnly;
+    private boolean qtMeadowGeometryResident;
+    private boolean qtMeadowIncomplete;
+    private long qtMeadowUploadDeadline;
+    private final Handler qtEditorColdHandler=new Handler();
+    private JSONArray qtEditorWorldSchema=new JSONArray();
+    private JSONObject qtEditorWorldValues=new JSONObject(),qtEditorWorldActual=new JSONObject();
+    private final LinkedHashMap<String,QtEditorSetting> qtEditorSettings=new LinkedHashMap<>();
+    private interface QtEditorRead { Object get(); }
+    private interface QtEditorWrite { void set(Object value); }
+    private static final class QtEditorSetting {
+        final String id,label,group,type,unit;final double min,max,step;final QtEditorRead read,actual;final QtEditorWrite write;
+        QtEditorSetting(String id,String label,String group,String type,String unit,double min,double max,double step,QtEditorRead read,QtEditorRead actual,QtEditorWrite write){
+            this.id=id;this.label=label;this.group=group;this.type=type;this.unit=unit;this.min=min;this.max=max;this.step=step;this.read=read;this.actual=actual;this.write=write;
+        }
+    }
+    private final JSONArray qtEditorStartupTrace=new JSONArray();
+    private volatile String qtEditorLastReceipt="NOT_STARTED";
+    private volatile String qtEditorLogTail="NOT_CAPTURED";
+    private volatile boolean qtEditorLogCaptureRunning;
+    private TextView laboratoryStartupCover;
+    private String laboratoryStartupPresentation="NOT_REQUESTED";
+    private com.solum.engine.editor.SolumAuthoringLocalBridgeV1 authoringLocalBridge;
+    private final SolumAuthoringOperationV1.Authority coliseumEditorAuthority =
+        new SolumAuthoringOperationV1.Authority("android.editor", false,
+            new java.util.LinkedHashSet<>(java.util.Arrays.asList(
+                SolumAuthoringAdaptersV1.PERMISSION_SCENE_EDIT,
+                SolumAuthoringAdaptersV1.PERMISSION_DOCUMENT_READ,
+                SolumAuthoringAdaptersV1.PERMISSION_DOCUMENT_WRITE)));
+    private LinearLayout coliseumOutlinerList;
+    private TextView coliseumInspectorHeader;
+    private final EditText[] coliseumTransformFields = new EditText[9];
+    private String coliseumInspectorDraftFixtureId;
+    private long coliseumInspectorDraftDocumentRevision = -1L;
+    private TextView coliseumInspectorDraftStatus;
+    private Button coliseumApplyValuesButton;
+    private Button coliseumDiscardDraftButton;
+    private LinearLayout vfxAdvancedPanel;
+    private TextView vfxSummaryView;
+    private Button vfxTargetButton;
+    private Button vfxSurfaceButton;
+    private Button vfxPaletteButton;
+    private Button vfxAbButton;
+    private Button vfxAdvancedButton;
+    private Button vfxLayerButton;
+    private Button vfxLayerEnabledButton;
+    private Button vfxRendererButton;
+    private Button vfxSpaceButton;
+    private Button vfxShapeButton;
+    private Button vfxSourceButton;
+    private Button vfxResourceButton;
+    private Button vfxModuleButton;
+    private final SolumVfxAuthoringApi heroVfxApi = new SolumVfxAuthoringApi();
+    private boolean heroVfxAdvancedVisible;
+    private boolean heroVfxAbEdited = true;
+    private int heroVfxSelectedLayerIndex;
+    private int heroVfxSelectedModuleIndex;
+    private long heroVfxAuthoringSerial = 1L;
+    private String heroVfxAttachmentTruth = "UNBOUND";
+    private String heroVfxFocusStatus = "NOT_REQUESTED";
+    private float heroVfxLastOriginX;
+    private float heroVfxLastOriginY;
+    private float heroVfxLastOriginZ;
+    private float heroVfxLastDirectionX;
+    private float heroVfxLastDirectionY;
+    private float heroVfxLastDirectionZ = -1.0f;
+    private SolumVfxImpactEvent heroVfxEditorPreviewImpact;
+    private long heroVfxEditorPreviewImpactRevision = Long.MIN_VALUE;
+    private String heroVfxEditorPreviewImpactFixture = "NONE";
+    private float heroVfxEditorPreviewImpactX = Float.NaN;
+    private float heroVfxEditorPreviewImpactY = Float.NaN;
+    private float heroVfxEditorPreviewImpactZ = Float.NaN;
+    private final float[] heroVfxWorldScratch = new float[16];
+    private final float[] heroVfxCameraForwardScratch = new float[3];
+    private final SolumVfxWorldEffectInbox heroVfxWorldEffectInbox =
+        new SolumVfxWorldEffectInbox();
+    private long heroVfxWorldOwnerGeneration;
+    private long heroVfxAttachmentGeneration;
+    private boolean heroVfxAttachmentOwnersBound;
+    private boolean heroVfxCausalDispatchPending;
+    private boolean heroVfxCausalBoundaryRecorded;
+    private String heroVfxPendingCausalInput = "none";
+    private String heroVfxLastFailureFingerprint = "NONE";
     private ScrollView workspaceScroll;
+    private int workbenchInsetLeft;
+    private int workbenchInsetTop;
+    private int workbenchInsetRight;
+    private int workbenchInsetBottom;
+    private String workbenchLayoutStatus = "UNRESOLVED";
     private FrameLayout p63PlayControlsOverlay;
     private FrameLayout optimizationVisualReviewOverlay;
     private Button optimizationVisualReviewEvaluateButton;
@@ -765,6 +1203,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     private Button p63PlayRifleDebugButton;
     private Button p63PlayContextButton;
     private Button p63PlayCrouchButton;
+    private Button p63PlayVfxButton;
     private FrameLayout p63PlayEquipmentRadial;
     private TextView p63PlayDebugView;
     private boolean p63PlayDebugVisible;
@@ -853,13 +1292,18 @@ public class FilamentGlbPreviewActivity extends Activity {
     private int p63PlaySwordSheathParentEntity;
     private int p63PlayWeaponRParentEntity;
     private int p63PlayAxeEntity;
+    private int p63PlayAxeHandleRenderableEntity;
+    private int p63PlayAxeBladeRenderableEntity;
     private int p63PlayRifleEntity;
+    private int p63PlayRifleRenderableEntity;
     private final SolumSocketEquipment p63PlayAxe = SolumSocketEquipment.axe();
     private final SolumSocketEquipment p63PlayRifle = SolumSocketEquipment.rifle();
     private boolean p63PlayAxeActiveHand;
     private boolean p63PlayRifleActiveHand;
     private String p63PlayEquipmentSelection = "UNARMED";
     private String p63PlayAdditionalEquipmentStatus = "not_bound";
+    private String p63PlayEquipmentRenderStatus = "not_bound";
+    private int p63PlayVisibleEquipmentRenderables;
     private final SolumSwordEquipment p63PlaySword = new SolumSwordEquipment();
     private final SolumWeaponDescriptor p63PlaySwordDescriptor =
         SolumWeaponDescriptor.currentSword();
@@ -1011,6 +1455,44 @@ public class FilamentGlbPreviewActivity extends Activity {
     private long p63PlayCharacterTransformSkips;
     private LinearLayout advancedValuesPanel;
     private TextView assetsSummaryView;
+    private Button gameplayMapButton;
+    private TextView gameplayMapStatusView;
+    private boolean gameplayLabActive;
+    private boolean gameplayLabPrimaryStage;
+    private boolean gameplayLabStartupRequested = true;
+    private int gameplayLabStartupGeneration;
+    private boolean gameplayLabLightingSaved;
+    private float gameplayLabSavedSunIntensity;
+    private float gameplayLabSavedAmbientIntensity;
+    private float gameplayLabSavedFillIntensity;
+    private float gameplayLabSavedExposure;
+    private String gameplayLabStatus = "MEADOW_ACTIVE";
+    private SolumColiseumController coliseumController;
+    private SolumColiseumFilamentPresenter coliseumPresenter;
+    private SolumEditorWorldMarkerPresenter editorWorldMarkers;
+    private static final String HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID = "VFX_STAND_EMPTY";
+    private String heroVfxPreviewFixtureId = HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID;
+    private boolean heroVfxEditorFixedPreviewActive = true;
+    /** False until the user explicitly chooses an attachment/space or a preview fixture. */
+    private boolean heroVfxEditorPlacementExplicit;
+    /** Preview fixture selection is not permission to overwrite authored gameplay attachment. */
+    private boolean heroVfxEditorAttachmentExplicit;
+    private long heroVfxEditorPreviewAnchorSignature = Long.MIN_VALUE;
+    private boolean heroVfxEditorPreviewAnchorEditSuspended;
+    private String heroVfxMarkerTruth = "NOT_CREATED";
+    private String heroVfxMarkerLastFailure = "NONE";
+    private SolumTraversalObstacle[] coliseumCollisionObstacles =
+        new SolumTraversalObstacle[0];
+    private long coliseumCollisionRevision = Long.MIN_VALUE;
+    private long coliseumTransformRequestSequence;
+    private boolean coliseumGizmoDragging;
+    private int coliseumGizmoPointerId = -1;
+    private boolean coliseumGestureDrain;
+    private float coliseumGizmoDragStartX;
+    private float coliseumGizmoDragStartY;
+    private float coliseumGizmoDragAxisScreenX = 1.0f;
+    private float coliseumGizmoDragAxisScreenY;
+    private long coliseumGizmoProjectionSignature;
     private TextView materialSummaryView;
     private TextView qualitySummaryView;
     private TextView postFxSummaryView;
@@ -1023,6 +1505,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     private TextView lightsSummaryView;
     private TextView configSummaryView;
     private TextView debugSummaryView;
+    private TextView unifiedFieldTestStatusView;
+    private TextView gate0SourceForensicsStatusView;
     private TextView lastActionStatusView;
     private TextView environmentSummaryView;
     private TextView p63EnvironmentSummaryView;
@@ -1046,6 +1530,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     private Button p63QaIsolationButton;
     private Button r1AutoProfilerEnvironmentButton;
     private Button oneTapPerformanceButton;
+    private Button performanceProbePackButton;
     private Button perfV3MeasurementButton;
     private Button perfV3T3MeasurementButton;
     private Button optimizationAutoProfileButton;
@@ -1089,6 +1574,30 @@ public class FilamentGlbPreviewActivity extends Activity {
         SolumPremiumGrassRenderer.GeometryMode.SOURCE_MEADOW_REFERENCE_MIX_FIXED_BUDGET_V1;
     private SolumPremiumGrassRenderer.RuntimeMaterialTier premiumGrassMaterialTier =
         SolumPremiumGrassRenderer.RuntimeMaterialTier.NATIVE_INSTANCE_BUFFER_V1;
+    private enum Gate0SourceMode {
+        SOURCE_CLEAN,
+        SOURCE_RESIDENT_DORMANT,
+        SOURCE_RUNTIME_SYNC,
+        SOURCE_RESTORED_CLEAN
+    }
+    private Gate0SourceMode gate0SourceMode = Gate0SourceMode.SOURCE_CLEAN;
+    private boolean optimizationCandidateRuntimeRequested;
+    private long gate0SourceCleanFrames;
+    private long gate0FieldInitCalls;
+    private long gate0CandidateJniCalls;
+    private long gate0CandidateSceneAdds;
+    private long gate0CandidateSceneRemoves;
+    private long gate0DiagnosticHeavyOpsDuringBracket;
+    private long gate0ReleasedFieldSyncCalls;
+    private long gate0ReleasedFieldTransformWrites;
+    private long gate0ReleasedFieldBoneUpdateCalls;
+    private long gate0ReleasedFieldSelectorCalls;
+    private long gate0ReleasedWorkUnitsVisited;
+    private long gate0ReleasedOcclusionCalls;
+    private long gate0ReleasedTesseraCalls;
+    private long gate0LastPssKb = -1L;
+    private long gate0LastNativeHeapBytes = -1L;
+    private String gate0SourceStatus = "SOURCE_CLEAN_STARTUP";
     private MeadowRepresentationProofPhase meadowRepresentationProofPhase =
         MeadowRepresentationProofPhase.A0_BASELINE;
     private boolean meadowProjectedErrorDebugEnabled;
@@ -1121,6 +1630,9 @@ public class FilamentGlbPreviewActivity extends Activity {
     private RefractionMode refractionMode = RefractionMode.ON;
     private WorkspaceTab activeTab = WorkspaceTab.ASSETS;
     private boolean panelCollapsed = true;
+    private boolean workbenchAdvancedTabsVisible;
+    private SolumAdaptiveWorkbenchV1.ScenePane workbenchScenePane =
+        SolumAdaptiveWorkbenchV1.ScenePane.PROPERTIES;
     private boolean frameCallbackActive = false;
     private boolean destroying = false;
     private boolean destroyed = false;
@@ -1211,6 +1723,10 @@ public class FilamentGlbPreviewActivity extends Activity {
     private final SolumR1AutoProfiler r1AutoProfiler = new SolumR1AutoProfiler();
     private final SolumOneTapPerformanceCapture oneTapPerformanceCapture =
         new SolumOneTapPerformanceCapture();
+    private final SolumPerformanceProbePackV1 performanceProbePack =
+        new SolumPerformanceProbePackV1();
+    private final SolumGate0SourceForensicsV1 gate0SourceForensics =
+        new SolumGate0SourceForensicsV1();
     private final SolumOptimizationAutoProfile optimizationAutoProfile =
         new SolumOptimizationAutoProfile();
     private final SolumMaterionFormaMainColorProfile materionFormaMainColorProfile =
@@ -1644,6 +2160,12 @@ public class FilamentGlbPreviewActivity extends Activity {
             @Override public void render(Renderer renderer) {
                 persistRenderOptimizationFirstFrameBoundary(
                     4, "FIRST_ACCEPTED_FRAME_WORK_BEGIN");
+                // Normal imported/Gameplay scenes do not activate SOURCE_CLEAN runtime ownership,
+                // but P3 still advances only after ModelViewer accepted this exact frame.
+                if (sceneRuntimeCore != null) {
+                    sceneRuntimeCore.advanceP3PhysicsLabInsideAcceptedFrame(
+                        Math.max(0L, lastFrameNs));
+                }
                 p63AcceptedCloudWorkRan = true;
                 if (p63EnvironmentAdapter != null) {
                     p63EnvironmentAdapter.setCloudPresentedFrameIdentity(
@@ -1662,6 +2184,18 @@ public class FilamentGlbPreviewActivity extends Activity {
                 if (p63EnvironmentAdapter != null) {
                     p63EnvironmentAdapter.renderSunLensFlareAfterMain(renderer);
                 }
+            }
+        };
+    private final SolumSceneRuntimeCore.FrameHooks p63SharedRuntimeFrameHooks =
+        new SolumSceneRuntimeCore.FrameHooks() {
+            @Override public void beforeMain(
+                    Renderer renderer, SolumEnvironmentState state) {
+                persistRenderOptimizationFirstFrameBoundary(
+                    4, "FIRST_ACCEPTED_FRAME_WORK_BEGIN");
+                p63AcceptedCloudWorkRan = true;
+                configureV1BeforeMainColor();
+                persistRenderOptimizationFirstFrameBoundary(
+                    5, "V1_PRE_MAIN_READY");
             }
         };
     private final SolumQaCaptureSession p63QaCaptureSession =
@@ -1686,6 +2220,83 @@ public class FilamentGlbPreviewActivity extends Activity {
     private String oneTapPerformanceLatestJson = "";
     private String oneTapPerformanceLatestSummary = "";
     private String oneTapPerformanceReportPath = "none";
+    private String requestedRenderBackend = "VULKAN";
+    private String actualRenderBackend = "UNKNOWN";
+    private boolean engineBackendVerified;
+    private boolean renderBackendRestartRequired;
+    private String renderBackendBootState = "NOT_STARTED";
+    private String renderBackendInitResult = "NOT_STARTED";
+    private String renderBackendFailureStage = "NONE";
+    private String renderBackendFailureDetail = "NONE";
+    private boolean backendOracleActive;
+    private boolean backendOracleCaptureActive;
+    private boolean backendOracleStagePrepared;
+    private boolean backendOracleRestartPending;
+    private int backendOracleStageIndex;
+    private long backendOracleWaitStartedMs;
+    private long backendOracleWaitPresentedFrames;
+    private String backendOracleSession = "NONE";
+    private String backendOracleStatus = "IDLE";
+    private String backendOracleLatestJson = "";
+    private String backendOracleLatestSummary = "";
+    private String backendOracleLatestCsv = "";
+    private String gate0SourceForensicsLatestJson = "";
+    private String gate0SourceForensicsLatestSummary = "";
+    private String gate0SourceForensicsReportPath = "none";
+    private boolean gate0SourceForensicsCapturePending;
+    private int gate0SourceForensicsSettlePresentedFrames;
+    private final String gate0ProcessNonce = android.os.Process.myPid() + "_"
+        + Long.toUnsignedString(SystemClock.elapsedRealtimeNanos(), 16);
+    private static final String GATE0_RESULT_NAME =
+        "SOLUM_GATE0_SOURCE_BASELINE_FORENSIC_RECOVERY_V1_RESULT.txt";
+    private static final String GATE0_PREFS = "solum_gate0_source_forensics_v1";
+    private String performanceProbePackStatus = "not_started";
+    private String fieldAssetEligibilityJson =
+        "{\"schema\":\"solum.field.representation_policy/v1\","
+            + "\"status\":\"ASSET_NOT_INSPECTED\"}";
+    private boolean fieldAssetEligibilityDeferred;
+    private String performanceProbePackReportPath = "none";
+    private static final long PERFORMANCE_PROBE_START_SETTLE_PRESENTED_FRAMES = 600L;
+    private boolean performanceProbePackStartPending;
+    private boolean performanceProbePackFieldSanityRequested;
+    private long performanceProbePackStartRequestedPresentedFrame = -1L;
+    private boolean performanceProbePackCapturePending;
+    private int performanceProbePackSettlePresentedFrames;
+    private boolean performanceProbePackScreenshotPending;
+    private String performanceProbePackPendingRawJson = "";
+    private JSONObject performanceProbePackPendingTruth = new JSONObject();
+    private String performanceProbePackPendingScreenshotEntry = "NONE";
+    private Runnable performanceProbePackScreenshotTimeout;
+    private final Map<String, byte[]> performanceProbePackScreenshots =
+        new LinkedHashMap<>();
+    private boolean performanceProbePackSavedTimePaused;
+    private float performanceProbePackSavedTime;
+    private boolean performanceProbePackSavedShadows;
+    private boolean performanceProbePackSavedSensus;
+    private boolean performanceProbePackSavedCosmoforge;
+    private boolean performanceProbePackSavedSelectorFrozen;
+    private boolean performanceProbePackSavedClouds;
+    private boolean performanceProbePackSavedBloomLike;
+    private boolean performanceProbePackSavedLightShafts;
+    private boolean performanceProbePackSavedLensFlare;
+    private boolean performanceProbePackSavedPrecipitation;
+    private boolean performanceProbePackSavedLightning;
+    private boolean performanceProbePackStateSaved;
+    private String performanceProbePackCameraHash = "UNKNOWN";
+    private boolean performanceProbePackControlMembershipCaptured;
+    private long performanceProbePackControlMembershipHash;
+    private String performanceProbePackControlMembershipSnapshot = "{}";
+    private String performanceProbePackLastApplyFailure = "NONE";
+    private boolean performanceProbePackManualAether;
+    private boolean performanceProbePackManualCompactResolve;
+    /** 0 SOURCE, 1 FIELD, 2 FIELD+SENSUS, 3 FIELD+SENSUS+TESSERA request. */
+    private int performanceProbePackManualMode;
+    private long performanceProbePackStageCardinalCandidateCommands;
+    private long performanceProbePackStageCardinalEmittedCommands;
+    private long performanceProbePackStageCardinalCandidatePrimitives;
+    private long performanceProbePackStageCardinalEmittedPrimitives;
+    private float performanceProbePackFixedScale = Float.NaN;
+    private float performanceProbePackSourceRequestedScale = Float.NaN;
     private String optimizationAutoStatus = "not_started";
     private String optimizationAutoLatestJson = "";
     private String optimizationAutoLatestSummary = "";
@@ -1828,6 +2439,10 @@ public class FilamentGlbPreviewActivity extends Activity {
     private String missingEnvironmentAssetsSummary = "not_checked";
     private String modelSourcePath = "none";
     private String modelCopiedPath = "none";
+    private String activeModelAssetId = "NONE";
+    private String activeIblAssetId = "NONE";
+    private SolumAssetRegistryV1 assetRegistryV1;
+    private String assetRegistryStatus = "NOT_OPENED";
     private String gltfioLoaded = "false";
     private String slpkRouteStatus = "not_run";
     private String slpkRouteAssetPath = "none";
@@ -1846,6 +2461,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     private int scanCopiedCount = 0;
     private int scanSkippedCount = 0;
     private int scanFailedCount = 0;
+    private String scanLastFailure = "NONE";
     private String cameraStatus = "orbit_drag_pinch_zoom_unit_cube";
     private String lightingStatus = "not_applied";
     private String lastInputError = "none";
@@ -1876,6 +2492,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     private String primarySunShadowOptionsStatus =
         "FILAMENT_MODELVIEWER_DEFAULT_UNMODIFIED";
     private boolean primarySunUsesUdsShadowOptions;
+    private boolean primarySunUsesColiseumShadowOptions;
     private String bloomActualStatus = "not_applied";
     private String requestedBloomMode = BloomMode.OFF.name();
     private String actualBloomMode = BloomMode.OFF.name();
@@ -2030,6 +2647,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     private float p63LensFlareDepthVisibility;
     private float p63LensFlareBrightnessFactor;
     private boolean p63ManualPickPending;
+    private long p63PickInputRevision;
     // Filament 1.71.4 View.pick requires an Executor or Android Handler. Passing Activity as the
     // untyped callback owner leaves the native result without a valid Java dispatch target.
     private final Handler p63PickCallbackHandler = new Handler();
@@ -2190,6 +2808,10 @@ public class FilamentGlbPreviewActivity extends Activity {
         MATERIAL("Material"),
         CONFIG("Config"),
         ENVIRONMENT("Environment / Weather"),
+        VFX("VFX"),
+        PHYSICS("Physics"),
+        EDITOR("Coliseum Editor"),
+        TEST("Test"),
         DEBUG("Debug");
 
         final String label;
@@ -2531,8 +3153,34 @@ public class FilamentGlbPreviewActivity extends Activity {
         installCrashReporter();
         setStartupMilestone("crash_handler_installed");
         super.onCreate(savedInstanceState);
+        initializeGate1CrashForensics();
         resetCardinalLiveDebugSession();
         capturePreviousProcessExitInfo();
+        boolean explicitDeviceTwinCapture =
+            getIntent().getBooleanExtra(EXTRA_DEVICE_TWIN_CAPTURE, false);
+        p63BuildIdentity = SolumBuildIdentity.load(this);
+        String deviceTwinBuildId = p63BuildIdentity.getBuildId();
+        String completedCalibrationBuildId = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getString(PREF_DEVICE_TWIN_AUTO_CAPTURE_COMPLETED_BUILD_ID, "");
+        deviceTwinCalibrationBuildAutoCapture = BuildConfig.SOLUM_DEVICE_TWIN_AUTO_CAPTURE
+            && !deviceTwinBuildId.equals(completedCalibrationBuildId);
+        deviceTwinAutoCaptureRequested = explicitDeviceTwinCapture
+            || deviceTwinCalibrationBuildAutoCapture;
+        deviceTwinCaptureTrigger = explicitDeviceTwinCapture
+            ? "EXPLICIT_INTENT"
+            : deviceTwinCalibrationBuildAutoCapture
+                ? "CALIBRATION_BUILD_ONCE"
+                : "NONE";
+        deviceTwinAutoCaptureNotBeforeElapsedMs = SystemClock.elapsedRealtime()
+            + (deviceTwinCalibrationBuildAutoCapture && !explicitDeviceTwinCapture
+                ? DEVICE_TWIN_CALIBRATION_AUTO_DELAY_MS : 0L);
+        if (deviceTwinAutoCaptureRequested) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(PREF_RENDER_BACKEND_REQUESTED, "VULKAN")
+                .putString(PREF_RENDER_BACKEND_BOOT_STATE, "NOT_STARTED")
+                .commit();
+        }
+        prepareRenderBackendBoot();
         lifecycleStatus = "created";
         registerRenderOptimizationBaselineCapabilities();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -2546,6 +3194,7 @@ public class FilamentGlbPreviewActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setMotionEventSplittingEnabled(true);
         surfaceView = new SurfaceView(this);
+        surfaceView.setTag(SolumAdaptiveWorkbenchV1.SemanticId.VIEWPORT);
         root.addView(surfaceView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         udsSkyOverlayDisabled = "true_primary_canvas_overlay_removed_" + UDS_DEBUG_OVERLAY_LABEL;
         udsSkyAssetsStatus = scanUdsSkyAssetStatus();
@@ -2563,8 +3212,10 @@ public class FilamentGlbPreviewActivity extends Activity {
         workspacePanel = new LinearLayout(this);
         workspacePanel.setOrientation(LinearLayout.VERTICAL);
         workspacePanel.setPadding(dp(10), dp(8), dp(10), dp(8));
-        workspacePanel.setBackgroundColor(Color.argb(172, 4, 12, 16));
-        collapseButton = button(panelCollapsed ? "Expand" : "Collapse");
+        workspacePanel.setBackgroundColor(
+            SolumAdaptiveWorkbenchV1.ThemeTokens.SURFACE_SCRIM);
+        collapseButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.PANELS, null);
         collapseButton.setOnClickListener(v -> {
             panelCollapsed = !panelCollapsed;
             persistWorkspaceSettings();
@@ -2574,6 +3225,7 @@ public class FilamentGlbPreviewActivity extends Activity {
 
         tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setTag(SolumAdaptiveWorkbenchV1.SemanticId.TAB_STRIP);
         assetsTabButton = tabButton("Assets", WorkspaceTab.ASSETS);
         renderTabButton = tabButton("Basic", WorkspaceTab.RENDER);
         postFxTabButton = tabButton("PostFX", WorkspaceTab.POSTFX);
@@ -2582,33 +3234,52 @@ public class FilamentGlbPreviewActivity extends Activity {
         lightingTabButton = tabButton("Lighting", WorkspaceTab.LIGHTING);
         lightsTabButton = tabButton("Lights", WorkspaceTab.LIGHTS);
         environmentTabButton = tabButton("Environment", WorkspaceTab.ENVIRONMENT);
+        vfxTabButton = tabButton("VFX", WorkspaceTab.VFX);
+        physicsTabButton = tabButton("Physics", WorkspaceTab.PHYSICS);
+        editorTabButton = tabButton("Coliseum", WorkspaceTab.EDITOR);
+        editorTabButton.setTag(SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_TAB);
         shadowsTabButton = tabButton("Shadows", WorkspaceTab.SHADOWS);
         cameraTabButton = tabButton("Camera", WorkspaceTab.CAMERA);
         modelTabButton = tabButton("Model", WorkspaceTab.MODEL);
         materialTabButton = tabButton("Material", WorkspaceTab.MATERIAL);
         configTabButton = tabButton("Config", WorkspaceTab.CONFIG);
+        testTabButton = tabButton("TEST", WorkspaceTab.TEST);
         debugTabButton = tabButton("Debug", WorkspaceTab.DEBUG);
         LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT);
         tabRow.addView(assetsTabButton, tabParams);
+        if(BuildConfig.SOLUM_QT_EDITOR&&android.os.Build.VERSION.SDK_INT>=28) {
+            qtEditorRoot=root;
+            tabRow.addView(button("Editor",v->openQtEditor()),0,
+                new LinearLayout.LayoutParams(dp(92),LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        tabRow.addView(physicsTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
+        tabRow.addView(editorTabButton, new LinearLayout.LayoutParams(dp(112), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(renderTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(lightingTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(environmentTabButton, new LinearLayout.LayoutParams(dp(118), LinearLayout.LayoutParams.WRAP_CONTENT));
+        tabRow.addView(vfxTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(postFxTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(colorTabButton, new LinearLayout.LayoutParams(dp(112), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(cameraTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(modelTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(materialTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(configTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
+        tabRow.addView(testTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
         tabRow.addView(debugTabButton, new LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT));
-        HorizontalScrollView tabScroll = new HorizontalScrollView(this);
-        tabScroll.setHorizontalScrollBarEnabled(false);
-        tabScroll.addView(tabRow, new HorizontalScrollView.LayoutParams(HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT));
+        workbenchAdvancedTabScroll = new HorizontalScrollView(this);
+        workbenchAdvancedTabScroll.setHorizontalScrollBarEnabled(false);
+        workbenchAdvancedTabScroll.addView(tabRow, new HorizontalScrollView.LayoutParams(
+            HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+            HorizontalScrollView.LayoutParams.WRAP_CONTENT));
 
-        workspacePanel.addView(collapseButton);
-        lastActionStatusView = overlayText(10.0f, 1);
-        lastActionStatusView.setBackgroundColor(Color.argb(130, 4, 24, 30));
+        buildWorkbenchShell();
+        lastActionStatusView = overlayText(12.0f, 1);
+        lastActionStatusView.setBackgroundColor(
+            SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_SURFACE);
+        lastActionStatusView.setTag(
+            SolumAdaptiveWorkbenchV1.SemanticId.DOCUMENT_STATUS);
         workspacePanel.addView(lastActionStatusView);
-        workspacePanel.addView(tabScroll);
+        workspacePanel.addView(workbenchAdvancedTabScroll);
 
         assetsPanel = new LinearLayout(this);
         assetsPanel.setOrientation(LinearLayout.VERTICAL);
@@ -2640,8 +3311,20 @@ public class FilamentGlbPreviewActivity extends Activity {
         configPanel.setOrientation(LinearLayout.VERTICAL);
         debugPanel = new LinearLayout(this);
         debugPanel.setOrientation(LinearLayout.VERTICAL);
+        testPanel = new LinearLayout(this);
+        testPanel.setOrientation(LinearLayout.VERTICAL);
         environmentPanel = new LinearLayout(this);
         environmentPanel.setOrientation(LinearLayout.VERTICAL);
+        vfxPanel = new LinearLayout(this);
+        vfxPanel.setOrientation(LinearLayout.VERTICAL);
+        physicsPanel = new LinearLayout(this);
+        physicsPanel.setOrientation(LinearLayout.VERTICAL);
+        editorPanel = new LinearLayout(this);
+        editorPanel.setOrientation(LinearLayout.VERTICAL);
+
+        assetsPanel.addView(studioHeader("Assets", "Импорт меняет активную модель или окружение. "
+            + "Объекты сцены остаются в панели Objects."));
+        assetsPanel.addView(studioSection("Импорт и обновление"));
 
         Button importModelButton = button("Import Model");
         importModelButton.setOnClickListener(v -> chooseModelForImport());
@@ -2654,16 +3337,23 @@ public class FilamentGlbPreviewActivity extends Activity {
             refreshUiNow();
         });
         Button reloadButton = button("Reload Model");
-        reloadButton.setOnClickListener(v -> loadModel());
+        reloadButton.setOnClickListener(v -> openSourceSceneExplicitly());
+        gameplayMapButton = button("MAP: MEADOW");
+        gameplayMapButton.setOnClickListener(v -> toggleGameplayLabMap());
+        gameplayMapStatusView = overlayText(10.0f, 5);
+        gameplayMapStatusView.setBackgroundColor(Color.TRANSPARENT);
         assetsSummaryView = overlayText(10.0f, 6);
         assetsSummaryView.setBackgroundColor(Color.TRANSPARENT);
         assetsPanel.addView(importModelButton);
         assetsPanel.addView(importIblButton);
         assetsPanel.addView(scanDownloadButton);
         assetsPanel.addView(reloadButton);
+        assetsPanel.addView(gameplayMapButton);
+        assetsPanel.addView(gameplayMapStatusView);
         Button loadSlpkSampleButton = button("Cook Active GLB → SLPK");
         loadSlpkSampleButton.setOnClickListener(v -> cookActiveGlbAsSlpkRoute());
         assetsPanel.addView(loadSlpkSampleButton);
+        assetsPanel.addView(studioSection("Существующие настройки сцены"));
 
         qualityButton = button("Quality: " + qualityProfile.label);
         qualityButton.setOnClickListener(v -> {
@@ -3116,10 +3806,19 @@ public class FilamentGlbPreviewActivity extends Activity {
 
         buildCameraPanel();
         buildModelPanel();
+        buildHeroVfxPanel();
+        buildP3PhysicsLabPanel(physicsPanel);
+        buildColiseumEditorPanel(editorPanel);
 
-        materialSummaryView = overlayText(10.0f, 12);
+        materialPanel.addView(studioHeader("Material", "Сейчас доступен просмотр реальных "
+            + "Filament material instances; изменение scalar/texture параметров здесь пока не поддержано."));
+        materialPanel.addView(studioSection("Активная модель · read-only"));
+        materialSummaryView = overlayText(13.0f, 12);
         materialSummaryView.setBackgroundColor(Color.TRANSPARENT);
         materialPanel.addView(materialSummaryView);
+
+        decorateStudioPanel(assetsPanel);
+        decorateStudioPanel(materialPanel);
 
         configSummaryView = overlayText(10.0f, 10);
         configSummaryView.setBackgroundColor(Color.TRANSPARENT);
@@ -3130,6 +3829,105 @@ public class FilamentGlbPreviewActivity extends Activity {
         configPanel.addView(button("Export Config", v -> saveConfig(configFile(), "export_config")));
         configPanel.addView(button("Import Config", v -> loadConfig(configFile(), "import_config")));
         configPanel.addView(configSummaryView);
+
+        // Vulkan is the production backend. The legacy backend oracle and Device Twin capture
+        // remain explicit diagnostic code paths, but are intentionally absent from normal UI.
+
+        testPanel.addView(sectionHeader("SOURCE FORENSICS · GATE 0"));
+        testPanel.addView(button("SOURCE_CLEAN", v ->
+            applyGate0SourceMode(Gate0SourceMode.SOURCE_CLEAN, "manual_gate0_clean")));
+        testPanel.addView(button("SOURCE_RESIDENT_DORMANT", v ->
+            applyGate0SourceMode(Gate0SourceMode.SOURCE_RESIDENT_DORMANT,
+                "manual_gate0_resident")));
+        testPanel.addView(button("SOURCE_RUNTIME_SYNC", v ->
+            applyGate0SourceMode(Gate0SourceMode.SOURCE_RUNTIME_SYNC,
+                "manual_gate0_sync")));
+        testPanel.addView(button("SOURCE_RESTORED_CLEAN", v ->
+            applyGate0SourceMode(Gate0SourceMode.SOURCE_RESTORED_CLEAN,
+                "manual_gate0_restored")));
+        testPanel.addView(button("START GATE0 DIAGNOSTIC", v ->
+            startGate0SourceForensics()));
+        testPanel.addView(button("STOP GATE0", v ->
+            abortGate0SourceForensics("user_stop")));
+        testPanel.addView(button("EXPORT GATE0", v -> exportGate0SourceForensics()));
+        gate0SourceForensicsStatusView = overlayText(10.0f, 16);
+        gate0SourceForensicsStatusView.setBackgroundColor(Color.TRANSPARENT);
+        testPanel.addView(gate0SourceForensicsStatusView);
+
+        testPanel.addView(sectionHeader("Unified Field Runtime Core V1"));
+        testPanel.addView(button("SOURCE", v ->
+            applyUnifiedFieldMode(SolumUnifiedFieldRuntimeV1.Mode.SOURCE,
+                "manual_source")));
+        testPanel.addView(button("FIELD", v ->
+            applyUnifiedFieldMode(SolumUnifiedFieldRuntimeV1.Mode.FIELD,
+                "manual_field")));
+        testPanel.addView(button("FIELD + SENSUS", v ->
+            applyUnifiedFieldMode(SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS,
+                "manual_field_sensus")));
+        testPanel.addView(button("FIELD + SENSUS + TESSERA", v ->
+            applyUnifiedFieldMode(
+                SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS_TESSERA,
+                "manual_field_sensus_tessera")));
+        testPanel.addView(button("START GATE1 CORRECTNESS TRACE", v ->
+            startGate1FieldCorrectnessTrace()));
+        testPanel.addView(button("STOP GATE1", v ->
+            stopGate1FieldCorrectnessTrace("user_stop")));
+        testPanel.addView(button("EXPORT GATE1", v -> {
+            recordGate1FieldCorrectnessEvent("EXPORT_REQUESTED", false);
+            exportRenderDebugZip();
+        }));
+        testPanel.addView(sectionHeader("GATE1 CRASH ISOLATION · ONE CASE AT A TIME"));
+        testPanel.addView(button("C0 SOURCE · NO TRACE", v ->
+            startGate1CrashIsolation("C0")));
+        testPanel.addView(button("C1 FIELD · NO TRACE", v ->
+            startGate1CrashIsolation("C1")));
+        testPanel.addView(button("C1B SOURCE CLEAN ↔ REAL FIELD", v ->
+            requestPerformanceProbePack(true)));
+        testPanel.addView(button("C2 SOURCE + TRACE", v ->
+            startGate1CrashIsolation("C2")));
+        testPanel.addView(button("C3 FIELD + TRACE", v ->
+            startGate1CrashIsolation("C3")));
+        testPanel.addView(button("C4 FIELD + PLAY · NO TRACE", v ->
+            startGate1CrashIsolation("C4")));
+        gate1FieldTraceStatusView = overlayText(10.0f, 14);
+        gate1FieldTraceStatusView.setBackgroundColor(Color.TRANSPARENT);
+        testPanel.addView(gate1FieldTraceStatusView);
+        testPanel.addView(button("START DIAGNOSTIC", v ->
+            requestPerformanceProbePack(false)));
+        testPanel.addView(button("STOP", v -> {
+            if (performanceProbePackStartPending) {
+                cancelPendingPerformanceProbePackStart("test_tab_stop");
+            }
+            if (performanceProbePack.isActive() || performanceProbePackScreenshotPending) {
+                abortPerformanceProbePack("test_tab_stop");
+            }
+            stopUnifiedTestScenario("test_tab_stop");
+        }));
+        testPanel.addView(button("RESTORE SOURCE", v -> {
+            if (performanceProbePackStartPending) {
+                cancelPendingPerformanceProbePackStart("test_tab_restore");
+            }
+            if (performanceProbePack.isActive() || performanceProbePackScreenshotPending) {
+                abortPerformanceProbePack("test_tab_restore");
+            }
+            stopUnifiedTestScenario("test_tab_restore");
+            applyUnifiedFieldMode(SolumUnifiedFieldRuntimeV1.Mode.SOURCE,
+                "test_tab_restore");
+        }));
+        testPanel.addView(button("TEST SCENARIO: SELECT", v -> {
+            unifiedTestScenarioIndex = (unifiedTestScenarioIndex + 1)
+                % SolumTestScenarioV1.PREPARED.size();
+            setLastAction("scenario_selected_"
+                + SolumTestScenarioV1.PREPARED.get(unifiedTestScenarioIndex).id);
+            refreshUnifiedFieldTestStatus();
+        }));
+        testPanel.addView(button("START SELECTED SCENARIO", v ->
+            startUnifiedTestScenario(
+                SolumTestScenarioV1.PREPARED.get(unifiedTestScenarioIndex))));
+        testPanel.addView(button("EXPORT LATEST", v -> exportRenderDebugZip()));
+        unifiedFieldTestStatusView = overlayText(10.0f, 18);
+        unifiedFieldTestStatusView.setBackgroundColor(Color.TRANSPARENT);
+        testPanel.addView(unifiedFieldTestStatusView);
 
         statusView = overlayText(10.0f, 220);
         debugSummaryView = statusView;
@@ -3154,6 +3952,13 @@ public class FilamentGlbPreviewActivity extends Activity {
         exportDebugZipButton.setOnClickListener(v -> exportRenderDebugZip());
         Button exportSlpkDebugZipButton = button("Export SLPK Debug ZIP");
         exportSlpkDebugZipButton.setOnClickListener(v -> exportSlpkDebugZip());
+        performanceProbePackButton = button("RUN CURRENT TEST");
+        performanceProbePackButton.setOnClickListener(v ->
+            requestPerformanceProbePack(false));
+        performanceProbePackButton.setOnLongClickListener(v -> {
+            toggleAetherValueProofPreview();
+            return true;
+        });
         debugPanel.addView(closeButton);
         debugPanel.addView(resetFrameCountersButton);
         debugPanel.addView(r1IsolationButton);
@@ -3172,11 +3977,15 @@ public class FilamentGlbPreviewActivity extends Activity {
         workspacePanel.addView(lightingPanel);
         workspacePanel.addView(lightsPanel);
         workspacePanel.addView(environmentPanel);
+        workspacePanel.addView(vfxPanel);
+        workspacePanel.addView(physicsPanel);
+        workspacePanel.addView(editorPanel);
         workspacePanel.addView(shadowsPanel);
         workspacePanel.addView(cameraPanel);
         workspacePanel.addView(modelPanel);
         workspacePanel.addView(materialPanel);
         workspacePanel.addView(configPanel);
+        workspacePanel.addView(testPanel);
         workspacePanel.addView(debugPanel);
         ScrollView controlScroll = new ScrollView(this);
         workspaceScroll = controlScroll;
@@ -3187,8 +3996,32 @@ public class FilamentGlbPreviewActivity extends Activity {
         controlParams.gravity = Gravity.BOTTOM;
         controlParams.setMargins(dp(12), dp(12), dp(12), dp(28));
         root.addView(controlScroll, controlParams);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            workbenchInsetLeft = insets.getSystemWindowInsetLeft();
+            workbenchInsetTop = insets.getSystemWindowInsetTop();
+            workbenchInsetRight = insets.getSystemWindowInsetRight();
+            workbenchInsetBottom = insets.getSystemWindowInsetBottom();
+            applyAdaptiveWorkbenchLayout();
+            return insets;
+        });
         buildP63PlayControlsOverlay(root);
         setContentView(root);
+        qtProjectBootDeferred=BuildConfig.SOLUM_QT_EDITOR&&android.os.Build.VERSION.SDK_INT>=28&&qtEditorRoot!=null;
+        if(gameplayLabStartupRequested && BuildConfig.SOLUM_QT_EDITOR&&!qtProjectBootDeferred) {
+            laboratoryStartupCover=new TextView(this);
+            laboratoryStartupCover.setTag("solum.startup.cover");
+            laboratoryStartupCover.setText("Загрузка лаборатории…");
+            laboratoryStartupCover.setTextColor(Color.rgb(220,225,233));
+            laboratoryStartupCover.setBackgroundColor(Color.rgb(16,19,24));
+            laboratoryStartupCover.setGravity(Gravity.CENTER);
+            laboratoryStartupCover.setClickable(true);
+            root.addView(laboratoryStartupCover,new FrameLayout.LayoutParams(-1,-1));
+            laboratoryStartupPresentation="WAIT_SOURCE_DEPENDENCIES_NOT_PRESENTING_MEADOW";
+            laboratoryStartupCover.postDelayed(()->{
+                if(laboratoryStartupCover!=null)finishLaboratoryStartup("STARTUP_TIMEOUT_SOURCE_FALLBACK");
+            },35000);
+        }
+        root.requestApplyInsets();
         renderOptimizationPreviousCrashBreadcrumb =
             loadRenderOptimizationCrashBreadcrumb();
         preserveRenderOptimizationPreviousCrashBreadcrumb(
@@ -3201,40 +4034,85 @@ public class FilamentGlbPreviewActivity extends Activity {
         setStartupMilestone("after_build_ui");
         startFrameMetricsDiagnostics();
         syncWorkspaceUi();
-        scanDownloadForAssets("startup");
+        if(!qtProjectBootDeferred)scanDownloadForAssets("startup");
         setStartupMilestone("before_create_viewer");
-        createViewer();
+        if(!qtProjectBootDeferred)createViewer();
         setStartupMilestone("after_create_viewer");
         setStartupMilestone("before_restore_ibl");
-        restorePersistedIbl();
+        if(!qtProjectBootDeferred)restorePersistedIbl();
         setStartupMilestone("after_restore_ibl");
-        applySolumProjectStartupPolicy();
+        if(!qtProjectBootDeferred)applySolumProjectStartupPolicy();
         setStartupMilestone("before_load_model");
-        loadModel();
+        if(!qtProjectBootDeferred)loadModel();
         setStartupMilestone("after_load_model");
         refreshUiNow();
+        updateRenderBackendUi();
         setStartupMilestone("onCreate_done");
+        // Qt is the normal editor entrance in this build, not a hidden tab in the legacy workbench.
+        // Qt6.11 installs ActivityLifecycleCallbacks when QtQuickView is constructed.
+        // Bootstrap before the real onResume notification; posting this would miss it,
+        // leaving QtNative UI actions queued in the initial inactive state.
+        // SOURCE stays reachable if admission/loading fails.
+        if(BuildConfig.SOLUM_QT_EDITOR && android.os.Build.VERSION.SDK_INT>=28 && qtEditorRoot!=null)
+            openQtEditor();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        qtEditorActivityResumed=true;
+        if(qtMeadowUploadOnly)qtMeadowUploadDeadline=SystemClock.uptimeMillis()+30000L;
+        if(qtProjectRollbackDeferred&&qtProjectSceneBridge!=null){
+            try{qtProjectSceneBridge.cancel(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch);
+                qtProjectRollbackDeferred=qtProjectSceneBridge.hasOpenTransaction();}
+            catch(Exception error){recordRuntimeCausalEvent("PROJECT_MAP_ROLLBACK_RESUME","FilamentGlbPreviewActivity","PROJECT_MAP_ROLLBACK_RETRY_REJECTED",error.getClass().getSimpleName(),"PREVIOUS_MAP_RESTORED","RECOVERY_PENDING","KEEP_TRANSACTION_NO_FORCED_OVERWRITE");}
+        }
+        if(qtEditorOverlay!=null){refreshQtEditor();qtEditorOverlay.onResume();}
+        startQtEditorTelemetry();
         if (p63EnvironmentAudio != null) p63EnvironmentAudio.resume();
         if (p63PlayLocomotionAudio != null) p63PlayLocomotionAudio.resume();
         if (!destroying && !destroyed) startFrames();
+        scheduleGate1AutomaticCrashExport();
     }
 
     @Override
     protected void onPause() {
+        qtEditorActivityResumed=false;
+        if(qtEditorMapPrefetchPending) {
+            ++qtEditorLoadGeneration;
+            rejectQtMeadow("MEADOW_OPEN_PAUSED","ACTIVITY_BACKGROUND",qtMeadowPendingProjectCommand);
+        }
+        if(qtProjectBootstrapRequest!=null)failQtProjectBootstrap("PROJECT_BOOTSTRAP_PAUSED");
+        if(qtProjectSceneBridge!=null)qtProjectSceneBridge.cancel(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch);
+        stopQtGraphPreview("ACTIVITY_PAUSE");
+        if(qtEditorOverlay!=null)qtEditorOverlay.onPause();
+        cancelColiseumPointerCapture();
         persistWorkspaceSettings();
         stopFrames("paused");
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.suspendVfx("activity_pause");
+        }
         if (p63EnvironmentAudio != null) p63EnvironmentAudio.pause();
         if (p63PlayLocomotionAudio != null) p63PlayLocomotionAudio.pause();
         super.onPause();
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if(qtEditorOverlay!=null)qtEditorOverlay.trimHiddenView(level);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        cancelColiseumPointerCapture();
+        if(qtEditorOverlay!=null)qtEditorOverlay.onConfigurationChanged();
+        applyAdaptiveWorkbenchLayout();
+        refreshQtEditor();
+    }
+
     @Override
     public void onBackPressed() {
+        if(qtEditorOverlay!=null&&qtEditorOverlay.isVisible()) {qtEditorOverlay.navigateBack();return;}
         if (p63PlayModeActive) {
             exitP63PlayMode();
             return;
@@ -3245,6 +4123,10 @@ public class FilamentGlbPreviewActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if(requestCode==REQUEST_QT_IMPORT_MODEL){
+            if(resultCode!=RESULT_OK||data==null||data.getData()==null){setQtCommandResult("asset.import.complete",false,"PICKER_CANCELLED","Импорт отменён");refreshQtEditor();return;}
+            final Uri selected=data.getData();new Thread(()->importModelFromUri(selected,false),"SolumQtModelImport").start();return;
+        }
         if (requestCode == REQUEST_IMPORT_MODEL) {
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
                 importCopyStatus = "model_picker_cancelled";
@@ -3376,10 +4258,608 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        clearQtMeadowDrain();
+        if(qtProjectSceneBridge!=null)qtProjectSceneBridge.cancel(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch);
+        if(qtEditorOverlay!=null) {qtEditorOverlay.close();qtEditorOverlay=null;}
+        coliseumEditorQa.cancel("ACTIVITY_DESTROY");
+        optimizationAutoHandler.removeCallbacks(gate1CrashIsolationPoll);
         stopFrames("destroyed");
         stopFrameMetricsDiagnostics();
         releaseFilamentResources();
         super.onDestroy();
+    }
+
+    private void openQtEditor() {
+        if(!BuildConfig.SOLUM_QT_EDITOR||android.os.Build.VERSION.SDK_INT<28||qtEditorRoot==null)return;
+        try {
+            if(qtEditorOverlay==null) {
+                com.solum.engine.editor.SolumEditorOverlay.Callbacks callbacks=
+                    new com.solum.engine.editor.SolumEditorOverlay.Callbacks() {
+                        @Override public void ready() {
+                            qtEditorReady=true;
+                            if(qtEditorOverlay!=null)qtEditorOverlay.setPresentationBlocked(laboratoryStartupCover!=null||p63PlayModeActive);
+                            try{readQtEditorSettings();}catch(Exception error){recordQtEditorStartup("QT_SETTINGS_READ_REJECTED");}
+                            refreshQtEditor();
+                        }
+                        @Override public void command(String json) {handleQtEditorCommand(json);}
+                        @Override public void previewValue(String token,double value) {
+                            if(qtGraphPreviewStopped||!token.equals(qtGraphPreviewId)||qtGraphPreviewOwner==null||qtGraphPreviewOwner!=coliseumController)return;
+                            boolean applied=false;
+                            try {SolumColiseumController.Readback state=qtGraphPreviewOwner.readback();
+                                applied=state.revision==qtGraphPreviewRevision&&qtGraphPreviewEntity.equals(state.selectedFixtureId)
+                                    &&Double.isFinite(value)&&Math.abs(value)<=1000000&&qtGraphPreviewOwner.drag((float)value);}
+                            catch(RuntimeException error){recordRuntimeCausalEvent("QT_GRAPH_PREVIEW_APPLY_FAILED","SolumColiseumController","QT_PREVIEW_APPLY_EXCEPTION",error.getClass().getSimpleName(),"CHECKED_SCENE_INTENT","REJECTED","STOP_AND_RESTORE_SOURCE");}
+                            if(!applied) {
+                                stopQtGraphPreview("VALUE_REJECTED");setQtCommandResult("graph.preview.step",false,"QT_GRAPH_PREVIEW_VALUE_REJECTED","Превью остановлено: изменение отклонено");refreshQtEditor();
+                            }
+                        }
+                        @Override public void receipt(String value) {
+                            recordQtEditorStartup(value);
+                            if(value.contains("ERROR")||value.contains("EXCEPTION")||value.contains("TIMEOUT")||value.contains("UNVERIFIED"))
+                                recordRuntimeCausalEvent("QT_EDITOR_FAILURE","QtEditorHost","QT_EDITOR_BOUNDARY",
+                                    value,"READY_VIEW_OR_SOURCE","CHECK_BOUNDED_RECEIPT","KEEP_SOURCE_NO_AUTOMATIC_RETRY");
+                        }
+                    };
+                // Lazy resolution: API26/27 never loads Qt classes or Android28 native libraries.
+                Class<?> type=Class.forName("com.solum.engine.uiprobe.SolumQtEditorOverlay");
+                qtEditorOverlay=(com.solum.engine.editor.SolumEditorOverlay)type.getMethod("create",
+                    android.app.Activity.class,FrameLayout.class,
+                    com.solum.engine.editor.SolumEditorOverlay.Callbacks.class).invoke(null,this,qtEditorRoot,callbacks);
+            }
+            if(qtEditorActivityResumed)qtEditorOverlay.onResume();
+            refreshQtEditor();qtEditorOverlay.open();
+        } catch(Exception|LinkageError error) {
+            Throwable cause=error instanceof java.lang.reflect.InvocationTargetException
+                && error.getCause()!=null?error.getCause():error;
+            recordQtEditorStartup("QT_OPEN_EXCEPTION_"+cause.getClass().getSimpleName()+":"+String.valueOf(cause.getMessage()));
+            recordRuntimeCausalEvent("QT_EDITOR_OPEN_REJECTED","FilamentGlbPreviewActivity","QT_EDITOR_UNAVAILABLE",
+                cause.getClass().getSimpleName(),"ADMITTED_QT_PACKAGE","NO_READY_VIEW","KEEP_SOURCE");
+            setLastAction("Editor unavailable; SOURCE retained");
+        }
+    }
+    private void recordQtEditorStartup(String value) {
+        qtEditorLastReceipt=value==null?"NULL_RECEIPT":value.substring(0,Math.min(4096,value.length()));
+        synchronized(qtEditorStartupTrace) {
+            try {
+                if(qtEditorStartupTrace.length()>=32)qtEditorStartupTrace.remove(0);
+                qtEditorStartupTrace.put(new JSONObject().put("elapsedMs",SystemClock.elapsedRealtime())
+                    .put("receipt",qtEditorLastReceipt));
+            } catch(Exception ignored) { }
+        }
+        if(value!=null && (value.contains("TIMEOUT")||value.contains("EXCEPTION")||value.contains("QML_ERROR"))
+                && !qtEditorLogCaptureRunning) {
+            qtEditorLogCaptureRunning=true;
+            new Thread(()->{
+                Process process=null;
+                try {
+                    process=new ProcessBuilder("/system/bin/logcat","-d","-t","1000","--pid",Integer.toString(android.os.Process.myPid()),
+                        "-s","SolumQtEditor:V","Qt:V","qt:V","default:V","QtCore:V","QtQml:V","Qt JAVA:V","QtLoader:V","QtView:V","QtQuickView:V", "qt.qpa.android:V","qml:V","linker:W","libc:W","*:S")
+                        .redirectErrorStream(true).start();
+                    if(!process.waitFor(1500,java.util.concurrent.TimeUnit.MILLISECONDS))process.destroy();
+                    java.io.InputStream input=process.getInputStream();
+                    byte[] bytes=new byte[32768];int n=input.read(bytes);
+                    StringBuilder filtered=new StringBuilder();
+                    if(n>0)for(String line:new String(bytes,0,n,java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                        if(line.contains("Qt")||line.contains("qt.")||line.contains("qml")||line.contains("QSG")||line.contains("linker")||line.contains("SOLUM_QT_NATIVE_STAGE")||line.contains("qrc:"))
+                            filtered.append(line).append('\n');
+                    }
+                    qtEditorLogTail=filtered.length()==0?"UNAVAILABLE_NO_QT_LOGS_OR_ACCESS":filtered.toString();
+                } catch(Exception error) {qtEditorLogTail="UNAVAILABLE_"+error.getClass().getSimpleName();}
+                finally {if(process!=null)process.destroy();qtEditorLogCaptureRunning=false;}
+            },"SolumQtFailureLogs").start();
+        }
+    }
+    private void finishLaboratoryStartup(String reason) {
+        if(laboratoryStartupCover==null)return;
+        laboratoryStartupPresentation=reason;
+        if(laboratoryStartupCover.getParent() instanceof ViewGroup)
+            ((ViewGroup)laboratoryStartupCover.getParent()).removeView(laboratoryStartupCover);
+        laboratoryStartupCover=null;
+        if(qtEditorReady && qtEditorOverlay!=null && qtEditorActivityResumed){qtEditorOverlay.setPresentationBlocked(p63PlayModeActive);qtEditorOverlay.open();}
+        if(reason.contains("FALLBACK"))recordRuntimeCausalEvent("LAB_STARTUP_PRESENTATION",
+            "FilamentGlbPreviewActivity",reason,gameplayLabStatus,"LAB_FIRST_PRESENTED_FRAME",
+            laboratoryStartupPresentation,"SHOW_EXPLICIT_SOURCE_FALLBACK");
+    }
+    private void refreshQtEditor() {
+        if(qtEditorOverlay==null||destroying||destroyed)return;
+        try {
+            JSONObject snapshot=com.solum.engine.editor.SolumEditorSnapshotV1.read(coliseumController,
+                qtEditorEpoch+":"+qtEditorSceneEpoch);
+            // Camera residency is not the existence of the Laboratory authoring controller.
+            final String nativeProfile=qtProjectSceneBridge==null?"":qtProjectSceneBridge.nativeMapProfile();
+            final boolean emptyScene="empty".equals(nativeProfile)&&coliseumController==null&&(modelViewer==null||modelViewer.getAsset()==null);
+            final boolean nativeMeadow="meadow".equals(nativeProfile)&&coliseumController==null&&modelViewer!=null&&modelViewer.getAsset()!=null
+                &&!gameplayLabActive&&SolumProjectScenePolicy.PROJECT_STAGE_ASSET.equals(p63ActiveStageAssetPath)&&"true".equals(gltfioLoaded);
+            snapshot.put("sceneReady",modelViewer!=null&&(emptyScene||"true".equals(gltfioLoaded)))
+                .put("editableScene",coliseumController!=null)
+                .put("sceneKind",emptyScene?"empty":nativeMeadow?"meadow":qtProjectBootDeferred?"cold":"resident")
+                .put("documentName",emptyScene?"Пустая сцена":qtProjectBootDeferred?"Проекты":gameplayLabActive?"Laboratory":"Meadow")
+                .put("loadProgress",qtEditorLoadProgress());
+            if(emptyScene||nativeMeadow)snapshot.put("documentId",qtProjectSceneBridge.emptyDocumentId()).put("revision",qtProjectSceneBridge.emptyRevision());
+            snapshot.put("playActive",p63PlayModeActive).put("canPlay",modelViewer!=null&&modelViewer.getAsset()!=null&&"true".equals(gltfioLoaded)&&cameraManipulator!=null&&surfaceView!=null
+                &&p63PlayCharacterEntity!=0&&p63PlayHeightfield!=null&&!qtProjectBootDeferred);
+            snapshot.put("assets",qtEditorAssets).put("assetCursor",qtEditorAssetCursor)
+                .put("worldSchema",qtEditorWorldSchema).put("worldValues",qtEditorWorldValues).put("worldActual",qtEditorWorldActual)
+                .put("inspectedAsset",qtEditorInspectedAsset)
+                .put("assetPageReady",qtEditorAssetPageReady).put("commandResult",qtEditorCommandResult)
+                .put("assetGeneration",Long.toString(qtEditorAssetGeneration)).put("message",qtEditorMessage)
+                .put("projectSceneJson",qtProjectSceneBridge==null?"{}":qtProjectSceneBridge.snapshotJson())
+                .put("mapActive",gameplayLabActive ? "GAMEPLAY_LAB" : "SOURCE")
+                .put("mapStatus",gameplayLabStatus);
+            qtEditorOverlay.setSnapshot(snapshot.toString());
+            qtEditorOverlay.setPresentationBlocked(laboratoryStartupCover!=null||p63PlayModeActive);
+        } catch(Exception error) {
+            recordRuntimeCausalEvent("QT_EDITOR_SNAPSHOT_REJECTED","FilamentGlbPreviewActivity","QT_SNAPSHOT_UNAVAILABLE",
+                error.getClass().getSimpleName(),"BOUNDED_OWNER_SNAPSHOT","UNAVAILABLE","KEEP_PREVIOUS_VIEW");
+        }
+    }
+    private void handleQtEditorCommand(String raw) {
+        if(destroying||destroyed||qtEditorOverlay==null)return;
+        String op="UNPARSED";
+        qtEditorRequestId="NONE";
+        try {
+            if(raw==null||raw.length()>4096)throw new IllegalArgumentException("QT_COMMAND_BUDGET");
+            int depth=0;boolean quoted=false,escaped=false;
+            for(int i=0;i<raw.length();i++) {
+                char c=raw.charAt(i);
+                if(quoted) {if(escaped)escaped=false;else if(c=='\\')escaped=true;else if(c=='"')quoted=false;}
+                else if(c=='"')quoted=true;
+                else if(c=='{'||c=='[') {if(++depth>4)throw new IllegalArgumentException("QT_COMMAND_DEPTH");}
+                else if(c=='}'||c==']')--depth;
+            }
+            JSONObject request=new JSONObject(raw);op=request.getString("op");qtEditorMessage="";
+            qtEditorRequestId=request.optString("requestId","NONE");
+            if(qtGraphPreviewSandbox!=null&&!"graph.preview.end".equals(op)&&!"ui.viewport".equals(op)&&!"diagnostics.export".equals(op)&&!"telemetry.visible".equals(op))
+                throw new IllegalArgumentException("QT_GRAPH_PREVIEW_ACTIVE_STOP_FIRST");
+            if(qtEditorRequestId.length()>96||!qtEditorRequestId.matches("[A-Za-z0-9_.:-]+"))throw new IllegalArgumentException("QT_REQUEST_ID_INVALID");
+            // Diagnostics stay with their existing owner; no transition to the old UI.
+            // Engine SOURCE fallback is independent of editor presentation.
+            if("diagnostics.export".equals(op)) {
+                boolean exported=exportRenderDebugZip();
+                qtEditorMessage=exported?"Диагностика сохранена":"Не удалось сохранить диагностику";
+                setQtCommandResult(op,exported,exported?"NONE":"DIAGNOSTICS_EXPORT_REJECTED",qtEditorMessage);
+                refreshQtEditor();return;
+            }
+            if("close".equals(op)) {qtEditorOverlay.navigateBack();return;}
+            if("refresh".equals(op)) {refreshQtEditor();return;}
+            if(op.startsWith("project.scene.")) {
+                if(qtProjectSceneBridge==null){
+                    File projectRoot=new File(getFilesDir(),"solum/projects");
+                    if(!projectRoot.isDirectory()&&!projectRoot.mkdirs())throw new IllegalArgumentException("PROJECT_SCENE_ROOT_UNAVAILABLE");
+                    if(!projectRoot.getCanonicalFile().equals(new File(getFilesDir().getCanonicalFile(),"solum/projects")))
+                        throw new IllegalArgumentException("PROJECT_SCENE_ROOT_CHANGED");
+                    qtProjectSceneBridge=new com.solum.engine.editor.SolumProjectSceneBridge(projectRoot);
+                }
+                JSONObject data;
+                if("project.scene.open.bootstrap.cancel".equals(op)){
+                    if(qtProjectBootstrapRequest!=null&&request.optString("bootstrapRequestId").equals(qtProjectBootstrapRequest.optString("requestId"))
+                        &&request.optString("projectKey").equals(qtProjectBootstrapRequest.optString("projectKey")))failQtProjectBootstrap("PROJECT_BOOTSTRAP_CANCELLED");
+                    data=new JSONObject(qtProjectSceneBridge.snapshotJson());
+                }
+                else if("project.scene.open.bootstrap".equals(op)){
+                    if(!qtEditorActivityResumed||!qtProjectBootDeferred||modelViewer!=null||coliseumController!=null||qtProjectBootstrapRequest!=null){
+                        qtProjectSceneBridge.rejectBootstrap(request,"PROJECT_BOOTSTRAP_NOT_COLD");data=new JSONObject(qtProjectSceneBridge.snapshotJson());
+                    }else{
+                        data=qtProjectSceneBridge.admitBootstrap(SolumColiseumController.load(getAssets()),qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                        if("BOOTSTRAP_ADMITTED".equals(data.optString("phase")))startQtProjectBootstrap(request);
+                    }
+                }
+                else if("empty".equals(request.optString("sceneProfile"))||"meadow".equals(request.optString("sceneProfile"))) {
+                    if("project.scene.open.apply".equals(op)&&"meadow".equals(request.optString("sceneProfile"))
+                            &&qtPreparedMeadow==null&&!isQtMeadowResident()){
+                        checkQtEditorEpoch(request);
+                        if(qtEditorLoadPending||qtProjectSceneBridge.hasOpenTransaction()||gameplayLabActive||coliseumController!=null
+                                ||(modelViewer!=null&&modelViewer.getAsset()!=null))
+                            throw new IllegalArgumentException("PROJECT_MAP_RENDERER_OCCUPIED");
+                        beginQtMeadowPrepare(++qtEditorLoadGeneration, raw);
+                        return;
+                    }
+                    data=qtProjectSceneBridge.emptyOpen(new com.solum.engine.editor.SolumProjectSceneBridge.EmptyHost(){
+                    public boolean resident(){return modelViewer!=null;}
+                    public String activeProfile(){
+                        if(modelViewer==null)return "cold";
+                        if(coliseumController!=null||gameplayLabActive)return "occupied";
+                        if(modelViewer.getAsset()==null)return "empty";
+                        return SolumProjectScenePolicy.PROJECT_STAGE_ASSET.equals(p63ActiveStageAssetPath)&&"true".equals(gltfioLoaded)?"meadow":"occupied";
+                    }
+                    public void activateProfile(String profile)throws Exception{
+                        if(p63PlayModeActive)throw new IllegalStateException("PROJECT_MAP_PLAY_ACTIVE");
+                        if(qtEditorLoadPending||qtProjectBootstrapRequest!=null)throw new IllegalStateException("PROJECT_MAP_LOAD_BUSY");
+                        if(!qtEditorActivityResumed||"occupied".equals(activeProfile()))throw new IllegalStateException("PROJECT_MAP_RENDERER_OCCUPIED");
+                        if("empty".equals(profile)){if("meadow".equals(activeProfile())){stopFrames("project_map_to_empty");releaseProjectBootstrapSurface();}activate();return;}
+                        if(!"meadow".equals(profile))throw new IllegalStateException("PROJECT_MAP_HOST_UNSUPPORTED");
+                        if(modelViewer==null)createViewer();else if(sceneRuntimeCore==null)initializeViewerSceneSystems();
+                        if(modelViewer==null)throw new IllegalStateException("PROJECT_MAP_RENDERER_UNAVAILABLE");
+                        qtProjectBootDeferred=false;
+                        if (!isQtMeadowResident()) restoreMeadowMap();
+                        if(!"meadow".equals(activeProfile()))throw new IllegalStateException("PROJECT_MAP_APPLY_NOT_RESIDENT");
+                        if(qtEditorActivityResumed)startFrames();
+                    }
+                    public void activate()throws Exception{
+                        if(!qtEditorActivityResumed)throw new IllegalStateException("PROJECT_BOOTSTRAP_NOT_ACTIVE");
+                        if(coliseumController!=null||(modelViewer!=null&&modelViewer.getAsset()!=null))throw new IllegalStateException("PROJECT_EMPTY_RENDERER_OCCUPIED");
+                        if(modelViewer==null)createViewer(false);
+                        if(modelViewer==null||modelViewer.getAsset()!=null)throw new IllegalStateException("PROJECT_EMPTY_RENDERER_UNAVAILABLE");
+                        qtProjectBootDeferred=false;
+                        if(qtEditorActivityResumed)startFrames();
+                    }
+                    public void restore(boolean previouslyResident)throws Exception{
+                        if(!previouslyResident){stopFrames("project_empty_rollback");releaseProjectBootstrapSurface();}
+                    }
+                    public void restoreProfile(boolean previouslyResident,String profile)throws Exception{
+                        if(!previouslyResident){restore(false);qtProjectBootDeferred=true;return;}
+                        if(profile.equals(activeProfile()))return;
+                        if(!qtEditorActivityResumed){qtProjectRollbackDeferred=true;throw new IllegalStateException("PROJECT_MAP_ROLLBACK_AWAIT_RESUME");}
+                        if("empty".equals(profile)){if(!"empty".equals(activeProfile())){stopFrames("project_map_rollback");releaseProjectBootstrapSurface();}activate();return;}
+                        if("meadow".equals(profile)){activateProfile("meadow");return;}
+                        throw new IllegalStateException("PROJECT_MAP_ROLLBACK_PROFILE_UNSUPPORTED");
+                    }
+                    },qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                }
+                else if("project.scene.capture".equals(op))data=qtProjectSceneBridge.capture(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                else if("project.scene.ack".equals(op))data=qtProjectSceneBridge.acknowledge(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                else if("project.scene.cancel".equals(op))data=qtProjectSceneBridge.cancelRequest(qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                else if("project.scene.open.apply".equals(op))data=qtProjectSceneBridge.applyOpen(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                else if("project.scene.open.confirm".equals(op))data=qtProjectSceneBridge.confirmOpen(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                else if("project.scene.open.rollback".equals(op))data=qtProjectSceneBridge.rollbackOpen(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch,request);
+                else throw new IllegalArgumentException("PROJECT_SCENE_OPERATION_UNSUPPORTED");
+                if("OPEN_APPLIED".equals(data.optString("phase"))&&("empty".equals(request.optString("sceneProfile"))||"meadow".equals(request.optString("sceneProfile")))){
+                    qtEditorLoadPending=qtMeadowUploadOnly;qtEditorLoadStage=qtMeadowUploadOnly?"Подготовка карты":"Готово";
+                    qtEditorLoadTarget=qtMeadowUploadOnly?"MEADOW":request.optString("sceneProfile");++qtEditorLoadGeneration;
+                }
+                if(qtProjectBootstrapRequest!=null&&qtProjectBootstrapReady&&"project.scene.open.confirm".equals(op)&&"OPEN_CONFIRMED".equals(data.optString("phase"))){
+                    qtProjectBootstrapRequest=null;qtProjectBootstrapReady=false;
+                }else if(qtProjectBootstrapRequest!=null&&qtProjectBootstrapReady&&("OPEN_ROLLED_BACK".equals(data.optString("phase"))||"OPEN_REJECTED".equals(data.optString("phase"))))
+                    failQtProjectBootstrap("PROJECT_BOOTSTRAP_OPEN_REJECTED");
+                if("OPEN_REJECTED".equals(data.optString("phase"))||"OPEN_RECOVERY".equals(data.optString("phase")))
+                    recordRuntimeCausalEvent("PROJECT_SCENE_OPEN_BOUNDARY","SolumProjectSceneBridge",
+                        data.optString("reasonCode","PROJECT_OPEN_RENDER_RECOVERY_REQUIRED"),op,
+                        "BOUND_APPLIED_AND_CONFIRMED_SCENE",data.optString("phase"),"KEEP_SOURCE_AND_RECOVERY_TRANSACTION");
+                setQtCommandResult(op,true,"NONE","");qtEditorCommandResult.put("data",data);refreshQtEditor();return;
+            }
+            if(handleQtEditorSystemCommand(op,request)) {setQtCommandResult(op,true,"NONE",qtEditorMessage);refreshQtEditor();return;}
+            if("asset.list".equals(op)) {
+                SolumAssetRegistryV1 registry=requireAssetRegistryV1();
+                String query=request.optString("query","");
+                SolumAssetRegistryV1.Page page=registry.list(request.optString("type","ALL"),query.isEmpty()?"*":query,
+                    SolumAssetRegistryV1.MAX_PAGE_SIZE,request.optString("cursor","NONE"),
+                    Long.parseLong(request.optString("generation","0")));
+                if(!page.accepted)throw new IllegalArgumentException(page.reasonCode);
+                JSONArray entries=new JSONArray();
+                for(SolumAssetRegistryV1.Entry entry:page.items)entries.put(new JSONObject()
+                    .put("id",entry.assetId).put("name",entry.displayName).put("type",entry.type.name()));
+                qtEditorAssets=entries;qtEditorAssetCursor=page.nextCursor;qtEditorAssetGeneration=page.generation;
+                qtEditorAssetPageReady=true;
+                qtEditorMessage=entries.length()==0?"Ресурсы не найдены":"";
+            } else if("asset.inspect".equals(op)) {
+                SolumAssetRegistryV1.Entry entry=requireAssetRegistryV1().find(request.getString("assetId"));
+                if(entry==null)throw new IllegalArgumentException("ASSET_NOT_FOUND");
+                // Cold DTO only. Registry Entry remains the identity/dependency owner.
+                JSONArray dependencies=new JSONArray();for(String id:entry.dependencies)dependencies.put(id);
+                qtEditorInspectedAsset=new JSONObject().put("id",entry.assetId).put("name",entry.displayName)
+                    .put("type",entry.type.name()).put("source",entry.sourceLocator)
+                    .put("bytes",Long.toString(entry.derivedBytes)).put("revision",Long.toString(entry.revision))
+                    .put("dependencies",dependencies);
+                qtEditorMessage="";
+            } else {
+                if(coliseumController==null)throw new IllegalArgumentException("SCENE_NOT_RESIDENT");
+                SolumColiseumController.Readback state=coliseumController.readback();
+                if(!request.optString("ownerEpoch").equals(qtEditorEpoch+":"+qtEditorSceneEpoch)
+                    ||!request.optString("documentId").equals(state.documentId)
+                    ||!request.optString("revision").equals(Long.toString(state.revision)))
+                    throw new IllegalArgumentException("QT_SCENE_SNAPSHOT_STALE");
+                if("select".equals(op)) {
+                    if(!coliseumController.selectFixture(request.getString("id")))
+                        throw new IllegalArgumentException("QT_SELECTION_REJECTED");
+                    updateColiseumEditorUi();
+                } else if("gizmo.mode".equals(op)) {
+                    String mode=request.getString("mode");
+                    if(!"MOVE".equals(mode)&&!"ROTATE".equals(mode)&&!"SCALE".equals(mode))
+                        throw new IllegalArgumentException("QT_GIZMO_MODE_UNKNOWN");
+                    setColiseumGizmoMode(SolumColiseumController.GizmoMode.valueOf(mode));
+                } else if("save".equals(op)||"undo".equals(op)||"redo".equals(op)) {
+                    if(!runColiseumEdit(op))throw new IllegalArgumentException("SCENE_OPERATION_REJECTED");
+                }
+                else if("transform".equals(op)) {
+                    SolumColiseumController.Fixture selected=coliseumController.selectedFixture();
+                    if(selected==null||!selected.id.equals(request.optString("entityId")))
+                        throw new IllegalArgumentException("QT_SELECTED_TARGET_CHANGED");
+                    SolumColiseumController.Transform t=selected.localTransform();
+                    LinkedHashMap<String,SolumAuthoringOperationV1.Value> values=new LinkedHashMap<>();
+                    values.put("entityId",SolumAuthoringOperationV1.Value.entityId(selected.id));
+                    values.put("position",SolumAuthoringOperationV1.Value.float3(t.x,t.y,t.z));
+                    values.put("rotation",SolumAuthoringOperationV1.Value.float3(t.rotationX,t.rotationY,t.rotationZ));
+                    values.put("scale",SolumAuthoringOperationV1.Value.float3(t.scaleX,t.scaleY,t.scaleZ));
+                    String field=request.getString("field");
+                    if(!values.containsKey(field)||"entityId".equals(field))throw new IllegalArgumentException("QT_PROPERTY_UNKNOWN");
+                    JSONArray vector=request.getJSONArray("value");
+                    if(vector.length()!=3)throw new IllegalArgumentException("QT_VECTOR_ARITY");
+                    values.put(field,SolumAuthoringOperationV1.Value.float3((float)vector.getDouble(0),
+                        (float)vector.getDouble(1),(float)vector.getDouble(2)));
+                    SolumAuthoringOperationV1.Receipt receipt=coliseumAuthoringDispatcher.execute(
+                        new SolumAuthoringOperationV1.Request(nextColiseumTransformRequestId("qt"),
+                            SolumAuthoringAdaptersV1.TRANSFORM_SET,state.revision,coliseumEditorAuthority,values));
+                    qtEditorMessage=receipt.accepted?"":receipt.reasonCode;
+                    if(!receipt.accepted)throw new IllegalArgumentException(receipt.reasonCode);
+                    refreshColiseumCollisionTruth();updateColiseumEditorUi();
+                } else throw new IllegalArgumentException("QT_COMMAND_UNKNOWN");
+            }
+            setQtCommandResult(op,true,"NONE","save".equals(op)?"Сцена сохранена":qtEditorMessage);
+        } catch(Exception error) {
+            if("map.open".equals(op)&&!"QT_MAP_LOAD_BUSY".equals(error.getMessage())){qtEditorLoadPending=false;qtEditorLoadStage="Ошибка загрузки";}
+            qtEditorMessage="Изменение не применено. Обновите данные.";
+            String cause=error.getMessage();
+            // Preserve stable causal codes, never copy arbitrary payload/path/error text to receipts.
+            if(cause==null||!cause.matches("[A-Z][A-Z0-9_]{0,95}"))cause=error.getClass().getSimpleName();
+            setQtCommandResult(op,false,cause,qtEditorMessage);
+            recordRuntimeCausalEvent("QT_EDITOR_COMMAND_REJECTED","FilamentGlbPreviewActivity","QT_COMMAND_REJECTED",
+                cause,"FRESH_TYPED_OWNER_OPERATION","REJECTED","REINSPECT_NO_AUTOMATIC_RETRY");
+        }
+        refreshQtEditor();
+    }
+    // Cold presentation routes. Values remain fields of existing subsystem owners.
+    private void qtEditorSetting(String id,String label,String group,String type,String unit,double min,double max,double step,QtEditorRead read,QtEditorRead actual,QtEditorWrite write) {
+        qtEditorSettings.put(id,new QtEditorSetting(id,label,group,type,unit,min,max,step,read,actual,write));
+    }
+    private void ensureQtEditorSettings() {
+        if(!qtEditorSettings.isEmpty())return;
+        qtEditorSetting("render.scale","Масштаб рендера","Рендер","number","",.5,1,.01,()->renderScale,null,v->{renderScale=((Number)v).floatValue();markManualOverride("render_scale");applyQualityProfile();});
+        qtEditorSetting("render.fxaa","FXAA","Рендер","bool","",0,1,1,()->fxaaEnabled,null,v->{mobileAaChain=MobileAaChain.SAVED_CONTROLS;fxaaEnabled=(Boolean)v;applyQualityProfile();});
+        qtEditorSetting("render.taa","TAA","Рендер","bool","",0,1,1,()->taaEnabled,null,v->{mobileAaChain=MobileAaChain.SAVED_CONTROLS;taaEnabled=(Boolean)v;applyQualityProfile();});
+        qtEditorSetting("render.dynamic","Динамическое разрешение","Рендер","bool","",0,1,1,()->dynamicResolutionEnabled,null,v->{dynamicResolutionEnabled=(Boolean)v;applyQualityProfile();});
+        qtEditorSetting("render.msaa","MSAA","Рендер","number","x",1,4,1,()->requestedSampleCount,()->actualSampleCount,v->{int samples=((Number)v).intValue();if(samples!=1&&samples!=2&&samples!=4||((Number)v).doubleValue()!=samples)throw new IllegalArgumentException("QT_MSAA_SAMPLES");mobileAaChain=MobileAaChain.SAVED_CONTROLS;requestedSampleCount=samples;applyQualityProfile();});
+        qtEditorSetting("post.ao","Ambient Occlusion","PostFX","bool","",0,1,1,()->aoMode!=AoMode.OFF,null,v->{aoMode=(Boolean)v?AoMode.MEDIUM:AoMode.OFF;applyQualityProfile();});
+        qtEditorSetting("post.shadows","Тени","PostFX","bool","",0,1,1,()->shadowMode!=ShadowMode.OFF,null,v->{shadowMode=(Boolean)v?ShadowMode.MEDIUM:ShadowMode.OFF;applyQualityProfile();});
+        qtEditorSetting("post.bloom","Bloom","PostFX","bool","",0,1,1,()->bloomMode!=BloomMode.OFF,()->!"OFF".equals(actualBloomMode),v->{bloomMode=(Boolean)v?BloomMode.MEDIUM:BloomMode.OFF;applyQualityProfile();});
+        qtEditorSetting("post.bloomStrength","Сила Bloom","PostFX","number","",0,.25,.005,()->bloomStrength,()->actualBloomStrength,v->{bloomStrength=((Number)v).floatValue();markManualOverride("bloom_strength");applyQualityProfile();});
+        qtEditorSetting("post.bloomHighlight","Порог Bloom","PostFX","number","",100,1200,10,()->bloomHighlight,()->actualBloomHighlight,v->{bloomHighlight=((Number)v).floatValue();applyQualityProfile();});
+        qtEditorSetting("post.ssr","Отражения SSR","PostFX","bool","",0,1,1,()->ssrEnabled,null,v->{ssrEnabled=(Boolean)v;resetSsrPerformanceBaseline();applyQualityProfile();});
+        qtEditorSetting("light.sun","Солнце","Свет","number","",0,300,1,()->sunLightIntensity,null,v->{sunLightIntensity=((Number)v).floatValue();markManualOverride("sun");applyLightingValues();});
+        qtEditorSetting("light.ambient","Окружающий свет","Свет","number","",0,100,1,()->ambientUserIntensity,null,v->{ambientUserIntensity=((Number)v).floatValue();markManualOverride("ambient");applyLightingValues();});
+        qtEditorSetting("light.fill","Заполняющий свет","Свет","number","",0,300,1,()->fillLightIntensity,null,v->{fillLightIntensity=((Number)v).floatValue();markManualOverride("fill");applyLightingValues();});
+        qtEditorSetting("light.exposure","Экспозиция","Свет","number","",.1,5,.05,()->exposure,null,v->{exposure=((Number)v).floatValue();markManualOverride("exposure");applyLightingValues();});
+        qtEditorSetting("light.background","Фон","Свет","number","",0,.8,.01,()->backgroundBrightness,null,v->{backgroundBrightness=((Number)v).floatValue();markManualOverride("background");applyLightingValues();});
+        qtEditorSetting("ibl.rotation","Поворот IBL","Свет","number","°",0,360,1,()->iblRotation,null,v->{iblRotation=((Number)v).floatValue();applyIblRotation();});
+        qtEditorSetting("env.time","Время суток","Orrery","number","ч",0,23.99,.01,()->qtEnv()==null?null:qtEnv().getTimeSystem().getDecimalHours(),null,v->qtEnvRequired().setTime(((Number)v).floatValue()*100));
+        qtEditorSetting("env.paused","Остановить время","Orrery","bool","",0,1,1,()->qtEnv()==null?null:qtEnv().getTimeSystem().isPaused(),null,v->qtEnvRequired().setTimePaused((Boolean)v));
+        // Sky / weather editor. Every row reads and writes an existing
+        // SolumEnvironmentController owner; a null read hides the row instead of inventing a value.
+        qtEditorSetting("env.time_speed","Скорость времени","Orrery","number","×",0,8,.05,()->qtEnv()==null?null:qtEnv().getCelestialControls().timeSpeed,null,v->qtEnvRequired().setTimeSpeed(((Number)v).floatValue()));
+        qtEditorSetting("env.day_length","Длина суток","Orrery","number","мин",1,240,1,()->qtEnv()==null?null:qtEnv().getCelestialControls().dayLengthMinutes,null,v->qtEnvRequired().setDayLengthMinutes(((Number)v).floatValue()));
+        qtEditorSetting("sky.clouds_enabled","Облака","Orrery","bool","",0,1,1,
+            ()->qtEnv()==null?null:qtEnv().getCelestialControls().cloudsEnabled,null,
+            v->{SolumEnvironmentController e=qtEnvRequired();e.takeManualCloudControl();e.getCelestialControls().cloudsEnabled=(Boolean)v;});
+        qtEditorSetting("sky.cloud_coverage","Покрытие облаками","Orrery","number","",0,1,.01,
+            ()->qtEnv()==null?null:qtEnv().getCelestialControls().cloudCoverage,
+            ()->qtEnv().getState().analyticSky.cloudCoverage,
+            v->{SolumEnvironmentController e=qtEnvRequired();e.takeManualCloudControl();
+                float coverage=((Number)v).floatValue();e.getCelestialControls().cloudCoverage=coverage;
+                e.getCelestialControls().udsCloudCoverage=coverage*10f;});
+        qtEditorSetting("sky.cloud_density","Плотность облаков Caelion","Orrery","number","",0,1,.01,
+            ()->qtEnv()==null?null:qtEnv().getCelestialControls().cloudDensity,null,
+            v->{SolumEnvironmentController e=qtEnvRequired();e.takeManualCloudControl();
+                e.getCelestialControls().cloudDensity=((Number)v).floatValue();});
+        qtEditorSetting("sky.orrery_cloud_speed","Скорость облаков","Orrery","number","",0,20,.05,
+            ()->qtEnv()==null?null:qtEnv().getCelestialControls().udsCloudSpeed,null,
+            v->{SolumEnvironmentController e=qtEnvRequired();e.takeManualCloudControl();
+                float speed=((Number)v).floatValue();e.getCelestialControls().cloudSpeed=speed;
+                e.getCelestialControls().udsCloudSpeed=speed;});
+        qtEditorSetting("sky.stars_brightness","Яркость звёзд","Небо","number","",0,2,.01,()->qtEnv()==null?null:qtEnv().getStarBrightness(),null,v->qtEnvRequired().setStarBrightness(((Number)v).floatValue()));
+        qtEditorSetting("sky.stars_density","Плотность звёзд","Небо","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getStarDensity(),null,v->qtEnvRequired().setStarDensity(((Number)v).floatValue()));
+        qtEditorSetting("sky.sun_disk","Размер солнца","Солнце и Луна","number","×",.25,2,.01,()->qtEnv()==null?null:qtEnv().getSunDiskScale(),null,v->qtEnvRequired().setSunDiskScale(((Number)v).floatValue()));
+        qtEditorSetting("sky.moon_disk","Размер луны","Солнце и Луна","number","×",.25,2,.01,()->qtEnv()==null?null:qtEnv().getMoonDiskScale(),null,v->qtEnvRequired().setMoonDiskScale(((Number)v).floatValue()));
+        qtEditorSetting("sky.lens_flare","Блик линзы","Солнце и Луна","bool","",0,1,1,()->qtEnv()==null?null:qtEnv().getCelestialControls().lensFlareEnabled,null,v->qtEnvRequired().getCelestialControls().lensFlareEnabled=(Boolean)v);
+        qtEditorSetting("sky.orrery_atmosphere_light","Атмосферный свет","Orrery","bool","",0,1,1,
+            ()->p63EnvironmentAdapter==null?null:SolumFilamentEnvironmentAdapter.orreryAtmosphereLight,
+            ()->p63EnvironmentAdapter!=null&&"orrery_atmosphere_transmittance".equals(p63EnvironmentAdapter.getOrreryLightStatus()),
+            v->{if(p63EnvironmentAdapter==null)throw new IllegalArgumentException("ORRERY_ENVIRONMENT_UNAVAILABLE");
+                if((Boolean)v&&!com.solum.engine.environment.p63.SolumOrreryNative.isReady())
+                    throw new IllegalArgumentException("ORRERY_NATIVE_UNAVAILABLE");
+                SolumFilamentEnvironmentAdapter.orreryAtmosphereLight=(Boolean)v;});
+        qtEditorSetting("sky.weather_drives","Погода управляет небом","Облака","bool","",0,1,1,()->qtEnv()==null?null:qtEnv().getCelestialControls().weatherDrivesSky,null,v->{if((Boolean)v)qtEnvRequired().getCelestialControls().weatherDrivesSky=true;else qtEnvRequired().takeManualCloudControl();});
+        qtEditorSetting("weather.cloud_coverage","Покрытие облаками","Облака","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.cloudCoverage,null,v->qtEnvRequired().setWeatherValue("cloudCoverage",((Number)v).floatValue()));
+        qtEditorSetting("weather.cloud_density","Плотность облаков","Облака","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.cloudDensity,null,v->qtEnvRequired().setWeatherValue("cloudDensity",((Number)v).floatValue()));
+        qtEditorSetting("sky.cloud_speed","Скорость облаков","Облака","number","×",0,2,.01,()->qtEnv()==null?null:qtEnv().getCloudSpeedScale(),null,v->qtEnvRequired().setCloudSpeedScale(((Number)v).floatValue()));
+        qtEditorSetting("sky.orrery_cloud_dome","Облака Caelion","Orrery","bool","",0,1,1,
+            ()->p63EnvironmentAdapter==null?null:p63EnvironmentAdapter.isOrreryDomeRequested(),
+            ()->p63EnvironmentAdapter!=null&&p63EnvironmentAdapter.isOrreryDomeActive(),
+            v->{if(p63EnvironmentAdapter==null)throw new IllegalArgumentException("ORRERY_ENVIRONMENT_UNAVAILABLE");
+                if((Boolean)v&&!com.solum.engine.environment.p63.SolumOrreryNative.isReady())
+                    throw new IllegalArgumentException("ORRERY_NATIVE_UNAVAILABLE");
+                p63EnvironmentAdapter.setOrreryDomeRequested((Boolean)v);});
+        qtEditorSetting("weather.smart","Умная погода","Погода","bool","",0,1,1,()->qtEnv()==null?null:qtEnv().getCelestialControls().smartWeatherEnabled,null,v->qtEnvRequired().setSmartWeatherEnabled((Boolean)v));
+        qtEditorSetting("weather.rain","Дождь","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.rain,null,v->qtEnvRequired().setWeatherValue("rain",((Number)v).floatValue()));
+        qtEditorSetting("weather.snow","Снег","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.snow,null,v->qtEnvRequired().setWeatherValue("snow",((Number)v).floatValue()));
+        qtEditorSetting("weather.dust","Пыль","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.dust,null,v->qtEnvRequired().setWeatherValue("dust",((Number)v).floatValue()));
+        // setWeatherValue("fogDensity") takes a unit value and stores value*0.12; show the same unit scale.
+        qtEditorSetting("weather.fog","Туман","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.fogDensity/0.12f,null,v->qtEnvRequired().setWeatherValue("fogDensity",((Number)v).floatValue()));
+        qtEditorSetting("weather.lightning","Гроза (потенциал)","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.lightningPotential,null,v->qtEnvRequired().setWeatherValue("lightningPotential",((Number)v).floatValue()));
+        qtEditorSetting("weather.wetness","Влажность поверхностей","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.wetnessTarget,null,v->qtEnvRequired().setWeatherValue("wetnessTarget",((Number)v).floatValue()));
+        qtEditorSetting("surface.puddles","Лужи (вручную)","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getManualPuddle(),null,v->qtEnvRequired().setManualPuddle(((Number)v).floatValue()));
+        qtEditorSetting("surface.snow","Снежный покров (вручную)","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getManualSnowCover(),null,v->qtEnvRequired().setManualSnowCover(((Number)v).floatValue()));
+        qtEditorSetting("surface.ice","Лёд (вручную)","Погода","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getManualIce(),null,v->qtEnvRequired().setManualIce(((Number)v).floatValue()));
+        qtEditorSetting("wind.speed","Скорость ветра","Ветер","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.windSpeed,null,v->qtEnvRequired().setWeatherValue("windSpeed",((Number)v).floatValue()));
+        qtEditorSetting("wind.gust","Порывы","Ветер","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.windGust,null,v->qtEnvRequired().setWeatherValue("windGust",((Number)v).floatValue()));
+        qtEditorSetting("wind.turbulence","Турбулентность","Ветер","number","",0,1,.01,()->qtEnv()==null?null:qtEnv().getState().weather.windTurbulence,null,v->qtEnvRequired().setWeatherValue("windTurbulence",((Number)v).floatValue()));
+        qtEditorSetting("wind.direction","Направление","Ветер","number","°",0,360,1,()->qtEnv()==null?null:qtEnv().getState().weather.windDirectionDeg,null,v->qtEnvRequired().setWeatherValue("windDirectionDeg",((Number)v).floatValue()));
+        qtEditorSetting("camera.fov","Поле зрения","Камера","number","°",20,80,1,()->cameraFov,null,v->{cameraFov=((Number)v).floatValue();applyCameraControls();});
+        qtEditorSetting("camera.distance","Расстояние","Камера","number","м",.5,100,.1,()->cameraDistance,null,v->{cameraDistance=((Number)v).floatValue();applyCameraControls();});
+        qtEditorSetting("camera.targetY","Высота цели","Камера","number","м",-3,3,.05,()->cameraTargetY,null,v->{cameraTargetY=((Number)v).floatValue();applyCameraControls();});
+        qtEditorSetting("vfx.intensity","Интенсивность","VFX","number","",.2,2.5,.05,()->heroVfxApi.recipe().intensity,null,v->applyHeroVfxRecipe(heroVfxApi.recipe().withIntensity(((Number)v).floatValue())));
+        qtEditorSetting("vfx.size","Размер","VFX","number","",.35,2.5,.05,()->heroVfxApi.recipe().size,null,v->applyHeroVfxRecipe(heroVfxApi.recipe().withSize(((Number)v).floatValue())));
+        qtEditorSetting("vfx.speed","Скорость","VFX","number","",2,18,.5,()->heroVfxApi.recipe().speed,null,v->applyHeroVfxRecipe(heroVfxApi.recipe().withSpeed(((Number)v).floatValue())));
+    }
+    private SolumEnvironmentController qtEnv(){return p63EnvironmentController;}
+    private SolumEnvironmentController qtEnvRequired(){
+        ensureP63EnvironmentCore();
+        if(p63EnvironmentController==null)throw new IllegalArgumentException("ENVIRONMENT_OWNER_UNAVAILABLE");
+        return p63EnvironmentController;
+    }
+    private String qtWorldLastRejectedSetting="";
+    private void readQtEditorSettings() {
+        ensureQtEditorSettings();JSONArray schema=new JSONArray();JSONObject values=new JSONObject(),actual=new JSONObject();
+        String firstFailure="";
+        for(QtEditorSetting setting:qtEditorSettings.values()) {
+            try {
+                Object current=setting.read.get();
+                if(current==null)continue; // No owner: never show a guessed value.
+                if(current instanceof Number&&!Double.isFinite(((Number)current).doubleValue()))
+                    throw new IllegalStateException("QT_WORLD_VALUE_NONFINITE");
+                JSONObject descriptor=new JSONObject().put("id",setting.id).put("label",setting.label).put("group",setting.group)
+                    .put("type",setting.type).put("min",setting.min).put("max",setting.max).put("step",setting.step).put("unit",setting.unit);
+                values.put(setting.id,current);
+                schema.put(descriptor);
+                if(setting.actual!=null) {
+                    Object applied=setting.actual.get();
+                    if(applied instanceof Number&&!Double.isFinite(((Number)applied).doubleValue()))
+                        throw new IllegalStateException("QT_WORLD_ACTUAL_NONFINITE");
+                    actual.put(setting.id,applied);
+                }
+            } catch(RuntimeException|org.json.JSONException error) {
+                if(firstFailure.isEmpty())firstFailure=setting.id+":"+error.getClass().getSimpleName();
+            }
+        }
+        qtEditorWorldSchema=schema;qtEditorWorldValues=values;qtEditorWorldActual=actual;
+        if(!firstFailure.equals(qtWorldLastRejectedSetting)&&!firstFailure.isEmpty())
+            recordRuntimeCausalEvent("QT_WORLD_SNAPSHOT","FilamentGlbPreviewActivity","QT_WORLD_ROW_REJECTED",
+                firstFailure,"TYPED_FINITE_OWNER_VALUE","ONE_OR_MORE_ROWS_UNAVAILABLE","PUBLISH_OTHER_OWNER_ROWS");
+        qtWorldLastRejectedSetting=firstFailure;
+    }
+    private void checkQtEditorEpoch(JSONObject request) throws Exception {
+        if(!request.optString("ownerEpoch").equals(qtEditorEpoch+":"+qtEditorSceneEpoch))throw new IllegalArgumentException("QT_SCENE_EPOCH_STALE");
+        if(request.optString("op").startsWith("scene.")&&coliseumController!=null){
+            SolumColiseumController.Readback state=coliseumController.readback();
+            if(!request.optString("documentId").equals(state.documentId)||!request.optString("revision").equals(Long.toString(state.revision)))throw new IllegalArgumentException("QT_SCENE_SNAPSHOT_STALE");
+        }
+    }
+    private boolean handleQtEditorSystemCommand(String op,JSONObject request) throws Exception {
+        switch(op) {
+        case "asset.import.model": {
+            checkQtEditorEpoch(request);
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);picker.setType("*/*");picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(picker,REQUEST_QT_IMPORT_MODEL);return true;
+        }
+        case "graph.preview.begin": {
+            checkQtEditorEpoch(request);
+            if(coliseumController==null||qtGraphPreviewSandbox!=null)throw new IllegalArgumentException("QT_GRAPH_PREVIEW_OWNER_UNAVAILABLE");
+            SolumColiseumController.Readback state=coliseumController.readback();
+            if(!request.optString("entityId").equals(state.selectedFixtureId)||!request.optString("documentId").equals(state.documentId)||!request.optString("revision").equals(Long.toString(state.revision)))throw new IllegalArgumentException("QT_SCENE_SNAPSHOT_STALE");
+            String token=request.getString("previewId");if(!token.matches("[A-Za-z0-9_.:-]{1,96}"))throw new IllegalArgumentException("QT_PREVIEW_ID");
+            SolumColiseumController.GizmoMode mode=SolumColiseumController.GizmoMode.valueOf(request.getString("mode"));
+            SolumColiseumController.Axis axis=SolumColiseumController.Axis.valueOf(request.getString("axis"));
+            qtGraphPreviewSandbox=coliseumController.captureAutomationSandbox();
+            if(qtGraphPreviewSandbox==null)throw new IllegalArgumentException("QT_GRAPH_PREVIEW_CAPTURE_REJECTED");
+            qtGraphPreviewOwner=coliseumController;qtGraphPreviewId=token;qtGraphPreviewRevision=state.revision;qtGraphPreviewEntity=state.selectedFixtureId;qtGraphPreviewStopped=false;
+            try {
+                coliseumController.setGizmoMode(mode);coliseumController.setAxis(axis);coliseumController.setSnap(0);
+                if(!coliseumController.beginDrag(request.getString("requestId"),state.revision))throw new IllegalArgumentException("QT_GRAPH_PREVIEW_TARGET_REJECTED");
+            }catch(Exception error){stopQtGraphPreview("BEGIN_REJECTED");throw error;}
+            recordQtEditorStartup("OWNER=QtGraphPreview REASON_CODE=PREVIEW_CAPTURED INPUT_STATE="+token+" EXPECTED=EXISTING_SCENE_OWNER ACTUAL=BOUNDED_EDITOR_PREVIEW ACTION_TAKEN=RESTORE_SANDBOX_ON_STOP");
+            return true;
+        }
+        case "graph.preview.end": {
+            if(qtGraphPreviewSandbox!=null&&!request.optString("previewId").equals(qtGraphPreviewId))throw new IllegalArgumentException("QT_GRAPH_PREVIEW_TOKEN_STALE");
+            String reason=request.optString("reason","");if(!reason.matches("[A-Z0-9_]{0,96}"))reason="QT_GRAPH_PREVIEW_SCRIPT_FAILURE";
+            boolean restored=stopQtGraphPreview(reason.isEmpty()?"USER_STOP":reason);
+            if(!reason.isEmpty())recordRuntimeCausalEvent("QT_GRAPH_PREVIEW_SCRIPT_STOP","GameplayRuntime",reason,"ISOLATED_RUNTIME_INSTANCE","BOUNDED_VALID_EXECUTION",restored?"STOPPED_SOURCE_RESTORED":"RESTORE_UNVERIFIED","NO_AUTOMATIC_RETRY");
+            if(!restored)throw new IllegalArgumentException("QT_GRAPH_PREVIEW_RESTORE_UNVERIFIED");return true;
+        }
+        case "world.inspect":readQtEditorSettings();return true;
+        case "scene.play.start":
+            checkQtEditorEpoch(request);
+            if(qtEditorLoadPending)throw new IllegalArgumentException("SCENE_LOAD_BUSY");
+            if(modelViewer==null||modelViewer.getAsset()==null||!"true".equals(gltfioLoaded)||qtGraphPreviewSandbox!=null)throw new IllegalArgumentException("SCENE_PLAY_REQUIREMENTS_UNAVAILABLE");
+            if(qtProjectBootstrapRequest!=null||(qtProjectSceneBridge!=null&&qtProjectSceneBridge.hasOpenTransaction()))throw new IllegalArgumentException("PROJECT_SCENE_OPEN_BUSY");
+            enterP63PlayMode();
+            if(!p63PlayModeActive)throw new IllegalArgumentException("SCENE_PLAY_REQUIREMENTS_UNAVAILABLE");
+            return true;
+        case "scene.play.stop":checkQtEditorEpoch(request);exitP63PlayMode();return true;
+        case "world.set": {
+            checkQtEditorEpoch(request);ensureQtEditorSettings();String id=request.getString("id");QtEditorSetting setting=qtEditorSettings.get(id);
+            if(setting==null)throw new IllegalArgumentException("QT_PROPERTY_UNKNOWN");
+            Object value=request.get("value");
+            if("number".equals(setting.type)) {
+                if(!(value instanceof Number))throw new IllegalArgumentException("QT_PROPERTY_NUMBER_REQUIRED");
+                double number=((Number)value).doubleValue();if(!Double.isFinite(number)||number<setting.min||number>setting.max)throw new IllegalArgumentException("QT_PROPERTY_RANGE");
+            }else if(!(value instanceof Boolean))throw new IllegalArgumentException("QT_PROPERTY_BOOLEAN_REQUIRED");
+            setting.write.set(value);readQtEditorSettings();return true;
+        }
+        case "map.open": {
+            checkQtEditorEpoch(request);String target=request.getString("id");
+            if (qtEditorLoadPending) throw new IllegalArgumentException("QT_MAP_LOAD_BUSY");
+            // TODO: list additional maps only through a registered, authorized content provider.
+            if(!"MEADOW".equals(target)&&!"GAMEPLAY_LAB".equals(target))throw new IllegalArgumentException("QT_MAP_UNKNOWN");
+            if(coliseumController!=null&&coliseumController.readback().dirty&&!request.optBoolean("discardChanges",false))throw new IllegalArgumentException("QT_MAP_UNSAVED_CHANGES");
+            if(!"MEADOW".equals(target)) {
+                if(modelViewer==null)createViewer();else if(sceneRuntimeCore==null)initializeViewerSceneSystems();
+                if(modelViewer==null)throw new IllegalArgumentException("SCENE_RENDERER_UNAVAILABLE");
+            }
+            qtProjectBootDeferred=false;
+            ++qtEditorLoadGeneration;qtEditorLoadTarget=target;qtEditorLoadStage="Загрузка сцены";qtEditorLoadPending=true;
+            if("MEADOW".equals(target)){openMeadowMapAsync(qtEditorLoadGeneration);}
+            else if(!gameplayLabActive)toggleGameplayLabMap();
+            startQtEditorTelemetry();return true;
+        }
+        case "telemetry.visible":qtEditorHudRequested=request.getBoolean("visible");startQtEditorTelemetry();return true;
+        case "scene.space.cycle":checkQtEditorEpoch(request);if(coliseumController==null)throw new IllegalArgumentException("SCENE_NOT_RESIDENT");cycleColiseumSpace();return true;
+        case "scene.snap.cycle":checkQtEditorEpoch(request);if(coliseumController==null)throw new IllegalArgumentException("SCENE_NOT_RESIDENT");cycleColiseumSnap();return true;
+        case "scene.action": {
+            checkQtEditorEpoch(request);if(coliseumController==null||!request.optString("entityId").equals(coliseumController.readback().selectedFixtureId))throw new IllegalArgumentException("QT_SELECTED_TARGET_CHANGED");
+            String action=request.getString("action");
+            if(!java.util.Arrays.asList("lock","hide","reset_object","focus_fixture","trigger").contains(action))throw new IllegalArgumentException("QT_SCENE_ACTION_UNKNOWN");
+            if(!runColiseumEdit(action))throw new IllegalArgumentException("SCENE_OPERATION_REJECTED");return true;
+        }
+        case "camera.frame":checkQtEditorEpoch(request);fitModelCamera();return true;
+        case "vfx.preview":checkQtEditorEpoch(request);if(!heroVfxEditorPlacementExplicit)armHeroVfxFixedEditorPreview(HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID);requestHeroVfxRetrigger("qt_editor_preview");return true;
+        case "vfx.stop":checkQtEditorEpoch(request);heroVfxApi.stop();return true;
+        case "config.save":checkQtEditorEpoch(request);saveConfig(configFile(),"qt_save_config");if(!"true".equals(configPrivateSaved))throw new IllegalArgumentException("QT_CONFIG_SAVE_FAILED");return true;
+        default:return false;
+        }
+    }
+    private boolean stopQtGraphPreview(String reason) {
+        if(qtGraphPreviewSandbox==null)return true;
+        qtGraphPreviewStopped=true;
+        boolean restored=false;
+        try {
+            if(qtGraphPreviewOwner!=null&&qtGraphPreviewOwner==coliseumController){
+                if(qtGraphPreviewOwner.readback().revision==qtGraphPreviewRevision&&qtGraphPreviewEntity.equals(qtGraphPreviewOwner.readback().selectedFixtureId))
+                    restored=qtGraphPreviewOwner.restoreAutomationSandbox(qtGraphPreviewSandbox);
+                else qtGraphPreviewOwner.cancelDrag(); // Never roll an unrelated external edit back to our old sandbox.
+            }
+        }
+        catch(RuntimeException error){restored=false;}
+        if(restored){qtGraphPreviewSandbox=null;qtGraphPreviewOwner=null;qtGraphPreviewId="";
+            refreshColiseumCollisionTruth();updateColiseumEditorUi();
+        }else recordRuntimeCausalEvent("QT_GRAPH_PREVIEW_RESTORE_UNVERIFIED","SolumColiseumController","QT_PREVIEW_RESTORE_REJECTED",reason,"CAPTURED_EDITOR_STATE","UNVERIFIED","KEEP_RECEIPT_BLOCK_NEW_PREVIEW");
+        return restored;
+    }
+    private void startQtEditorTelemetry() {
+        if(qtEditorTelemetryScheduled||!qtEditorActivityResumed||destroying||destroyed||!(qtEditorHudRequested||qtEditorLoadPending))return;
+        qtEditorTelemetryScheduled=true;
+        qtEditorColdHandler.postDelayed(()->{
+            qtEditorTelemetryScheduled=false;
+            if(destroying||destroyed||!qtEditorActivityResumed||qtEditorOverlay==null)return;
+            try {
+                JSONObject payload=new JSONObject().put("fps",presentedWindowSequence>0&&Float.isFinite(honestPresentedFps)?(Object)honestPresentedFps:JSONObject.NULL)
+                    .put("renderCpuMs",rollingRenderCpuMs>0&&Float.isFinite(rollingRenderCpuMs)?(Object)rollingRenderCpuMs:JSONObject.NULL)
+                    .put("backendRequested",requestedRenderBackend).put("backendActual",actualRenderBackend)
+                    .put("source",primaryFpsSource).put("sampleWindowMs",1000)
+                    .put("loading",qtEditorLoadProgress());
+                qtEditorOverlay.setTelemetry(payload.toString());
+            }catch(Exception error){recordQtEditorStartup("QT_TELEMETRY_REJECTED_"+error.getClass().getSimpleName());}
+            if(qtEditorOverlay.isVisible()||qtEditorLoadPending)startQtEditorTelemetry();
+        },250);
+    }
+    private JSONObject qtEditorLoadProgress() throws Exception {
+        return new JSONObject().put("active",qtEditorLoadPending).put("generation",Long.toString(qtEditorLoadGeneration))
+            .put("target",qtEditorLoadTarget).put("stage",qtEditorLoadStage).put("done",0).put("total",0);
+    }
+    private void setQtCommandResult(String op,boolean accepted,String reason,String message) {
+        try {
+            qtEditorCommandResult=new JSONObject().put("serial",Long.toString(++qtEditorCommandSerial)).put("requestId",qtEditorRequestId)
+                .put("op",op).put("accepted",accepted).put("reason",reason).put("message",message);
+        } catch(org.json.JSONException ignored) { /* UI diagnostics must not crash the engine. */ }
     }
 
     private void setStartupMilestone(String milestone) {
@@ -3388,11 +4868,414 @@ public class FilamentGlbPreviewActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
+    /** Restores the bounded transition journal before any Gate 1 owner can run. */
+    private synchronized void initializeGate1CrashForensics() {
+        gate1CrashSessionStartWallTime = System.currentTimeMillis();
+        gate1CrashSessionStartRealtime = SystemClock.elapsedRealtime();
+        int currentPid = android.os.Process.myPid();
+        String currentBuild = safeCrashValue(() -> solumBuildIdentity().getBuildId());
+        try {
+            File file = new File(getFilesDir(), GATE1_CRASH_BREADCRUMBS_FILE);
+            if (file.isFile()) {
+                JSONObject previous = new JSONObject(readText(file));
+                JSONArray rows = previous.optJSONArray("records");
+                if (rows != null) {
+                    int first = Math.max(0, rows.length() - GATE1_CRASH_BREADCRUMB_LIMIT);
+                    for (int index = first; index < rows.length(); index++) {
+                        JSONObject row = rows.optJSONObject(index);
+                        if (row != null) gate1CrashBreadcrumbs.put(row);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            gate1CrashBreadcrumbs = new JSONArray();
+        }
+        for (int index = gate1CrashBreadcrumbs.length() - 1; index >= 0; index--) {
+            JSONObject row = gate1CrashBreadcrumbs.optJSONObject(index);
+            if (row == null || row.optInt("pid", -1) == currentPid) continue;
+            gate1CrashPreviousPid = row.optInt("pid", -1);
+            gate1CrashPreviousBuildId = row.optString("buildId", "UNKNOWN");
+            gate1CrashPreviousSessionStartWallTime = row.optLong(
+                "sessionStartWallTime", row.optLong("wallTime", 0L));
+            gate1CrashPreviousSessionRelevant = previousGate1SessionRelevant(
+                gate1CrashPreviousPid);
+            break;
+        }
+        // A stale Java receipt from another build/session is evidence only when its identity
+        // agrees with the previous journal session.
+        loadMatchingGate1UncaughtException(currentBuild);
+        recordGate1CrashBreadcrumb("APP_START", "Activity.onCreate",
+            "restore_previous_process_exit");
+    }
+
+    private boolean previousGate1SessionRelevant(int pid) {
+        if (pid <= 0) return false;
+        for (int index = gate1CrashBreadcrumbs.length() - 1; index >= 0; index--) {
+            JSONObject row = gate1CrashBreadcrumbs.optJSONObject(index);
+            if (row == null || row.optInt("pid", -1) != pid) continue;
+            String stage = row.optString("stage", "");
+            if (stage.startsWith("GATE1_") || stage.startsWith("FIELD_")
+                    || stage.startsWith("PLAY_") || stage.startsWith("ACTOR_")
+                    || stage.startsWith("VFX_") || stage.startsWith("PHYSICS_")
+                    || stage.startsWith("EDITOR_") || stage.startsWith("GIZMO_")
+                    || stage.startsWith("C0") || stage.startsWith("C1")
+                    || stage.startsWith("C2") || stage.startsWith("C3")
+                    || stage.startsWith("C4") || stage.startsWith("C5")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private synchronized void recordGate1CrashBreadcrumb(
+            String stage, String lastSuccessfulOperation, String nextOperation) {
+        try {
+            gate1CrashStage = safeText(stage);
+            JSONObject field = buildGate1FieldEffectiveJson();
+            JSONObject row = new JSONObject();
+            row.put("timestampRealtime", SystemClock.elapsedRealtime());
+            row.put("wallTime", System.currentTimeMillis());
+            row.put("sessionStartWallTime", gate1CrashSessionStartWallTime);
+            row.put("sessionStartRealtime", gate1CrashSessionStartRealtime);
+            row.put("pid", android.os.Process.myPid());
+            row.put("threadName", Thread.currentThread().getName());
+            row.put("buildId", solumBuildIdentity().getBuildId());
+            row.put("sequence", gate1CrashSequence);
+            row.put("stage", gate1CrashStage);
+            row.put("modeRequested", unifiedFieldRequestedMode.name());
+            row.put("modeActual", field.optString("FIELD_ACTUAL_MODE", "SOURCE"));
+            row.put("fieldEffective", field.optBoolean("FIELD_EFFECTIVE", false));
+            row.put("candidateResidents", field.optLong("candidateResidents", 0L));
+            row.put("workUnitGeneration", field.optLong("workUnitGeneration", 0L));
+            row.put("candidateGeneration", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldAssetGeneration());
+            row.put("play", p63PlayModeActive);
+            row.put("gate1TraceActive", gate1FieldTraceActive);
+            row.put("gate1TraceStage", gate1CrashStage);
+            row.put("pssKb", Debug.getPss());
+            row.put("rssKb", readCurrentProcessRssKb());
+            Runtime runtime = Runtime.getRuntime();
+            row.put("javaHeapUsedBytes", runtime.totalMemory() - runtime.freeMemory());
+            row.put("javaHeapCommittedBytes", runtime.totalMemory());
+            row.put("javaHeapMaxBytes", runtime.maxMemory());
+            row.put("nativeHeapAllocatedBytes", Debug.getNativeHeapAllocatedSize());
+            row.put("candidateCloneCount", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldCloneCreateCount());
+            row.put("scenexusMappedBytes", scenexusProviderLoadResult != null
+                    && scenexusProviderLoadResult.ready()
+                ? scenexusProviderLoadResult.provider.mappedPackageBytes() : 0L);
+            row.put("gate1TraceEventCount", gate1FieldTraceEvents.length());
+            row.put("gate1TraceChars", gate1FieldTraceLatestJson == null
+                ? 0 : gate1FieldTraceLatestJson.length());
+            row.put("lastSuccessfulOperation", safeText(lastSuccessfulOperation));
+            row.put("nextOperation", safeText(nextOperation));
+            row.put("fieldReadback", field);
+            while (gate1CrashBreadcrumbs.length() >= GATE1_CRASH_BREADCRUMB_LIMIT) {
+                gate1CrashBreadcrumbs.remove(0);
+            }
+            gate1CrashBreadcrumbs.put(row);
+            JSONObject root = new JSONObject();
+            root.put("schema", "solum.gate1_crash_breadcrumbs/v1");
+            root.put("maximumRecords", GATE1_CRASH_BREADCRUMB_LIMIT);
+            root.put("recordCount", gate1CrashBreadcrumbs.length());
+            root.put("records", gate1CrashBreadcrumbs);
+            writeAtomicText(new File(getFilesDir(), GATE1_CRASH_BREADCRUMBS_FILE),
+                root.toString());
+        } catch (Throwable ignored) {
+            // A forensic transition must never become the crash owner it is observing.
+        }
+    }
+
+    /**
+     * One overwrite-only causal receipt shared by editor, Physics and VFX boundaries.
+     * It is deliberately event-driven: never called for ordinary frame ticks or pointer moves.
+     */
+    private synchronized void recordRuntimeCausalEvent(
+            String stage, String owner, String reasonCode, String inputState,
+            String expected, String actual, String actionTaken) {
+        try {
+            JSONObject event = new JSONObject();
+            event.put("schema", "solum.runtime_causal_event/v1");
+            event.put("wallTime", System.currentTimeMillis());
+            event.put("elapsedRealtime", SystemClock.elapsedRealtime());
+            event.put("pid", android.os.Process.myPid());
+            event.put("thread", Thread.currentThread().getName());
+            event.put("buildId", safeCrashValue(() -> solumBuildIdentity().getBuildId()));
+            event.put("backendRequested", safeText(requestedRenderBackend));
+            event.put("backendActual", safeText(actualRenderBackend));
+            event.put("backendVerified", engineBackendVerified);
+            event.put("STAGE", safeText(stage));
+            event.put("OWNER", safeText(owner));
+            event.put("REASON_CODE", safeText(reasonCode));
+            event.put("INPUT_STATE", safeText(inputState));
+            event.put("EXPECTED", safeText(expected));
+            event.put("ACTUAL", safeText(actual));
+            event.put("ACTION_TAKEN", safeText(actionTaken));
+            event.put("lastActionStatus", safeText(lastActionStatus));
+            writeAtomicText(new File(getFilesDir(), RUNTIME_CAUSAL_EVENT_FILE),
+                event.toString());
+            // The existing bounded crash journal owns relaunch detection and ZIP auto-export.
+            recordGate1CrashBreadcrumb(safeText(stage), safeText(actual), safeText(actionTaken));
+        } catch (Throwable ignored) {
+            // Diagnostics must never become the crash owner they are observing.
+        }
+    }
+
+    private String loadRuntimeCausalEvent() {
+        try {
+            File file = new File(getFilesDir(), RUNTIME_CAUSAL_EVENT_FILE);
+            return file.isFile() ? readText(file) : "NOT_RECORDED";
+        } catch (Throwable error) {
+            return "UNAVAILABLE_" + error.getClass().getSimpleName();
+        }
+    }
+
+    private long readCurrentProcessRssKb() {
+        try {
+            String status = readText(new File("/proc/self/status"));
+            for (String line : status.split("\\n")) {
+                if (!line.startsWith("VmRSS:")) continue;
+                String digits = line.replaceAll("[^0-9]", "");
+                return digits.isEmpty() ? -1L : Long.parseLong(digits);
+            }
+        } catch (Throwable ignored) { }
+        return -1L;
+    }
+
+    private JSONObject buildGate1FieldEffectiveJson() {
+        try {
+            JSONObject out = unifiedFieldRuntime == null
+                ? new JSONObject() : new JSONObject(
+                    unifiedFieldRuntime.fieldEffectiveReadbackJson());
+            if (unifiedFieldRuntime == null) {
+                out.put("schema", "solum.gate1_field_effective/v1");
+                out.put("FIELD_REQUESTED", unifiedFieldRequestedMode.field);
+                out.put("FIELD_CREATE_ACTUAL", modelViewer != null
+                    && modelViewer.areUnifiedFieldInstancesReady());
+                out.put("FIELD_RESIDENCY_ACTUAL", false);
+                out.put("FIELD_ACTUAL_MODE", "SOURCE");
+                out.put("FIELD_EFFECTIVE", false);
+                out.put("candidateResidents", modelViewer == null
+                    ? 0 : modelViewer.getUnifiedFieldResidentCount());
+                out.put("fieldEligible", 0L);
+                out.put("fieldSelected", 0L);
+                out.put("fieldExecuted", 0L);
+                out.put("sourceFallback", 0L);
+                out.put("sourceCommands", 0L);
+                out.put("fieldCommands", 0L);
+                out.put("skipCommands", 0L);
+                out.put("duplicateExecution", 0L);
+                out.put("status", unifiedFieldRequestedMode.field
+                    ? "FIELD_NOT_EFFECTIVE" : "FIELD_NOT_REQUESTED");
+            }
+            out.put("candidateAssetResidents", modelViewer == null
+                ? 0 : modelViewer.getUnifiedFieldResidentCount());
+            out.put("candidateEntityCount", modelViewer == null
+                ? 0 : modelViewer.getUnifiedFieldEntityCount());
+            out.put("candidateGeneration", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldAssetGeneration());
+            return out;
+        } catch (Throwable error) {
+            JSONObject out = new JSONObject();
+            try {
+                out.put("schema", "solum.gate1_field_effective/v1");
+                out.put("FIELD_REQUESTED", unifiedFieldRequestedMode.field);
+                out.put("FIELD_ACTUAL_MODE", "UNKNOWN");
+                out.put("FIELD_EFFECTIVE", false);
+                out.put("status", "READBACK_FAILED_" + shortMessage(error));
+            } catch (Throwable ignored) { }
+            return out;
+        }
+    }
+
+    private JSONObject buildFieldMaterialBindingJson() {
+        JSONObject out = new JSONObject();
+        try {
+            if (premiumGrassRenderer != null) {
+                out = new JSONObject(
+                    premiumGrassRenderer.getUnifiedFieldMaterialBindingReadbackJson());
+            } else {
+                out.put("schema", "solum.field_material_binding/v1");
+                out.put("requested", unifiedFieldRequestedMode.field);
+                out.put("actual", false);
+                out.put("status", "SOURCE_FALLBACK_VEGETATION_OWNER_MISSING");
+            }
+            JSONObject execution = unifiedFieldRuntime == null
+                ? new JSONObject() : new JSONObject(unifiedFieldRuntime.snapshot().toJson());
+            for (String key : new String[] {
+                    "declaredFieldPrimitives", "boundFieldPrimitives",
+                    "declaredFieldWorkUnits", "boundFieldWorkUnits",
+                    "fieldMaterialBindingsAttempted",
+                    "fieldMaterialBindingsSucceeded",
+                    "fieldMaterialBindingsFailed", "sourceFallbackBindings",
+                    "declaredVsBoundMismatch", "boundVsNativeMismatch",
+                    "materialBindingStatus" }) {
+                if (execution.has(key)) out.put("runtime_" + key, execution.get(key));
+            }
+            out.put("lastKnownWorkingFieldMaterialOwner",
+                "SolumPremiumGrassRenderer FieldAppearanceBinding compactMaterial");
+            out.put("lastKnownWorkingBindingFunction",
+                "setFieldFoliageCompactResolveEnabled/setMaterialInstanceAt");
+            out.put("currentBindingFunction", "prepareUnifiedFieldMaterialBindings");
+            out.put("whyBindingWasLostOrNotCarriedForward",
+                "Unified runtime published MID_HQ metadata before checking the actual compiled "
+                    + "material owner; shared glTF clones retained SOURCE materials and historical "
+                    + "Field materials did not participate in the R25 MID_HQ owner-name ABI");
+        } catch (Throwable error) {
+            try { out.put("readbackError", shortMessage(error)); }
+            catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    private JSONObject buildFieldExecutionTruthJson() {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("schema", "solum.field_execution_truth/v1");
+            out.put("effective", buildGate1FieldEffectiveJson());
+            out.put("materialBinding", buildFieldMaterialBindingJson());
+            out.put("runtime", unifiedFieldRuntime == null
+                ? JSONObject.NULL : new JSONObject(unifiedFieldRuntime.snapshot().toJson()));
+            out.put("currentFieldRepresentation",
+                "WORLD_SPACE_Z_BUFFERED_TEXTURED_MICRO_SURFACE_FIELD_V1")
+                .put("currentFieldResolve",
+                    "FIELD_CLASS_AWARE_COMPACT_CURRENT_LIGHT_RESOLVE_V1")
+                .put("oldProvenFieldRepresentation",
+                    "WORLD_SPACE_Z_BUFFERED_TEXTURED_MICRO_SURFACE_FIELD_V1")
+                .put("historicalLogicalVegetation", 26719)
+                .put("historicalFieldPrimitives", 224776)
+                .put("representationParity", "HOST_CONTRACT_MATCH_DEVICE_PENDING")
+                .put("sourceFallbackPolicy",
+                    "NO_REAL_FIELD_MATERIAL_CONTRACT_LOCAL_SOURCE");
+        } catch (Throwable error) {
+            try { out.put("readbackError", shortMessage(error)); }
+            catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    private String buildFieldEffectiveSummaryText() {
+        JSONObject truth = buildGate1FieldEffectiveJson();
+        JSONObject binding = buildFieldMaterialBindingJson();
+        return "FIELD_REQUESTED=" + truth.optBoolean("FIELD_REQUESTED", false) + "\n"
+            + "FIELD_CREATE_ACTUAL=" + truth.optBoolean("FIELD_CREATE_ACTUAL", false) + "\n"
+            + "FIELD_RESIDENCY_ACTUAL=" + truth.optBoolean("FIELD_RESIDENCY_ACTUAL", false) + "\n"
+            + "FIELD_ACTUAL_MODE=" + truth.optString("FIELD_ACTUAL_MODE", "SOURCE") + "\n"
+            + "FIELD_EFFECTIVE=" + truth.optBoolean("FIELD_EFFECTIVE", false) + "\n"
+            + "FIELD_ELIGIBLE=" + truth.optLong("fieldEligible", 0L) + "\n"
+            + "FIELD_SELECTED=" + truth.optLong("fieldSelected", 0L) + "\n"
+            + "FIELD_EXECUTED=" + truth.optLong("fieldExecuted", 0L) + "\n"
+            + "SOURCE_COMMANDS=" + truth.optLong("sourceCommands", 0L) + "\n"
+            + "FIELD_COMMANDS=" + truth.optLong("fieldCommands", 0L) + "\n"
+            + "nativeSourceCommands="
+                + truth.optLong("nativeSourceCommands", 0L) + "\n"
+            + "nativeFieldCommands="
+                + truth.optLong("nativeFieldCommands", 0L) + "\n"
+            + "DUPLICATE_EXECUTION=" + truth.optLong("duplicateExecution", 0L) + "\n"
+            + "DECLARED_VS_BOUND_MISMATCH="
+                + truth.optLong("declaredVsBoundMismatch", -1L) + "\n"
+            + "BOUND_VS_NATIVE_MISMATCH="
+                + truth.optLong("boundVsNativeMismatch", -1L) + "\n"
+            + "SELECTED_VS_NATIVE_CLUSTER_MISMATCH="
+                + truth.optLong("selectedVsNativeClusterMismatch", -1L) + "\n"
+            + "VISIBLE_MATERIAL_COMMAND_ACCOUNTING_MISMATCH="
+                + truth.optLong("visibleMaterialCommandAccountingMismatch", -1L) + "\n"
+            + "MATERIAL_VARIANT_FALLBACK_COMMANDS="
+                + truth.optLong("materialVariantFallbackCommands", -1L) + "\n"
+            + "FIELD_EXECUTION_UNIT_CONTRACT="
+                + truth.optString("fieldExecutionUnitContract", "UNKNOWN") + "\n"
+            + "FIELD_MATERIAL_BINDING_ACTUAL="
+                + binding.optBoolean("actual", false) + "\n"
+            + "FIELD_MATERIAL_BINDING_STATUS="
+                + binding.optString("status", "UNKNOWN") + "\n"
+            + "CURRENT_FIELD_REPRESENTATION="
+                + "WORLD_SPACE_Z_BUFFERED_TEXTURED_MICRO_SURFACE_FIELD_V1\n"
+            + "OLD_PROVEN_FIELD_REPRESENTATION="
+                + "WORLD_SPACE_Z_BUFFERED_TEXTURED_MICRO_SURFACE_FIELD_V1\n"
+            + "REPRESENTATION_PARITY=HOST_MATCH_DEVICE_PENDING\n"
+            + "VISUAL_VERDICT=PENDING_USER_DEVICE_C1\n";
+    }
+
+    private synchronized void persistGate1UncaughtException(
+            Thread thread, Throwable throwable) {
+        try {
+            recordRuntimeCausalEvent("RUNTIME_UNCAUGHT_EXCEPTION",
+                thread == null ? "UNKNOWN_THREAD" : thread.getName(),
+                throwable == null ? "UNKNOWN_EXCEPTION" : throwable.getClass().getName(),
+                "lastAction=" + safeText(lastActionStatus),
+                "NO_UNCAUGHT_EXCEPTION",
+                throwable == null ? "unknown" : shortMessage(throwable),
+                "PERSIST_CRASH_AND_DELEGATE_HANDLER");
+            recordGate1CrashBreadcrumb("UNCAUGHT_EXCEPTION",
+                gate1CrashStage, "delegate_previous_uncaught_handler");
+            String stack = stackTraceText(throwable);
+            String top = "none";
+            if (throwable != null && throwable.getStackTrace() != null
+                    && throwable.getStackTrace().length > 0) {
+                top = throwable.getStackTrace()[0].toString();
+            }
+            String text = "schema=solum.gate1_last_uncaught_exception/v1\n"
+                + "wallTime=" + System.currentTimeMillis() + "\n"
+                + "pid=" + android.os.Process.myPid() + "\n"
+                + "buildId=" + solumBuildIdentity().getBuildId() + "\n"
+                + "thread=" + (thread == null ? "unknown" : thread.getName()) + "\n"
+                + "sequence=" + gate1CrashSequence + "\n"
+                + "gate1Stage=" + gate1CrashStage + "\n"
+                + "exceptionClass=" + (throwable == null ? "unknown"
+                    : throwable.getClass().getName()) + "\n"
+                + "message=" + (throwable == null ? "none"
+                    : String.valueOf(throwable.getMessage())) + "\n"
+                + "topFrame=" + top + "\n"
+                + "stacktrace=\n" + stack;
+            writeAtomicText(new File(getFilesDir(),
+                GATE1_LAST_UNCAUGHT_EXCEPTION_FILE), text);
+        } catch (Throwable ignored) { }
+    }
+
+    private void loadMatchingGate1UncaughtException(String currentBuild) {
+        try {
+            File file = new File(getFilesDir(), GATE1_LAST_UNCAUGHT_EXCEPTION_FILE);
+            if (!file.isFile()) return;
+            String text = readText(file);
+            if (!text.contains("buildId=" + gate1CrashPreviousBuildId + "\n")
+                    || !text.contains("pid=" + gate1CrashPreviousPid + "\n")
+                    || !gate1CrashPreviousBuildId.equals(currentBuild)) return;
+            gate1JavaExceptionFound = true;
+            gate1JavaExceptionClass = lineValue(text, "exceptionClass", "UNKNOWN");
+            gate1JavaExceptionMessage = lineValue(text, "message", "none");
+            gate1JavaExceptionTopFrame = lineValue(text, "topFrame", "none");
+            gate1CrashAutoExportPending = true;
+        } catch (Throwable ignored) { }
+    }
+
+    private static String lineValue(String text, String key, String fallback) {
+        if (text == null) return fallback;
+        String prefix = key + "=";
+        for (String line : text.split("\\n")) {
+            if (line.startsWith(prefix)) return line.substring(prefix.length());
+        }
+        return fallback;
+    }
+
+    private void scheduleGate1AutomaticCrashExport() {
+        if (!gate1CrashAutoExportPending || gate1CrashAutoExportScheduled) return;
+        gate1CrashAutoExportScheduled = true;
+        optimizationAutoHandler.postDelayed(() -> {
+            if (destroying || destroyed || !gate1CrashAutoExportPending) return;
+            recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:AUTO_EXPORT_AFTER_RELAUNCH",
+                "previous_process_forensics_loaded", "build_latest_diagnostics_zip");
+            exportRenderDebugZip();
+        }, 4_000L);
+    }
+
     private void installCrashReporter() {
         try {
             if (previousCrashHandler != null) return;
             previousCrashHandler = Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+                try {
+                    persistGate1UncaughtException(thread, throwable);
+                } catch (Throwable ignored) { }
                 try {
                     writeCrashReport(thread, throwable);
                 } catch (Throwable ignored) { }
@@ -3449,6 +5332,7 @@ public class FilamentGlbPreviewActivity extends Activity {
                 PREF_RENDER_V123_LAST_PROCESS_EXIT_TIMESTAMP, 0L);
             List<ApplicationExitInfo> exits = manager.getHistoricalProcessExitReasons(
                 getPackageName(), 0, 16);
+            captureGate1PreviousProcessExitInfo(exits);
             ApplicationExitInfo selected = selectUnconsumedProcessExit(
                 exits, consumedTimestamp);
             if (selected == null) return;
@@ -3479,6 +5363,138 @@ public class FilamentGlbPreviewActivity extends Activity {
             // of the consumed ApplicationExitInfo timestamp, so an existing native tombstone is
             // recoverable without reproducing the crash.
             publishPersistedNativeCrashTrace();
+        }
+    }
+
+    private void captureGate1PreviousProcessExitInfo(List<ApplicationExitInfo> exits) {
+        if (gate1CrashPreviousPid <= 0 || !gate1CrashPreviousSessionRelevant
+                || !gate1CrashPreviousBuildId.equals(
+                    safeCrashValue(() -> solumBuildIdentity().getBuildId()))) return;
+        try {
+            SharedPreferences preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            long consumed = preferences.getLong(
+                PREF_GATE1_LAST_PROCESS_EXIT_TIMESTAMP, 0L);
+            ApplicationExitInfo selected = null;
+            if (exits != null) {
+                for (ApplicationExitInfo info : exits) {
+                    if (info == null || info.getPid() != gate1CrashPreviousPid
+                            || info.getTimestamp() <= consumed
+                            || info.getTimestamp()
+                                < gate1CrashPreviousSessionStartWallTime - 2_000L
+                            || !getPackageName().equals(info.getProcessName())) continue;
+                    if (selected == null
+                            || info.getTimestamp() > selected.getTimestamp()) {
+                        selected = info;
+                    }
+                }
+            }
+            File processExit = new File(getFilesDir(), GATE1_PROCESS_EXIT_FILE);
+            File exitTrace = new File(getFilesDir(), GATE1_EXIT_TRACE_FILE);
+            if (selected == null) {
+                gate1ProcessExitFound = false;
+                gate1ProcessExitReason = "EXIT_RECORD_NOT_FOUND";
+                writeAtomicText(processExit,
+                    "schema=solum.gate1_process_exit/v1\n"
+                        + "found=false\nreasonName=EXIT_RECORD_NOT_FOUND\n"
+                        + "expectedPid=" + gate1CrashPreviousPid + "\n"
+                        + "expectedBuildId=" + gate1CrashPreviousBuildId + "\n");
+                gate1CrashAutoExportPending = true;
+                return;
+            }
+            byte[] trace = readApplicationExitTraceBounded(
+                selected, GATE1_EXIT_TRACE_MAX_BYTES);
+            gate1ProcessExitFound = true;
+            gate1ProcessExitReason = applicationExitReasonName(selected.getReason());
+            gate1ProcessExitSubreason = applicationExitSubreason(selected);
+            gate1ProcessExitStatus = selected.getStatus();
+            gate1ProcessExitTimestamp = selected.getTimestamp();
+            gate1ProcessExitDescription = String.valueOf(selected.getDescription());
+            gate1ProcessExitAbnormal = isGate1AbnormalExitReason(selected.getReason());
+            gate1ExitTraceFound = trace.length > 0;
+            String text = "schema=solum.gate1_process_exit/v1\n"
+                + "found=true\n"
+                + "timestamp=" + selected.getTimestamp() + "\n"
+                + "pid=" + selected.getPid() + "\n"
+                + "buildId=" + gate1CrashPreviousBuildId + "\n"
+                + "reason=" + selected.getReason() + "\n"
+                + "reasonName=" + gate1ProcessExitReason + "\n"
+                + "subreason=" + gate1ProcessExitSubreason + "\n"
+                + "status=" + selected.getStatus() + "\n"
+                + "importance=" + selected.getImportance() + "\n"
+                + "pssKb=" + selected.getPss() + "\n"
+                + "rssKb=" + selected.getRss() + "\n"
+                + "description=" + gate1ProcessExitDescription + "\n"
+                + "traceAvailable=" + (trace.length > 0) + "\n"
+                + "traceBytes=" + trace.length + "\n"
+                + "classification=" + classifyGate1Exit(selected.getReason()) + "\n";
+            writeAtomicText(processExit, text);
+            if (trace.length > 0) {
+                writeCrashBytes(exitTrace, trace);
+            } else if (exitTrace.isFile()) {
+                exitTrace.delete();
+            }
+            preferences.edit().putLong(PREF_GATE1_LAST_PROCESS_EXIT_TIMESTAMP,
+                selected.getTimestamp()).commit();
+            gate1CrashAutoExportPending = gate1ProcessExitAbnormal
+                || gate1JavaExceptionFound;
+        } catch (Throwable error) {
+            gate1ProcessExitFound = false;
+            gate1ProcessExitReason = "EXIT_CAPTURE_FAILED_" + shortMessage(error);
+            gate1CrashAutoExportPending = true;
+        }
+    }
+
+    private static boolean isGate1AbnormalExitReason(int reason) {
+        return reason != ApplicationExitInfo.REASON_USER_REQUESTED
+            && reason != ApplicationExitInfo.REASON_USER_STOPPED
+            && reason != ApplicationExitInfo.REASON_EXIT_SELF;
+    }
+
+    private static String classifyGate1Exit(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: return "NATIVE_CRASH";
+            case ApplicationExitInfo.REASON_CRASH: return "JAVA_UNCAUGHT_EXCEPTION";
+            case ApplicationExitInfo.REASON_ANR: return "ANR";
+            case ApplicationExitInfo.REASON_LOW_MEMORY: return "LOW_MEMORY_KILL";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
+                return "RESOURCE_EXHAUSTION";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
+                return "INITIALIZATION_FAILURE";
+            case ApplicationExitInfo.REASON_SIGNALED: return "SIGNALED";
+            case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return "DEPENDENCY_DIED";
+            case ApplicationExitInfo.REASON_USER_REQUESTED:
+            case ApplicationExitInfo.REASON_USER_STOPPED:
+            case ApplicationExitInfo.REASON_EXIT_SELF: return "USER_REQUESTED_NOT_CRASH";
+            default: return "UNKNOWN";
+        }
+    }
+
+    private static int applicationExitSubreason(ApplicationExitInfo info) {
+        try {
+            Object value = ApplicationExitInfo.class.getMethod("getSubReason").invoke(info);
+            return value instanceof Integer ? (Integer)value : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private static byte[] readApplicationExitTraceBounded(
+            ApplicationExitInfo info, int maximumBytes) {
+        try (InputStream input = info.getTraceInputStream()) {
+            if (input == null || maximumBytes <= 0) return new byte[0];
+            ByteArrayOutputStream output = new ByteArrayOutputStream(
+                Math.min(16 * 1024, maximumBytes));
+            byte[] buffer = new byte[8 * 1024];
+            int total = 0;
+            int read;
+            while ((read = input.read(buffer)) != -1 && total < maximumBytes) {
+                int accepted = Math.min(read, maximumBytes - total);
+                output.write(buffer, 0, accepted);
+                total += accepted;
+            }
+            return output.toByteArray();
+        } catch (Throwable ignored) {
+            return new byte[0];
         }
     }
 
@@ -3533,6 +5549,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         builder.append("traceBytes=").append(trace == null ? 0 : trace.length).append('\n');
         builder.append("renderV123Breadcrumb=")
             .append(loadRenderOptimizationCrashBreadcrumb()).append('\n');
+        builder.append("runtimeCausalEvent=")
+            .append(loadRuntimeCausalEvent()).append('\n');
         builder.append("applicationExitInfo=").append(info).append('\n');
         return builder.toString();
     }
@@ -3704,6 +5722,10 @@ public class FilamentGlbPreviewActivity extends Activity {
         builder.append("renderV123Breadcrumb=")
             .append(safeCrashValue(this::loadRenderOptimizationCrashBreadcrumb))
             .append('\n');
+        builder.append("lastActionStatus=")
+            .append(safeCrashValue(() -> lastActionStatus)).append('\n');
+        builder.append("runtimeCausalEvent=")
+            .append(safeCrashValue(this::loadRuntimeCausalEvent)).append('\n');
         builder.append("branch=").append(P50_BRANCH_NAME).append('\n');
         builder.append("commit=").append(P50_RUNTIME_COMMIT).append('\n');
         builder.append("stacktrace=\n").append(stackTraceText(throwable));
@@ -3734,7 +5756,639 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
     }
 
-    private void createViewer() {
+    private void prepareRenderBackendBoot() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        requestedRenderBackend = normalizeRenderBackend(
+            prefs.getString(PREF_RENDER_BACKEND_REQUESTED, "VULKAN"));
+        renderBackendBootState = prefs.getString(
+            PREF_RENDER_BACKEND_BOOT_STATE, "NOT_STARTED");
+        renderBackendFailureStage = prefs.getString(
+            PREF_RENDER_BACKEND_FAILURE_STAGE, "NONE");
+        renderBackendFailureDetail = prefs.getString(
+            PREF_RENDER_BACKEND_FAILURE_DETAIL, "NONE");
+        renderBackendInitResult = prefs.getString(
+            PREF_RENDER_BACKEND_INIT_RESULT, "NOT_STARTED");
+        backendOracleActive = prefs.getBoolean(PREF_BACKEND_ORACLE_ACTIVE, false);
+        if(BuildConfig.SOLUM_QT_EDITOR && !backendOracleActive
+                && prefs.getInt(PREF_EDITOR_VULKAN_BOOT_VERSION,0)<1) {
+            // One owner-requested migration from a previously persisted GL fallback.
+            // Subsequent real Vulkan failures still use the existing crash recovery.
+            String previous=requestedRenderBackend+":"+renderBackendBootState;
+            requestedRenderBackend="VULKAN";
+            renderBackendBootState="NOT_STARTED";
+            prefs.edit().putInt(PREF_EDITOR_VULKAN_BOOT_VERSION,1).commit();
+            recordRuntimeCausalEvent("RENDER_BOOT_POLICY","FilamentGlbPreviewActivity",
+                "EDITOR_VULKAN_PRIMARY_MIGRATION",previous,"VULKAN_FIRST_ATTEMPT",
+                requestedRenderBackend,"KEEP_EXISTING_ENGINE_FAILURE_AND_CRASH_FALLBACK");
+        }
+        backendOracleStageIndex = Math.max(0, Math.min(
+            SolumBackendOracleV1.STAGES.length - 1,
+            prefs.getInt(PREF_BACKEND_ORACLE_STAGE, 0)));
+        backendOracleSession = prefs.getString(
+            PREF_BACKEND_ORACLE_SESSION, "NONE");
+        if (backendOracleActive) {
+            backendOracleStatus = "RESUME_"
+                + SolumBackendOracleV1.STAGES[backendOracleStageIndex];
+        }
+        if ("IN_PROGRESS".equals(renderBackendBootState)
+                && "VULKAN".equals(requestedRenderBackend)) {
+            renderBackendFailureStage = "PREVIOUS_PROCESS_EXIT_BEFORE_FIRST_PRESENT";
+            renderBackendFailureDetail =
+                "Vulkan boot remained IN_PROGRESS; next launch forced OpenGL. "
+                    + loadBackendPreviousProcessExitSummary();
+            renderBackendInitResult = "VULKAN_NATIVE_EXIT_OR_PROCESS_DEATH";
+            requestedRenderBackend = "OPENGL";
+            renderBackendBootState = "RECOVERING_OPENGL";
+        }
+        prefs.edit()
+            .putString(PREF_RENDER_BACKEND_REQUESTED, requestedRenderBackend)
+            .putString(PREF_RENDER_BACKEND_BOOT_STATE, renderBackendBootState)
+            .putString(PREF_RENDER_BACKEND_FAILURE_STAGE, renderBackendFailureStage)
+            .putString(PREF_RENDER_BACKEND_FAILURE_DETAIL, renderBackendFailureDetail)
+            .putString(PREF_RENDER_BACKEND_INIT_RESULT, renderBackendInitResult)
+            .commit();
+        backendOracleWaitStartedMs = SystemClock.elapsedRealtime();
+        backendOracleWaitPresentedFrames = 0L;
+        loadBackendOracleArtifacts();
+    }
+
+    private Engine createRequestedFilamentEngine() {
+        // Arm crash recovery only when an engine is actually about to be created.
+        // Merely opening/closing Project Home is not a failed Vulkan boot.
+        renderBackendBootState="IN_PROGRESS";
+        getSharedPreferences(PREFS_NAME,MODE_PRIVATE).edit().putString(PREF_RENDER_BACKEND_BOOT_STATE,"IN_PROGRESS").commit();
+        final String attempted = normalizeRenderBackend(requestedRenderBackend);
+        try {
+            Engine engine = Engine.create("VULKAN".equals(attempted)
+                ? Engine.Backend.VULKAN : Engine.Backend.OPENGL);
+            actualRenderBackend = engine.getBackend().name();
+            engineBackendVerified = attempted.equals(actualRenderBackend);
+            renderBackendInitResult = attempted + "_ENGINE_CREATED_WAITING_FIRST_PRESENT";
+            persistRenderBackendTruth();
+            return engine;
+        } catch (Throwable failure) {
+            renderBackendFailureStage = attempted + "_ENGINE_CREATE";
+            renderBackendFailureDetail = failure.getClass().getName() + ":"
+                + shortMessage(failure);
+            renderBackendInitResult = attempted + "_ENGINE_CREATE_FAILED";
+            engineBackendVerified = false;
+            if (!"VULKAN".equals(attempted)) {
+                persistRenderBackendTruth();
+                throw new IllegalStateException("OPENGL_ENGINE_CREATE_FAILED", failure);
+            }
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(PREF_RENDER_BACKEND_REQUESTED, "OPENGL")
+                .putString(PREF_RENDER_BACKEND_BOOT_STATE, "IN_PROGRESS")
+                .putString(PREF_RENDER_BACKEND_FAILURE_STAGE,
+                    renderBackendFailureStage)
+                .putString(PREF_RENDER_BACKEND_FAILURE_DETAIL,
+                    renderBackendFailureDetail)
+                .putString(PREF_RENDER_BACKEND_INIT_RESULT,
+                    renderBackendInitResult)
+                .commit();
+            Engine fallback = Engine.create(Engine.Backend.OPENGL);
+            actualRenderBackend = fallback.getBackend().name();
+            renderBackendRestartRequired = true;
+            return fallback;
+        }
+    }
+
+    private void verifyRenderBackendAfterPresentedFrame() {
+        if (modelViewer == null) return;
+        try {
+            String readback = modelViewer.getEngine().getBackend().name();
+            actualRenderBackend = readback;
+            engineBackendVerified = requestedRenderBackend.equals(readback);
+            if (engineBackendVerified) {
+                renderBackendBootState = "VERIFIED";
+                renderBackendInitResult = requestedRenderBackend
+                    + "_FIRST_PRESENT_VERIFIED";
+                renderBackendRestartRequired = false;
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putString(PREF_RENDER_BACKEND_BOOT_STATE, "VERIFIED")
+                    .putString(PREF_RENDER_BACKEND_INIT_RESULT,
+                        renderBackendInitResult)
+                    .commit();
+            } else if ("NONE".equals(renderBackendFailureStage)) {
+                renderBackendFailureStage = "ENGINE_BACKEND_READBACK_MISMATCH";
+                renderBackendFailureDetail = "requested=" + requestedRenderBackend
+                    + ";actual=" + actualRenderBackend;
+                renderBackendInitResult = "ENGINE_CREATED_WITH_WRONG_BACKEND";
+                renderBackendRestartRequired = true;
+                persistRenderBackendTruth();
+            }
+        } catch (Throwable error) {
+            engineBackendVerified = false;
+            renderBackendFailureStage = "ENGINE_BACKEND_READBACK";
+            renderBackendFailureDetail = error.getClass().getName() + ":"
+                + shortMessage(error);
+            renderBackendInitResult = "ENGINE_BACKEND_READBACK_FAILED";
+            persistRenderBackendTruth();
+        }
+        updateRenderBackendUi();
+    }
+
+    private void requestRenderBackend(String backend, String owner) {
+        if (backendOracleActive || oneTapPerformanceCapture.isActive()) {
+            setLastAction("backend_switch_blocked_oracle_active");
+            Toast.makeText(this, "Сначала дождитесь активного замера",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+        renderBackendFailureStage = "NONE";
+        renderBackendFailureDetail = "NONE";
+        renderBackendInitResult = "MANUAL_REQUEST";
+        armRenderBackendRestart(backend, owner);
+    }
+
+    private void armRenderBackendRestart(String backend, String owner) {
+        String normalized = normalizeRenderBackend(backend);
+        requestedRenderBackend = normalized;
+        renderBackendRestartRequired = !engineBackendVerified
+            || !normalized.equals(actualRenderBackend);
+        if (!renderBackendRestartRequired) {
+            setLastAction("render_backend_already_" + normalized.toLowerCase(Locale.US));
+            updateRenderBackendUi();
+            return;
+        }
+        persistWorkspaceSettings();
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PREF_RENDER_BACKEND_REQUESTED, normalized)
+            .putString(PREF_RENDER_BACKEND_BOOT_STATE, "ARMED")
+            .putString(PREF_RENDER_BACKEND_INIT_RESULT,
+                normalized + "_RESTART_ARMED_BY_" + owner)
+            .putString(PREF_RENDER_BACKEND_FAILURE_STAGE,
+                renderBackendFailureStage)
+            .putString(PREF_RENDER_BACKEND_FAILURE_DETAIL,
+                renderBackendFailureDetail)
+            .commit();
+        renderBackendBootState = "ARMED";
+        renderBackendInitResult = normalized + "_RESTART_ARMED_BY_" + owner;
+        backendOracleRestartPending = true;
+        updateRenderBackendUi();
+        setLastAction("render_backend_restart_armed_"
+            + normalized.toLowerCase(Locale.US));
+        optimizationAutoHandler.postDelayed(() -> {
+            if (destroying || destroyed) return;
+            recreate();
+        }, 500L);
+    }
+
+    private void startBackendOracle() {
+        if (backendOracleActive || backendOracleCaptureActive) {
+            setLastAction("backend_oracle_already_active");
+            return;
+        }
+        if (oneTapPerformanceCapture.isActive()
+                || r1AutoProfiler.isActive()
+                || performanceProbePack.isActive()
+                || gate0SourceForensics.isActive()
+                || optimizationAutoProfile.isActive()
+                || materionFormaMainColorProfile.isActive()
+                || shadowHistoryProfile.isActive()
+                || cosmoforgeVisibilityProfile.isActive()
+                || caelionCloudWorldStateProfile.isActive()
+                || renderOptimizationBenchmark.isActive()
+                || optimizationVisualBenchmark.isActive()
+                || tesseraDeviceProofBenchmark.isActive()) {
+            backendOracleStatus = "BLOCKED_OTHER_PROFILE_ACTIVE";
+            setLastAction(backendOracleStatus);
+            updateRenderBackendUi();
+            return;
+        }
+        if (modelViewer == null || p63EnvironmentController == null
+                || !engineBackendVerified) {
+            backendOracleStatus = "BLOCKED_RENDERER_NOT_VERIFIED";
+            setLastAction(backendOracleStatus);
+            updateRenderBackendUi();
+            return;
+        }
+        try {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String original = serializeP63CelestialState();
+            p63EnvironmentController.setTimePaused(true);
+            String frozen = serializeP63CelestialState();
+            backendOracleSession = reportTimestamp();
+            backendOracleStageIndex = 0;
+            backendOracleActive = true;
+            backendOracleStagePrepared = false;
+            backendOracleWaitStartedMs = SystemClock.elapsedRealtime();
+            backendOracleWaitPresentedFrames = 0L;
+            backendOracleStatus = "PRECHECK_OPENGL_A0";
+            renderBackendFailureStage = "NONE";
+            renderBackendFailureDetail = "NONE";
+            renderBackendInitResult = "ORACLE_PRECHECK";
+            clearBackendOracleCaptureFiles();
+            prefs.edit()
+                .putBoolean(PREF_BACKEND_ORACLE_ACTIVE, true)
+                .putString(PREF_BACKEND_ORACLE_SESSION, backendOracleSession)
+                .putInt(PREF_BACKEND_ORACLE_STAGE, 0)
+                .putString(PREF_BACKEND_ORACLE_ORIGINAL_CELESTIAL, original)
+                .putString(PREF_BACKEND_ORACLE_FROZEN_CELESTIAL, frozen)
+                .putLong(PREF_BACKEND_ORACLE_STARTED_MS,
+                    System.currentTimeMillis())
+                .putString(PREF_RENDER_BACKEND_FAILURE_STAGE, "NONE")
+                .putString(PREF_RENDER_BACKEND_FAILURE_DETAIL, "NONE")
+                .putString(PREF_RENDER_BACKEND_INIT_RESULT,
+                    renderBackendInitResult)
+                .commit();
+            if (!"OPENGL".equals(actualRenderBackend)) {
+                armRenderBackendRestart("OPENGL", "backend_oracle_a0");
+            } else {
+                updateRenderBackendUi();
+            }
+        } catch (Throwable error) {
+            abortBackendOracle("START_PRECHECK", error.getClass().getName()
+                + ":" + shortMessage(error));
+        }
+    }
+
+    private void advanceBackendOracle(boolean framePresented) {
+        if (framePresented && !"VERIFIED".equals(renderBackendBootState)) {
+            verifyRenderBackendAfterPresentedFrame();
+        }
+        if (!backendOracleActive || backendOracleCaptureActive
+                || backendOracleRestartPending) return;
+        if (framePresented) backendOracleWaitPresentedFrames++;
+        if (SystemClock.elapsedRealtime() - backendOracleWaitStartedMs > 120_000L) {
+            abortBackendOracle("STARTUP_TIMEOUT", "state=" + loadStatus
+                + ";requested=" + requestedRenderBackend
+                + ";actual=" + actualRenderBackend
+                + ";verified=" + engineBackendVerified
+                + ";presented=" + backendOracleWaitPresentedFrames);
+            return;
+        }
+        if (modelViewer == null) return;
+        try {
+            if (modelViewer.getEngine().hasUnrecoverableFailure()) {
+                abortBackendOracle("ENGINE_UNRECOVERABLE_FAILURE",
+                    "backend=" + actualRenderBackend);
+                return;
+            }
+        } catch (Throwable ignored) { }
+        String desired = SolumBackendOracleV1.desiredBackend(backendOracleStageIndex);
+        if (!engineBackendVerified || !desired.equals(actualRenderBackend)) {
+            if ("VULKAN".equals(desired)
+                    && !"NONE".equals(renderBackendFailureStage)) {
+                abortBackendOracle(renderBackendFailureStage,
+                    renderBackendFailureDetail);
+            } else {
+                armRenderBackendRestart(desired,
+                    "backend_oracle_" + SolumBackendOracleV1.STAGES[
+                        backendOracleStageIndex]);
+            }
+            return;
+        }
+        if (loadStatus.startsWith("load_error")
+                || loadStatus.startsWith("render_error")
+                || loadStatus.startsWith("create_failed")) {
+            abortBackendOracle("SCENE_OR_RENDER_LOAD", loadStatus);
+            return;
+        }
+        if (!framePresented || !loadStatus.startsWith("ok_")
+                || p63EnvironmentAdapter == null) return;
+        if (!backendOracleStagePrepared) {
+            try {
+                String frozen = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .getString(PREF_BACKEND_ORACLE_FROZEN_CELESTIAL, "");
+                restoreP63SerializedControls(frozen);
+                p63EnvironmentController.setTimePaused(true);
+                applyCameraControls();
+                backendOracleStagePrepared = true;
+                backendOracleWaitPresentedFrames = 0L;
+                backendOracleStatus = "PREWARM_"
+                    + SolumBackendOracleV1.STAGES[backendOracleStageIndex];
+                updateRenderBackendUi();
+            } catch (Throwable error) {
+                abortBackendOracle("CANONICAL_CONTEXT_APPLY",
+                    error.getClass().getName() + ":" + shortMessage(error));
+            }
+            return;
+        }
+        if (backendOracleWaitPresentedFrames < 5L) return;
+        beginBackendOracleCapture();
+    }
+
+    private void beginBackendOracleCapture() {
+        if (!backendOracleActive || backendOracleCaptureActive
+                || oneTapPerformanceCapture.isActive()) return;
+        String stage = SolumBackendOracleV1.STAGES[backendOracleStageIndex];
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.setPerformanceMarkersEnabled(true);
+        }
+        oneTapNamedTraceMarkersEnabled = true;
+        long nowNs = System.nanoTime();
+        backendOracleCaptureActive = true;
+        backendOracleStatus = stage + "_WARMUP_10S_THEN_CAPTURE_20S";
+        if (workspaceScroll != null) workspaceScroll.setVisibility(View.GONE);
+        oneTapPerformanceCapture.start(
+            backendOracleSession + "_" + stage,
+            nowNs,
+            buildOneTapContextSnapshot(),
+            buildOneTapCounterSnapshot(),
+            buildOneTapSystemSnapshot(),
+            SolumOneTapPerformanceCapture.PASSIVE_CAPTURE_MODE,
+            SolumBackendOracleV1.WARMUP_NANOS,
+            SolumBackendOracleV1.MEASUREMENT_NANOS);
+        oneTapLastSystemSampleNs = nowNs;
+        oneTapFilamentGpuProfilerStarted = false;
+        oneTapFilamentGpuProfilerAttempted = false;
+        oneTapPerformanceStatus = oneTapPerformanceCapture.progressText(nowNs);
+        setLastAction("backend_oracle_capture_started_" + stage);
+        updateRenderBackendUi();
+    }
+
+    private void finishBackendOracleCapture() {
+        String stage = SolumBackendOracleV1.STAGES[backendOracleStageIndex];
+        backendOracleCaptureActive = false;
+        try {
+            JSONObject enriched = SolumBackendOracleV1.enrichCapture(
+                oneTapPerformanceLatestJson, stage, requestedRenderBackend,
+                actualRenderBackend, engineBackendVerified,
+                renderBackendInitResult, renderBackendFailureStage,
+                renderBackendFailureDetail);
+            oneTapPerformanceLatestJson = enriched.toString();
+            writeAtomicText(backendOracleCaptureFile(backendOracleStageIndex),
+                enriched.toString());
+            backendOracleStageIndex++;
+            if (backendOracleStageIndex < SolumBackendOracleV1.STAGES.length) {
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putInt(PREF_BACKEND_ORACLE_STAGE, backendOracleStageIndex)
+                    .commit();
+                backendOracleStagePrepared = false;
+                backendOracleWaitStartedMs = SystemClock.elapsedRealtime();
+                backendOracleWaitPresentedFrames = 0L;
+                String desired = SolumBackendOracleV1.desiredBackend(
+                    backendOracleStageIndex);
+                backendOracleStatus = "RESTART_FOR_"
+                    + SolumBackendOracleV1.STAGES[backendOracleStageIndex];
+                armRenderBackendRestart(desired, "backend_oracle_transition");
+                return;
+            }
+            finishBackendOracle("COMPLETE");
+        } catch (Throwable error) {
+            abortBackendOracle("CAPTURE_RECORD",
+                error.getClass().getName() + ":" + shortMessage(error));
+        }
+    }
+
+    private void abortBackendOracle(String failureStage, String detail) {
+        renderBackendFailureStage = failureStage == null ? "UNKNOWN" : failureStage;
+        renderBackendFailureDetail = detail == null ? "NONE" : detail;
+        renderBackendInitResult = "ORACLE_ABORTED";
+        if (oneTapPerformanceCapture.isActive()) {
+            oneTapPerformanceCapture.cancel("backend_oracle_" + renderBackendFailureStage);
+        }
+        if (modelViewer != null && oneTapFilamentGpuProfilerStarted) {
+            modelViewer.stopFilamentGpuProfiler();
+        }
+        oneTapFilamentGpuProfilerStarted = false;
+        backendOracleCaptureActive = false;
+        finishBackendOracle("INVALID");
+    }
+
+    private void finishBackendOracle(String terminal) {
+        backendOracleActive = false;
+        backendOracleRestartPending = false;
+        backendOracleStatus = terminal;
+        try {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String original = prefs.getString(
+                PREF_BACKEND_ORACLE_ORIGINAL_CELESTIAL, "");
+            if (!original.isEmpty() && p63EnvironmentController != null) {
+                restoreP63SerializedControls(original);
+            }
+            prefs.edit()
+                .putBoolean(PREF_BACKEND_ORACLE_ACTIVE, false)
+                .putString(PREF_RENDER_BACKEND_FAILURE_STAGE,
+                    renderBackendFailureStage)
+                .putString(PREF_RENDER_BACKEND_FAILURE_DETAIL,
+                    renderBackendFailureDetail)
+                .putString(PREF_RENDER_BACKEND_INIT_RESULT,
+                    renderBackendInitResult)
+                .commit();
+            buildBackendOracleArtifacts();
+        } catch (Throwable error) {
+            backendOracleStatus = terminal + "_RESULT_BUILD_FAILED_"
+                + shortMessage(error);
+        }
+        if (workspaceScroll != null) workspaceScroll.setVisibility(View.VISIBLE);
+        boolean exported = exportRenderDebugZip();
+        backendOracleStatus += exported ? "_ZIP_EXPORTED" : "_ZIP_EXPORT_FAILED";
+        setLastAction("backend_oracle_" + backendOracleStatus.toLowerCase(Locale.US));
+        updateRenderBackendUi();
+        Toast.makeText(this, exported
+            ? "Backend Oracle завершён; latest ZIP сохранён"
+            : "Backend Oracle завершён, но ZIP не сохранился",
+            Toast.LENGTH_LONG).show();
+    }
+
+    private void buildBackendOracleArtifacts() throws Exception {
+        JSONObject[] captures = new JSONObject[SolumBackendOracleV1.STAGES.length];
+        for (int i = 0; i < captures.length; i++) {
+            File file = backendOracleCaptureFile(i);
+            if (file.isFile()) captures[i] = new JSONObject(readText(file));
+        }
+        SolumBuildIdentity identity = solumBuildIdentity();
+        JSONObject result = SolumBackendOracleV1.buildResult(
+            captures, identity.getBuildId(), identity.requireInstalledApkSha256(),
+            CARDINAL_FILAMENT_VERSION, renderBackendInitResult,
+            renderBackendFailureStage, renderBackendFailureDetail,
+            loadBackendPreviousProcessExitSummary());
+        backendOracleLatestJson = result.toString();
+        backendOracleLatestSummary = SolumBackendOracleV1.summary(result);
+        backendOracleLatestCsv = SolumBackendOracleV1.comparisonCsv(result);
+        writeAtomicText(new File(getFilesDir(), SolumBackendOracleV1.JSON_FILE),
+            backendOracleLatestJson);
+        writeAtomicText(new File(getFilesDir(), SolumBackendOracleV1.SUMMARY_FILE),
+            backendOracleLatestSummary);
+        writeAtomicText(new File(getFilesDir(), SolumBackendOracleV1.CSV_FILE),
+            backendOracleLatestCsv);
+    }
+
+    private void loadBackendOracleArtifacts() {
+        try {
+            File json = new File(getFilesDir(), SolumBackendOracleV1.JSON_FILE);
+            File summary = new File(getFilesDir(), SolumBackendOracleV1.SUMMARY_FILE);
+            File csv = new File(getFilesDir(), SolumBackendOracleV1.CSV_FILE);
+            backendOracleLatestJson = json.isFile() ? readText(json) : "";
+            backendOracleLatestSummary = summary.isFile() ? readText(summary) : "";
+            backendOracleLatestCsv = csv.isFile() ? readText(csv) : "";
+        } catch (Throwable ignored) {
+            backendOracleLatestJson = "";
+            backendOracleLatestSummary = "";
+            backendOracleLatestCsv = "";
+        }
+    }
+
+    private void clearBackendOracleCaptureFiles() {
+        for (int i = 0; i < SolumBackendOracleV1.STAGES.length; i++) {
+            File file = backendOracleCaptureFile(i);
+            if (file.isFile()) file.delete();
+        }
+        new File(getFilesDir(), SolumBackendOracleV1.JSON_FILE).delete();
+        new File(getFilesDir(), SolumBackendOracleV1.SUMMARY_FILE).delete();
+        new File(getFilesDir(), SolumBackendOracleV1.CSV_FILE).delete();
+        backendOracleLatestJson = "";
+        backendOracleLatestSummary = "";
+        backendOracleLatestCsv = "";
+    }
+
+    private File backendOracleCaptureFile(int index) {
+        return new File(getFilesDir(), "backend_oracle_capture_"
+            + Math.max(0, Math.min(SolumBackendOracleV1.STAGES.length - 1, index))
+            + ".json");
+    }
+
+    private String loadBackendPreviousProcessExitSummary() {
+        try {
+            File file = new File(getFilesDir(), GATE1_PROCESS_EXIT_FILE);
+            if (!file.isFile()) return "PROCESS_EXIT_INFO_UNAVAILABLE";
+            String text = readText(file).replace('\n', ';');
+            return text.length() <= 2048 ? text : text.substring(0, 2048);
+        } catch (Throwable error) {
+            return "PROCESS_EXIT_INFO_READ_FAILED:" + shortMessage(error);
+        }
+    }
+
+    private void persistRenderBackendTruth() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PREF_RENDER_BACKEND_BOOT_STATE, renderBackendBootState)
+            .putString(PREF_RENDER_BACKEND_INIT_RESULT, renderBackendInitResult)
+            .putString(PREF_RENDER_BACKEND_FAILURE_STAGE,
+                renderBackendFailureStage)
+            .putString(PREF_RENDER_BACKEND_FAILURE_DETAIL,
+                renderBackendFailureDetail)
+            .commit();
+    }
+
+    private void updateRenderBackendUi() {
+        if (renderBackendStatusView != null) {
+            renderBackendStatusView.setText(
+                "REQUESTED_BACKEND=" + requestedRenderBackend
+                    + "\nACTUAL_BACKEND=" + actualRenderBackend
+                    + "\nENGINE_BACKEND_VERIFIED="
+                    + (engineBackendVerified ? "YES" : "NO")
+                    + "\nRESTART_REQUIRED="
+                    + (renderBackendRestartRequired ? "YES" : "NO")
+                    + "\nINIT_RESULT=" + renderBackendInitResult
+                    + "\nFAILURE_STAGE=" + renderBackendFailureStage
+                    + "\nORACLE=" + backendOracleStatus);
+        }
+        if (renderBackendOpenGlButton != null) {
+            renderBackendOpenGlButton.setText(
+                ("OPENGL".equals(requestedRenderBackend) ? "* " : "")
+                    + "OPENGL");
+            renderBackendOpenGlButton.setEnabled(!backendOracleActive);
+        }
+        if (renderBackendVulkanButton != null) {
+            renderBackendVulkanButton.setText(
+                ("VULKAN".equals(requestedRenderBackend) ? "* " : "")
+                    + "VULKAN");
+            renderBackendVulkanButton.setEnabled(!backendOracleActive);
+        }
+        if (backendOracleRunButton != null) {
+            backendOracleRunButton.setText(backendOracleActive
+                ? "RUNNING · " + SolumBackendOracleV1.STAGES[
+                    Math.max(0, Math.min(SolumBackendOracleV1.STAGES.length - 1,
+                        backendOracleStageIndex))]
+                : "RUN OPENGL / VULKAN ORACLE");
+            backendOracleRunButton.setEnabled(!backendOracleActive);
+        }
+    }
+
+    private static String normalizeRenderBackend(String backend) {
+        return "OPENGL".equalsIgnoreCase(backend) ? "OPENGL" : "VULKAN";
+    }
+
+    private void openSourceSceneExplicitly(){
+        if(qtProjectBootstrapRequest!=null)return;
+        if(qtProjectBootDeferred&&modelViewer==null){
+            // Explicit SOURCE action remains usable if Qt fails before any level
+            // exists. Never invoke this from a timeout/automatic Qt fallback.
+            qtProjectBootDeferred=false;createViewer();
+            if(modelViewer==null){qtProjectBootDeferred=true;setLastAction("SOURCE_RENDERER_UNAVAILABLE");refreshUiNow();return;}
+            restorePersistedIbl();applySolumProjectStartupPolicy();loadModel(null);
+            if(qtEditorActivityResumed)startFrames();if(gameplayLabStartupRequested)scheduleGameplayLabStartup();
+        }else loadModel();
+    }
+    private void startQtProjectBootstrap(JSONObject request)throws Exception {
+        qtProjectBootstrapRequest=new JSONObject(request.toString());qtProjectBootstrapReady=false;final long serial=++qtProjectBootstrapSerial;
+        qtProjectBootDeferred=false;gameplayLabStartupRequested=true;p63SceneMode=SolumProjectScenePolicy.Mode.PROJECT_DEMO;
+        p63CelestialStageRequested=false;modelPath="";
+        try{
+            createViewer();if(modelViewer==null)throw new IllegalStateException("PROJECT_BOOTSTRAP_RENDERER_UNAVAILABLE");
+            restorePersistedIbl();applySolumProjectStartupPolicy();loadModel(null);
+            if(qtEditorActivityResumed)startFrames();scheduleGameplayLabStartup();pollQtProjectBootstrap(serial,0);
+        }catch(Exception error){failQtProjectBootstrap("PROJECT_BOOTSTRAP_LOAD_FAILED");}
+    }
+    private void pollQtProjectBootstrap(long serial,int attempt){
+        if(serial!=qtProjectBootstrapSerial||qtProjectBootstrapRequest==null||qtProjectBootstrapReady||destroying||destroyed)return;
+        if(coliseumController!=null&&gameplayLabActive){
+            try{
+                JSONObject ready=qtProjectSceneBridge.bootstrapReady(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch,qtProjectBootstrapRequest);
+                if(!"BOOTSTRAP_READY".equals(ready.optString("phase"))){failQtProjectBootstrap("PROJECT_BOOTSTRAP_ADMISSION_CHANGED");return;}
+                qtProjectBootstrapReady=true;refreshQtEditor();
+            }catch(Exception error){failQtProjectBootstrap("PROJECT_BOOTSTRAP_CONFIRM_FAILED");}return;
+        }
+        if(attempt>=160){failQtProjectBootstrap("PROJECT_BOOTSTRAP_RESIDENCY_TIMEOUT");return;}
+        qtEditorColdHandler.postDelayed(()->pollQtProjectBootstrap(serial,attempt+1),250);
+    }
+    private void failQtProjectBootstrap(String reason){
+        final JSONObject request=qtProjectBootstrapRequest;if(request==null)return;
+        qtProjectBootstrapRequest=null;qtProjectBootstrapReady=false;++qtProjectBootstrapSerial;gameplayLabStartupRequested=false;++gameplayLabStartupGeneration;
+        try{stopFrames("project_bootstrap_rejected");releaseProjectBootstrapSurface();qtProjectBootDeferred=true;
+            qtProjectSceneBridge.rejectBootstrap(request,reason);
+        }catch(Exception error){recordRuntimeCausalEvent("PROJECT_BOOTSTRAP_CLEANUP_UNVERIFIED","FilamentGlbPreviewActivity","PROJECT_BOOTSTRAP_CLEANUP_UNVERIFIED",reason,"COLD_RENDERER_RESTORED",error.getClass().getSimpleName(),"NO_AUTOMATIC_RETRY");}
+        recordRuntimeCausalEvent("PROJECT_BOOTSTRAP_REJECTED","FilamentGlbPreviewActivity",reason,"EXPLICIT_SELECTED_PROJECT","SELECTED_SOURCE_RESIDENT","REJECTED","RETURN_PROJECT_PICKER_NO_MEADOW_SUBSTITUTE");
+        refreshQtEditor();
+    }
+    private void destroyViewerResources() {
+        if (modelViewer != null) {
+            releaseUnifiedFieldRuntime();
+            releasePremiumGrass();
+            Engine engine = modelViewer.getEngine();
+            if (modelViewer.getScene() != null) {
+                if (fillLightEntity != 0) modelViewer.getScene().removeEntity(fillLightEntity);
+            }
+            if (colorGrading != null) {
+                modelViewer.getView().setColorGrading(null);
+                engine.destroyColorGrading(colorGrading);
+                colorGrading = null;
+                colorGradingRequestKey = "";
+            }
+            if (fillLightEntity != 0) {
+                engine.getLightManager().destroy(fillLightEntity);
+                EntityManager.get().destroy(fillLightEntity);
+                fillLightEntity = 0;
+                fillLightInScene = false;
+            }
+            destroyAdditionalLights(engine);
+            destroyEnvironmentResources(engine);
+            modelViewer.destroyModel();
+            modelViewer.destroy();
+            modelViewer = null;
+            canonicalCameraExposureCached = false;
+        }
+        renderControlApi=null;environmentApi=null;cameraManipulator=null;
+    }
+    private void releaseProjectBootstrapSurface() {
+        if(tesseraRuntimeController.snapshot().enabled)tesseraRuntimeController.release();
+        if(coliseumController!=null||coliseumPresenter!=null)releaseColiseumRuntime();
+        if(sceneRuntimeCore!=null){sceneRuntimeCore.release();sceneRuntimeCore=null;p63EnvironmentAdapter=null;premiumGrassRenderer=null;}
+        else if(p63EnvironmentAdapter!=null){p63EnvironmentAdapter.release();p63EnvironmentAdapter=null;}
+        if(p63EnvironmentAudio!=null){p63EnvironmentAudio.release();p63EnvironmentAudio=null;}
+        releaseP63LocomotionAudio();gameplayLabActive=false;gameplayLabPrimaryStage=false;
+        destroyViewerResources();
+        p63PlayCharacterEntity=0;p63PlayHeightfield=null;gltfioLoaded="false";p63StageActive=false;
+        if("IN_PROGRESS".equals(renderBackendBootState)){
+            renderBackendBootState="NOT_STARTED";renderBackendInitResult="CANCELLED_BEFORE_FIRST_PRESENT";
+            getSharedPreferences(PREFS_NAME,MODE_PRIVATE).edit().putString(PREF_RENDER_BACKEND_BOOT_STATE,"NOT_STARTED")
+                .putString(PREF_RENDER_BACKEND_INIT_RESULT,renderBackendInitResult).commit();
+        }
+    }
+    private void createViewer() {createViewer(true);}
+    private void createViewer(boolean initializeSceneSystems) {
         try {
             ensureP63EnvironmentCore();
             UiHelper uiHelper = new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);
@@ -3747,8 +6401,9 @@ public class FilamentGlbPreviewActivity extends Activity {
                 .panning(true)
                 .build(Manipulator.Mode.ORBIT);
             cameraManipulator = manipulator;
+            Engine requestedEngine = createRequestedFilamentEngine();
             modelViewer = new SolumFilamentFrameViewer(
-                surfaceView, Engine.create(), uiHelper, manipulator);
+                surfaceView, requestedEngine, uiHelper, manipulator);
             canonicalCameraExposureCached = false;
             // Layer 0 owns stage geometry. Layer 1 owns the analytic sky and environment FX so
             // the dedicated scene-visibility pass can exclude them without hiding them here.
@@ -3758,19 +6413,14 @@ public class FilamentGlbPreviewActivity extends Activity {
             environmentApi = new EnvironmentController(renderControlApi);
             surfaceView.setOnTouchListener((view, event) -> {
                 if (destroying || destroyed || modelViewer == null) return true;
+                if (deviceTwinCaptureActive) return true;
                 if (optimizationBenchmarkIsolationActive
                         && !optimizationHumanReviewActive) return true;
                 handleP63CameraTouch(event);
                 return true;
             });
-            createEnvironmentFallback();
-            applyEnvironmentStateToActivity("viewer_created");
-            applyQualityProfile();
-            applyLightingValues();
-            applyCameraControls();
-            updateAdvancedValuesVisibility();
-            setupP63EnvironmentRuntime();
-            startTesseraRuntime("viewer_created");
+            if(!initializeSceneSystems){lifecycleStatus="empty_viewer_created_no_level";return;}
+            initializeViewerSceneSystems();
             lifecycleStatus = "viewer_created";
         } catch (Throwable t) {
             lastLifecycleError = shortMessage(t);
@@ -3778,46 +6428,26 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
     }
 
+    private void initializeViewerSceneSystems(){
+        createEnvironmentFallback();applyEnvironmentStateToActivity("viewer_created");
+        applyQualityProfile();applyLightingValues();applyCameraControls();
+        updateAdvancedValuesVisibility();setupP63EnvironmentRuntime();startTesseraRuntime("viewer_created");
+    }
     private void setupP63EnvironmentRuntime() {
         ensureP63EnvironmentCore();
         if (modelViewer == null || p63EnvironmentController == null || p63EnvironmentAdapter != null) return;
         try {
             p63EnvironmentAudio = new SolumEnvironmentAudioSystem(this);
             p63EnvironmentAudio.initialize();
-            p63EnvironmentAdapter = new SolumFilamentEnvironmentAdapter(
+            sceneRuntimeCore = new SolumSceneRuntimeCore(
                 getAssets(),
                 modelViewer,
                 p63EnvironmentController,
                 p63EnvironmentAudio,
-                new SolumFilamentEnvironmentAdapter.Host() {
-                    @Override
-                    public void applyPreparedIbl(String slot, long revision, float intensity, float blend) {
-                        applyP63PreparedIbl(slot, revision, intensity, blend);
-                    }
-
-                    @Override
-                    public boolean applyDynamicDiffuseIrradiance(
-                            long revision, float[] irradiance, float intensity) {
-                        return applyP63DynamicDiffuseIrradiance(
-                            revision, irradiance, intensity);
-                    }
-
-                    @Override
-                    public void applyCelestialOldIblScale(float scale) {
-                        applyP63CelestialOldIblScale(scale);
-                    }
-
-                    @Override
-                    public void applyEnvironmentSkyColor(float red, float green, float blue, float lightningFlash) {
-                        applyP63SkyColor(red, green, blue, lightningFlash);
-                    }
-
-                    @Override
-                    public void onEnvironmentAdapterStatus(String status) {
-                        p63EnvironmentAdapterStatus = status;
-                    }
-                }
+                null
             );
+            p63EnvironmentAdapter = sceneRuntimeCore.getEnvironmentAdapter();
+            bindHeroVfxWorldEffectOwner();
             p63EnvironmentAdapter.setDreamRealityEnabled(dreamRealityEnabled);
             p63EnvironmentAdapter.setSensusWorldOptimizationEnabled(
                 premiumGrassRenderer != null && premiumGrassRenderer.isSensusActual());
@@ -3840,16 +6470,23 @@ public class FilamentGlbPreviewActivity extends Activity {
                 || !p63EnvironmentAdapter.isRuntimeActive()) {
             return null;
         }
-        float dt = optimizationBenchmarkIsolationActive
+        float dt = deviceTwinCaptureActive ? 0.0f
+            : optimizationBenchmarkIsolationActive
                 && !optimizationHumanReviewActive
                 && !tesseraDeviceProofNormalRuntimeDt ? 0.0f
             : (rollingFrameMs > 0.0f
                 ? Math.min(0.1f, rollingFrameMs / 1000.0f) : 1.0f / 60.0f);
         modelViewer.getCamera().getPosition(p63CameraPositionScratch);
         p63EnvironmentController.setCameraPosition(p63CameraPositionScratch[0], p63CameraPositionScratch[1], p63CameraPositionScratch[2]);
-        SolumEnvironmentState state = p63EnvironmentAdapter.update(dt);
+        SolumEnvironmentState state = sceneRuntimeCore != null
+                && sceneRuntimeCore.isInitialized()
+            ? sceneRuntimeCore.updateEnvironment(dt)
+            : p63EnvironmentAdapter.update(dt);
         p63EnvironmentAdapterStatus = state.adapterStatus;
-        if (state.effective.postStateRevision != lastAppliedP63PostStateRevision) {
+        if ((sceneRuntimeCore == null
+                || !sceneRuntimeCore.isInitialized()
+                || !sceneRuntimeCore.ownsSharedFilamentOutput())
+                && state.effective.postStateRevision != lastAppliedP63PostStateRevision) {
             applyCelestialPostProcess();
             lastAppliedP63PostStateRevision = state.effective.postStateRevision;
         }
@@ -4484,6 +7121,11 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     private void doFrame(long frameTimeNanos) {
         if (!frameCallbackActive || destroying || destroyed || modelViewer == null) return;
+        if (qtMeadowUploadOnly) {
+            advanceQtMeadowUpload(frameTimeNanos);
+            if(frameCallbackActive)Choreographer.getInstance().postFrameCallback(frameCallback);
+            return;
+        }
         try {
             persistRenderOptimizationFirstFrameBoundary(
                 1, "FIRST_FRAME_CALLBACK_BEGIN");
@@ -4509,6 +7151,7 @@ public class FilamentGlbPreviewActivity extends Activity {
             updateEnvironmentClock();
             oneTapFrameTiming.clockMs = endOneTapMarker(marker);
             marker = beginOneTapMarker("SOLUM.Frame.Play");
+            updateUnifiedTestScenario(frameTimeNanos);
             if (tesseraDeviceProofRouteActive) {
                 applyTesseraDeviceProofRoutePose();
             } else {
@@ -4524,14 +7167,115 @@ public class FilamentGlbPreviewActivity extends Activity {
                 updateP63Environment(frameTimeNanos);
             oneTapFrameTiming.environmentUpdateMs = endOneTapMarker(marker);
             marker = beginOneTapMarker("SOLUM.Frame.Character");
-            if (!optimizationBenchmarkIsolationActive
+            if (!deviceTwinCaptureActive && (!optimizationBenchmarkIsolationActive
                     || optimizationHumanReviewActive
                     || (tesseraDeviceProofBenchmark.isActive()
-                        && tesseraDeviceProofPlayerAnimation)) {
+                        && tesseraDeviceProofPlayerAnimation))) {
                 updateP63CharacterAnimation(frameTimeNanos);
             }
             updateP63PlayDebugOverlay(frameTimeNanos);
-            updateMeadowProjectedErrorBeforeRender(frameTimeNanos);
+            updateHeroVfxRuntimeState();
+            if (optimizationCandidateRuntimeRequested) {
+                ensureUnifiedFieldRuntimeReady();
+                if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()
+                        && unifiedFieldPendingMode
+                            != SolumUnifiedFieldRuntimeV1.Mode.SOURCE) {
+                    SolumUnifiedFieldRuntimeV1.Mode pending = unifiedFieldPendingMode;
+                    String pendingTrigger = unifiedFieldPendingTrigger;
+                    unifiedFieldPendingMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+                    unifiedFieldPendingTrigger = "none";
+                    applyRenderOptimizationMode(RenderOptimizationMode.BASELINE_CURRENT,
+                        "unified_field_pending_" + safeText(pendingTrigger));
+                    recordGate1CrashBreadcrumb("FIELD_COMMIT_BEGIN",
+                        "pending_candidate_runtime_prepared",
+                        "setMode_" + pending.name());
+                    boolean applied = unifiedFieldRuntime.setMode(pending, pendingTrigger);
+                    unifiedFieldRequestedMode = applied
+                        ? pending : SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+                    unifiedFieldTesseraTestActive = applied && pending.tessera;
+                    unifiedFieldStatus = applied
+                        ? "ACTIVE_" + pending.name()
+                        : "FAIL_CLOSED_PENDING_" + unifiedFieldRuntime.snapshot().toJson();
+                    setLastAction(applied
+                        ? "unified_field_pending_committed_" + pending.name()
+                        : "unified_field_pending_rejected_" + pending.name());
+                    refreshUnifiedFieldTestStatus();
+                    refreshUiNow();
+                    recordGate1FieldCorrectnessEvent(applied
+                        ? "PENDING_MODE_COMMITTED_" + pending.name()
+                        : "PENDING_MODE_REJECTED_" + pending.name(), false);
+                    if (applied) {
+                        gate1FieldRuntimeUpdateBreadcrumbPending = true;
+                        recordGate1CrashBreadcrumb("FIELD_COMMIT_OK",
+                            "setMode_" + pending.name(),
+                            "first_field_runtime_update");
+                        recordGate1CrashBreadcrumb("FIELD_AFTER_COMMIT",
+                            "FIELD_COMMIT_OK", "present_native_field_work");
+                    }
+                }
+                if (performanceProbePackStartPending) {
+                    if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()) {
+                        performanceProbePackStartPending = false;
+                        performanceProbePackStartRequestedPresentedFrame = -1L;
+                        performanceProbePackStatus =
+                            "UNIFIED_FIELD_READY_STARTING_DIAGNOSTIC";
+                        updatePerformanceProbePackButton();
+                        togglePerformanceProbePack();
+                    } else if (performanceProbePackStartRequestedPresentedFrame >= 0L
+                            && presentedFrameCounter
+                                - performanceProbePackStartRequestedPresentedFrame
+                                >= PERFORMANCE_PROBE_START_SETTLE_PRESENTED_FRAMES) {
+                        String owner = modelViewer == null ? "MODEL_VIEWER_MISSING"
+                            : modelViewer.getUnifiedFieldLifecycleStatus();
+                        performanceProbePackStartPending = false;
+                        performanceProbePackStartRequestedPresentedFrame = -1L;
+                        boolean source = applyGate0SourceMode(
+                            Gate0SourceMode.SOURCE_CLEAN,
+                            "diagnostic_prepare_timeout");
+                        performanceProbePackStatus =
+                            "BLOCKED_UNIFIED_FIELD_PREPARE_TIMEOUT_OWNER_" + owner
+                                + (source ? "_SOURCE_CLEAN"
+                                    : "_SOURCE_RESTORE_FAILED");
+                        setLastAction(performanceProbePackStatus);
+                        updatePerformanceProbePackButton();
+                        refreshUnifiedFieldTestStatus();
+                    }
+                }
+            } else {
+                gate0SourceCleanFrames++;
+            }
+            boolean gate0SyncActive = gate0SourceMode == Gate0SourceMode.SOURCE_RUNTIME_SYNC;
+            boolean optimizedModeActive = unifiedFieldRuntime != null
+                && unifiedFieldRuntime.actualMode() != SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()
+                    && (gate0SyncActive || optimizedModeActive)) {
+                unifiedFieldRuntime.syncTransforms();
+                unifiedFieldRuntime.updateBoneMatrices();
+            }
+            boolean gate0LayerIsolation = unifiedFieldRuntime != null
+                && unifiedFieldRuntime.actualMode()
+                    == SolumUnifiedFieldRuntimeV1.Mode.SOURCE
+                && (gate0SourceMode == Gate0SourceMode.SOURCE_RESIDENT_DORMANT
+                    || gate0SourceMode == Gate0SourceMode.SOURCE_RUNTIME_SYNC);
+            if (premiumGrassRenderer != null
+                    && premiumGrassRenderer.areOptimizationCandidatesEnabled()
+                    && !gate0LayerIsolation) {
+                updateMeadowProjectedErrorBeforeRender(frameTimeNanos);
+            }
+            if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()
+                    && optimizedModeActive) {
+                if (gate1FieldRuntimeUpdateBreadcrumbPending) {
+                    recordGate1CrashBreadcrumb("FIELD_RUNTIME_UPDATE_BEGIN",
+                        "field_commit_presented_to_frame_loop",
+                        "updateBeforeRender");
+                    unifiedFieldRuntime.updateBeforeRender(modelViewer.getCamera());
+                    gate1FieldRuntimeUpdateBreadcrumbPending = false;
+                    recordGate1CrashBreadcrumb("FIELD_RUNTIME_UPDATE_OK",
+                        "updateBeforeRender", "await_native_presented_readback");
+                } else {
+                    unifiedFieldRuntime.updateBeforeRender(modelViewer.getCamera());
+                }
+            }
             applySolumShadowHistory(p63FrameState);
             if (oneTapFrame && premiumGrassRenderer != null) {
                 oneTapFrameTiming.selectorEvalMs = premiumGrassRenderer
@@ -4579,12 +7323,46 @@ public class FilamentGlbPreviewActivity extends Activity {
             // callback, calls beginFrame once, and invokes Cloud A/B/C only after acceptance.
             // The main View then consumes the same-camera CloudFrame before the shared endFrame.
             marker = beginOneTapMarker("SOLUM.Frame.ModelViewerRender");
+            // A retained core may be inactive (Gameplay Lab / imported model).
+            // The owner that actually renders this frame must also own its VFX tick.
+            final boolean sharedFrameOwner = sceneRuntimeCore != null
+                && sceneRuntimeCore.isInitialized();
             boolean framePresented;
             try {
+                if (heroVfxCausalDispatchPending && !heroVfxCausalBoundaryRecorded) {
+                    recordRuntimeCausalEvent("VFX_DISPATCH_BEGIN",
+                        sharedFrameOwner ? "SolumSceneRuntimeCore"
+                            : "SolumFilamentEnvironmentAdapter",
+                        "PRESENTED_FRAME_BOUNDARY", heroVfxPendingCausalInput,
+                        "ONE_FILAMENT_BACKEND_DISPATCH_OR_EXPLICIT_REJECTION",
+                        "ENTERING_RENDER_BOUNDARY", "EXECUTE_CANONICAL_VFX_PATH");
+                    heroVfxCausalBoundaryRecorded = true;
+                }
                 persistRenderOptimizationFirstFrameBoundary(
                     3, "FIRST_RENDER_REQUEST_BEGIN");
-                framePresented = modelViewer.render(
-                    frameTimeNanos, p63AcceptedEnvironmentFrameWork);
+                if (sharedFrameOwner) {
+                    p63EnvironmentPreMainAttemptCount++;
+                    SolumSceneRuntimeCore.FrameResult sharedFrame =
+                        sceneRuntimeCore.renderPreparedFrame(
+                            frameTimeNanos,
+                            Math.max(1, surfaceView.getWidth()),
+                            Math.max(1, surfaceView.getHeight()),
+                            p63SharedRuntimeFrameHooks);
+                    framePresented = sharedFrame.presented;
+                    p63AcceptedCloudFrameComplete = sharedFrame.cloudComplete;
+                    if (sharedFrame.cloudComplete) {
+                        p63EnvironmentPreMainCompleteCount++;
+                        p63EnvironmentWorkSchedule =
+                            "SHARED_CORE_ACCEPTED_CLOUD_THEN_MAIN_COMPLETE";
+                    } else {
+                        p63EnvironmentPreMainFailureCount++;
+                        p63EnvironmentWorkSchedule =
+                            "SHARED_CORE_CLOUD_FAILED_MAIN_FAIL_CLOSED";
+                    }
+                } else {
+                    framePresented = modelViewer.render(
+                        frameTimeNanos, p63AcceptedEnvironmentFrameWork);
+                }
             } finally {
                 p63AcceptedFrameState = null;
             }
@@ -4620,6 +7398,15 @@ public class FilamentGlbPreviewActivity extends Activity {
             beginFrameSkippedCount = modelViewer.getBeginFrameRejectedCount();
             renderedFrameCount = modelViewer.getRenderedFrameCount();
             if (framePresented) {
+                if(qtEditorLoadPending&&!qtEditorMapPrefetchPending&&modelViewer.getProgress()>=.9999f
+                    &&("MEADOW".equals(qtEditorLoadTarget)?!gameplayLabActive:
+                        gameplayLabActive&&(gameplayLabPrimaryStage||"RESIDENT_VISIBLE".equals(modelViewer.getGameplayLabOverlayStatus())))) {
+                    qtEditorLoadPending=false;qtEditorLoadStage="Готово";refreshQtEditor();startQtEditorTelemetry();
+                }
+                if(laboratoryStartupCover!=null && gameplayLabActive
+                        && modelViewer.getProgress()>=0.9999f
+                        && (gameplayLabPrimaryStage || "RESIDENT_VISIBLE".equals(modelViewer.getGameplayLabOverlayStatus())))
+                    finishLaboratoryStartup("LAB_FIRST_PRESENTED_FRAME");
                 presentedFrameCounter += 1L;
                 if (premiumGrassRuntimeReceiptPendingFirstDraw
                         && premiumGrassRenderer != null) {
@@ -4628,17 +7415,27 @@ public class FilamentGlbPreviewActivity extends Activity {
                     publishPremiumGrassRuntimeReceipt(
                         "FIRST_DRAW_SUBMISSION_PRESENTED", null);
                 }
-                if (p63EnvironmentAdapter != null && p63FrameState != null) {
+                if (!sharedFrameOwner && p63EnvironmentAdapter != null
+                        && p63EnvironmentController != null) {
                     marker = beginOneTapMarker("SOLUM.Frame.VfxAfterPresented");
-                    p63EnvironmentAdapter.updateVfxAfterPresentedFrame(p63FrameState);
+                    // Hero is independent of UDS weather. Gameplay Lab deliberately disables
+                    // UDS, leaving p63FrameState null; retain the existing VFX runtime/backend.
+                    p63EnvironmentAdapter.updateVfxAfterPresentedFrame(
+                        p63FrameState != null ? p63FrameState : p63EnvironmentController.getState(),
+                        rollingFrameMs > 0.0f ? rollingFrameMs / 1000.0f : 1.0f / 60.0f);
                     oneTapFrameTiming.vfxAfterPresentedMs = endOneTapMarker(marker);
                 }
+                completeHeroVfxCausalDispatch();
+                recordNewVfxRuntimeFailureIfAny();
                 // Scene-only visibility remains post-present. CloudFrame was already produced
                 // with this camera before the opaque sky sampled it.
                 marker = beginOneTapMarker("SOLUM.Frame.PostPresent");
                 prepareP63EnvironmentAfterPresentedFrame(p63FrameState);
                 updatePremiumGrassImportanceMap();
-                observeTesseraReactiveWorld(p63FrameState);
+                if (optimizationCandidateRuntimeRequested && !gate0LayerIsolation) {
+                    observeTesseraReactiveWorld(p63FrameState);
+                    observeUnifiedFieldTessera();
+                }
                 oneTapFrameTiming.postPresentMs = endOneTapMarker(marker);
             } else {
                 gpuBackpressureSkips += 1L;
@@ -4650,11 +7447,28 @@ public class FilamentGlbPreviewActivity extends Activity {
             long renderEndNs = System.nanoTime();
             liveFrameCounter += 1L;
             recordPresentedSample(frameTimeNanos, framePresented);
+            if (deviceTwinAutoCaptureRequested && framePresented
+                    && SystemClock.elapsedRealtime()
+                        >= deviceTwinAutoCaptureNotBeforeElapsedMs
+                    && presentedFrameCounter >= DEVICE_TWIN_SETTLE_PRESENTED_FRAMES
+                    && sceneRuntimeCore != null && sceneRuntimeCore.isInitialized()
+                    && engineBackendVerified) {
+                deviceTwinAutoCaptureRequested = false;
+                startDeviceTwinCalibrationCapture();
+                Toast.makeText(this, deviceTwinCaptureActive
+                        ? "Device Twin V2: автоматический замер начат"
+                        : "Device Twin V2: " + deviceTwinCaptureStatus,
+                    Toast.LENGTH_LONG).show();
+            }
+            advanceDeviceTwinCalibrationCapture(framePresented);
+            advanceBackendOracle(framePresented);
             advanceSensusLiveToggleDebug(framePresented);
             advanceMaterionFormaMainColorProfile(framePresented);
             advanceShadowHistoryProfile(framePresented);
             advanceCosmoforgeVisibilityProfile(framePresented);
             advanceCaelionCloudWorldStateProfile(framePresented);
+            advancePerformanceProbePack(framePresented);
+            advanceGate0SourceForensics(framePresented);
             advanceTesseraR19PostWindowCoverage(framePresented);
             advanceRenderOptimizationTransitionProbe(framePresented);
             updateRenderCpuTiming((renderEndNs - renderStartNs) / 1_000_000.0f);
@@ -4699,11 +7513,14 @@ public class FilamentGlbPreviewActivity extends Activity {
                         && !oneTapFilamentGpuProfilerAttempted
                         && modelViewer != null) {
                     oneTapFilamentGpuProfilerAttempted = true;
-                    int exactGpuSamplePeriod = proofGpuStep != null
+                    int exactGpuSamplePeriod = gate0SourceForensics.isActive()
+                        ? 1 : proofGpuStep != null
                             && tesseraDeviceProofBenchmark.runMode()
                                 == TesseraDeviceProofBenchmark.RunMode.PERF_V3_GATE0
                         ? PERF_V3_G0_GPU_SAMPLE_PERIOD
                         : optimizationAutoProfile.isActive()
+                                || backendOracleCaptureActive
+                                || performanceProbePack.isActive()
                                 || materionFormaMainColorProfile.isActive()
                                 || shadowHistoryProfile.isActive()
                                 || cosmoforgeVisibilityProfile.isActive()
@@ -4749,6 +7566,12 @@ public class FilamentGlbPreviewActivity extends Activity {
                                 "native_gpu_profiler_start_" + gpuProfilerStatus);
                         } else if (caelionCloudWorldStateProfile.isActive()) {
                             abortCaelionCloudWorldStateProfile(
+                                "native_gpu_profiler_start_" + gpuProfilerStatus);
+                        } else if (gate0SourceForensics.isActive()) {
+                            abortGate0SourceForensics(
+                                "native_gpu_profiler_start_" + gpuProfilerStatus);
+                        } else if (performanceProbePack.isActive()) {
+                            abortPerformanceProbePack(
                                 "native_gpu_profiler_start_" + gpuProfilerStatus);
                         } else if (optimizationAutoProfile.isActive()) {
                             abortOptimizationAutoProfile(
@@ -4801,6 +7624,15 @@ public class FilamentGlbPreviewActivity extends Activity {
         } catch (Throwable t) {
             lastLifecycleError = shortMessage(t);
             loadStatus = "render_error: " + lastLifecycleError;
+            recordRuntimeCausalEvent("RUNTIME_FRAME_FAILED",
+                heroVfxCausalDispatchPending ? "VFX_RENDER_BOUNDARY"
+                    : "FilamentGlbPreviewActivity.doFrame",
+                t.getClass().getName(),
+                "lastAction=" + safeText(lastActionStatus)
+                    + ";vfxPending=" + heroVfxCausalDispatchPending
+                    + ";vfxInput=" + safeText(heroVfxPendingCausalInput),
+                "ACCEPTED_FRAME_WITHOUT_EXCEPTION", shortMessage(t),
+                "STOP_FRAME_LOOP_AND_PRESERVE_CAUSAL_RECEIPT");
             if (tesseraRegionalFrameUseBreadcrumbPending) {
                 persistRenderOptimizationCrashBreadcrumb(
                     "TESSERA_REGIONAL_FRAMEGRAPH_USE_FAILED",
@@ -4817,6 +7649,8 @@ public class FilamentGlbPreviewActivity extends Activity {
                 abortShadowHistoryProfile("render_error");
             } else if (materionFormaMainColorProfile.isActive()) {
                 abortMaterionFormaMainColorProfile("render_error");
+            } else if (performanceProbePack.isActive()) {
+                abortPerformanceProbePack("render_error");
             } else if (optimizationAutoProfile.isActive()) {
                 abortOptimizationAutoProfile("render_error");
             } else if (renderOptimizationBenchmark.isActive()) {
@@ -4829,6 +7663,408 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
         if (frameCallbackActive && !destroying && !destroyed) {
             Choreographer.getInstance().postFrameCallback(frameCallback);
+        }
+    }
+
+    private void startDeviceTwinCalibrationCapture() {
+        if (deviceTwinCaptureActive) {
+            setLastAction("device_twin_capture_already_active");
+            return;
+        }
+        if (sceneRuntimeCore == null || !sceneRuntimeCore.isInitialized()
+                || modelViewer == null) {
+            deviceTwinCaptureStatus = "BLOCKED_SHARED_RUNTIME_NOT_READY";
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+            return;
+        }
+        float stageProgress = modelViewer.getProgress();
+        boolean environmentStageBound = p63EnvironmentAdapter != null
+            && p63EnvironmentAdapter.isStageBound();
+        if (stageProgress < 0.9999f || !environmentStageBound) {
+            deviceTwinCaptureStatus = "BLOCKED_FULL_STAGE_NOT_READY_progress="
+                + threeDecimal(stageProgress)
+                + "_stageBound=" + environmentStageBound
+                + "_stageKind=" + (p63EnvironmentAdapter == null
+                    ? "ADAPTER_MISSING" : p63EnvironmentAdapter.getStageKind())
+                + "_renderables=" + (p63EnvironmentAdapter == null
+                    ? -1 : p63EnvironmentAdapter.getStageRenderableCount());
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+            return;
+        }
+        if (!"VULKAN".equals(actualRenderBackend) || !engineBackendVerified) {
+            deviceTwinCaptureStatus = "BLOCKED_EXPLICIT_VULKAN_NOT_VERIFIED";
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+            return;
+        }
+        if (oneTapPerformanceCapture.isActive()) {
+            deviceTwinCaptureStatus = "BLOCKED_OTHER_GPU_CAPTURE_ACTIVE";
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+            return;
+        }
+        if (p63PlayModeActive) {
+            deviceTwinCaptureStatus = "BLOCKED_PLAY_MODE_ACTIVE_EXIT_PLAY_FIRST";
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+            return;
+        }
+        if (!applyDeviceTwinSourceCleanOwners()) {
+            deviceTwinCaptureStatus = "BLOCKED_SOURCE_CLEAN_OWNER_RESET_"
+                + deviceTwinSourceOwnerStatus;
+            setLastAction(deviceTwinCaptureStatus);
+            // A Toast is necessarily truncated on this device. Preserve the complete first
+            // failed owner/readback in the canonical diagnostics artifact as well.
+            if (!exportRenderDebugZip()) {
+                deviceTwinCaptureStatus += "_DIAGNOSTICS_EXPORT_FAILED";
+            }
+            refreshUiNow();
+            return;
+        }
+        if (!sceneRuntimeCore.applyDeterministicCalibrationPose()) {
+            deviceTwinCaptureStatus = "BLOCKED_CALIBRATION_POSE_"
+                + sceneRuntimeCore.getCalibrationPoseStatus();
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+            return;
+        }
+        deviceTwinCaptureActive = true;
+        deviceTwinCalibrationScreenshotSaved = false;
+        deviceTwinCalibrationMetricsSaved = false;
+        deviceTwinCaptureSettleTarget = presentedFrameCounter
+            + DEVICE_TWIN_SETTLE_PRESENTED_FRAMES;
+        deviceTwinCaptureMeasureStart = -1L;
+        deviceTwinCaptureMeasureStartNanos = 0L;
+        deviceTwinSavedHudSuppression = optimizationBenchmarkSuppressHudWork;
+        optimizationBenchmarkSuppressHudWork = true;
+        deviceTwinCaptureStatus = "SETTLING_SOURCE_CLEAN_PRESENTED_FRAMES";
+        setLastAction("device_twin_v2_capture_started");
+        refreshUiNow();
+    }
+
+    /**
+     * Device Twin owns its SOURCE_CLEAN precondition. It must never ask the user to discover and
+     * manually disable independent diagnostic owners before an automatic calibration capture.
+     * Every existing owner is restored through its authoritative setter, then read back. A real
+     * restore mismatch still fails closed and exports the first exact predicate.
+     */
+    private boolean applyDeviceTwinSourceCleanOwners() {
+        deviceTwinSourceOwnerStatus = "OWNER=DEVICE_TWIN_SOURCE_TRANSACTION"
+            + "_REASON_CODE=NOT_APPLIED";
+        if (premiumGrassRenderer == null || !premiumGrassRenderer.isReady()
+                || p63EnvironmentAdapter == null || modelViewer == null) {
+            deviceTwinSourceOwnerStatus = "OWNER=DEVICE_TWIN_SOURCE_TRANSACTION"
+                + "_REASON_CODE=REQUIRED_OWNER_NOT_READY"
+                + "_INPUT_STATE=renderer:" + (premiumGrassRenderer != null)
+                + ",rendererReady:" + (premiumGrassRenderer != null
+                    && premiumGrassRenderer.isReady())
+                + ",environment:" + (p63EnvironmentAdapter != null)
+                + ",viewer:" + (modelViewer != null)
+                + "_EXPECTED=ALL_REQUIRED_OWNERS_READY"
+                + "_ACTUAL=MISSING_REQUIRED_OWNER_ACTION_TAKEN=SOURCE_RENDER";
+            return false;
+        }
+        try {
+            boolean tesseraRestored = restoreTesseraRendererBaseline(
+                "device_twin_v2_source_clean");
+            unifiedFieldTesseraTestActive = false;
+
+            // Restore resident diagnostic variants without destroying their resources. This is
+            // control-state normalization only; no selection policy or render algorithm changes.
+            boolean aetherApplied = premiumGrassRenderer
+                .setAetherValueProofEnabled(false);
+            boolean fieldApplied = premiumGrassRenderer
+                .setFieldFoliageCompactResolveEnabled(false);
+            boolean materionTournamentApplied = premiumGrassRenderer
+                .setMaterionTournamentMode("SOURCE");
+            boolean materionFormaApplied = premiumGrassRenderer
+                .setMaterionFormaExactEnabled(false);
+            premiumGrassRenderer.unfreezeMeadowProjectedErrorSelector();
+            // SOURCE_CLEAN deliberately has no projected-error selector. The Cosmoforge
+            // candidate setter rejects a missing selector even for OFF, so invoke it only when
+            // its authoritative requested readback says there is candidate state to clear.
+            // The representationActual predicate below still verifies the final OFF state.
+            if (premiumGrassRenderer.isCosmoforgeVisibilityRequested()) {
+                premiumGrassRenderer.setCosmoforgeVisibilityEnabled(false);
+            }
+            premiumGrassRenderer.setCardinalStructureReuseEnabled(false);
+            boolean mainPassApplied = premiumGrassRenderer
+                .setMainPassFirstStrikeEnabled(false);
+            boolean r25Applied = premiumGrassRenderer
+                .setR25MainPassOrderingEnabled(false);
+            setSensusRenderEnabled(false, "device_twin_v2_internal_source");
+
+            shadowHistoryMode = ShadowHistoryMode.SOURCE;
+            applySolumShadowHistory(null);
+            p63EnvironmentAdapter.setSensusWorldOptimizationEnabled(false);
+            p63EnvironmentAdapter.setCaelionCloudWorldStateEnabled(false);
+
+            boolean gate0Applied = applyGate0SourceMode(
+                Gate0SourceMode.SOURCE_CLEAN, "device_twin_v2_capture");
+            if (gate0Applied && gate0SourceMode != Gate0SourceMode.SOURCE_CLEAN) {
+                gate0Applied = applyGate0SourceMode(
+                    Gate0SourceMode.SOURCE_CLEAN,
+                    "device_twin_v2_confirm_clean_after_release");
+            }
+
+            JSONObject mainPass = new JSONObject(
+                premiumGrassRenderer.getMainPassFirstStrikeReadbackJson());
+            JSONObject r25 = new JSONObject(
+                premiumGrassRenderer.getR25MainPassOrderingReadbackJson());
+            JSONObject materion = new JSONObject(
+                premiumGrassRenderer.getMaterionTournamentReadbackJson());
+            JSONObject shadow = new JSONObject(refreshShadowHistoryReadback());
+            RenderOptimizationController.Snapshot tesseraSnapshot =
+                renderOptimizationController.snapshot();
+
+            boolean gate0Actual = gate0Applied && sourceCleanContractReady()
+                && (gate0SourceMode == Gate0SourceMode.SOURCE_CLEAN
+                    || gate0SourceMode == Gate0SourceMode.SOURCE_RESTORED_CLEAN);
+            boolean tesseraActual = tesseraRestored
+                && tesseraSnapshot.baselineRestored
+                && !tesseraSnapshot.outputChanged
+                && !v1ShadingReuseAdapterActive
+                && !unifiedFieldTesseraTestActive
+                && !tesseraRuntimeFeatureOwnerActive;
+            boolean representationActual = !premiumGrassRenderer.isSensusActual()
+                && !premiumGrassRenderer.isCosmoforgeVisibilityRequested()
+                && !premiumGrassRenderer.isCardinalStructureReuseEnabled();
+            boolean environmentActual = shadowHistoryMode == ShadowHistoryMode.SOURCE
+                && !shadow.optBoolean("requested", false)
+                && !p63EnvironmentAdapter.isSensusWorldOptimizationEnabled()
+                && !p63EnvironmentAdapter.isCaelionCloudWorldStateRequested();
+            boolean residentVariantActual = !premiumGrassRenderer
+                    .isAetherValueProofRequested()
+                && !premiumGrassRenderer.isAetherValueProofActual()
+                && !premiumGrassRenderer.isFieldFoliageCompactResolveRequested()
+                && !premiumGrassRenderer.isFieldFoliageCompactResolveActual()
+                && !premiumGrassRenderer.isMaterionFormaExactActual()
+                && "SOURCE".equals(materion.optString("requestedMode", ""))
+                && "SOURCE".equals(materion.optString("actualMode", ""))
+                && !mainPass.optBoolean("requested", false)
+                && !mainPass.optBoolean("actual", false)
+                && !mainPass.optBoolean("effective", false)
+                && !r25.optBoolean("requested", false)
+                && !r25.optBoolean("actual", false)
+                && !r25.optBoolean("effective", false);
+
+            String firstFailure = !tesseraActual ? "TESSERA_BASELINE_READBACK"
+                : !representationActual ? "SENSUS_REPRESENTATION_READBACK"
+                : !environmentActual ? "ENVIRONMENT_SOURCE_READBACK"
+                : !residentVariantActual ? "RESIDENT_VARIANT_SOURCE_READBACK"
+                : !gate0Actual ? "GATE0_SOURCE_CLEAN_READBACK"
+                : "NONE";
+            boolean setterCalls = aetherApplied && fieldApplied
+                && materionTournamentApplied && materionFormaApplied
+                && mainPassApplied && r25Applied;
+            // A candidate-only setter can legitimately return false when its resources were
+            // never prepared (SOURCE_CLEAN intentionally keeps them unresident). The actual
+            // readbacks above are the authority: requested=false/actual=false/effective=false is
+            // a valid SOURCE state, not a failed restore. Never weaken those readback predicates.
+            boolean success = "NONE".equals(firstFailure);
+            deviceTwinSourceOwnerStatus = "OWNER=DEVICE_TWIN_SOURCE_TRANSACTION"
+                + "_REASON_CODE=" + firstFailure
+                + "_INPUT_STATE=AUTOMATIC_DEVICE_TWIN_CAPTURE"
+                + "_EXPECTED=ALL_OPTIMIZATION_OWNERS_SOURCE"
+                + "_ACTUAL=tessera:" + tesseraActual
+                + ",representation:" + representationActual
+                + ",environment:" + environmentActual
+                + ",residentVariants:" + residentVariantActual
+                + ",gate0:" + gate0Actual
+                + ",setterReturnsAdvisory:" + setterCalls
+                + "_ACTION_TAKEN=" + (success
+                    ? "SOURCE_CLEAN_CAPTURE_ARMED" : "SOURCE_RENDER_CAPTURE_BLOCKED");
+            return success;
+        } catch (Throwable error) {
+            deviceTwinSourceOwnerStatus = "OWNER=DEVICE_TWIN_SOURCE_TRANSACTION"
+                + "_REASON_CODE=SOURCE_TRANSACTION_EXCEPTION"
+                + "_INPUT_STATE=AUTOMATIC_DEVICE_TWIN_CAPTURE"
+                + "_EXPECTED=ALL_OPTIMIZATION_OWNERS_SOURCE"
+                + "_ACTUAL=" + shortMessage(error)
+                + "_ACTION_TAKEN=SOURCE_RENDER_CAPTURE_BLOCKED";
+            return false;
+        }
+    }
+
+    private void advanceDeviceTwinCalibrationCapture(boolean framePresented) {
+        if (!deviceTwinCaptureActive || !framePresented || modelViewer == null
+                || sceneRuntimeCore == null) return;
+        try {
+            if (deviceTwinCaptureMeasureStart < 0L
+                    && presentedFrameCounter >= deviceTwinCaptureSettleTarget) {
+                if (p63BuildIdentity == null) p63BuildIdentity = SolumBuildIdentity.load(this);
+                SolumFrameContext context = sceneRuntimeCore.captureFrameContext(
+                    p63BuildIdentity.getBuildId(),
+                    Gate0SourceMode.SOURCE_CLEAN.name(),
+                    renderScale, lastFrameNs);
+                appendDeviceTwinRenderOutputInputs(context);
+                // SolumFrameContext verifies a compact JSON round-trip. Writing that exact
+                // representation avoids Android JSONObject's pretty-printer changing numeric
+                // representations after the embedded hashes have been computed.
+                byte[] contextBytes = (context.toJson().toString() + "\n")
+                    .getBytes(StandardCharsets.UTF_8);
+                writeSharedDownloadArtifact(
+                    PROBE_PACK_DOWNLOAD_RELATIVE_DIR,
+                    PROBE_PACK_DOWNLOAD_VISIBLE_ROOT,
+                    DEVICE_TWIN_FRAME_CONTEXT_NAME,
+                    "application/json", contextBytes);
+                deviceTwinFrameContextHash = context.contextHash();
+                modelViewer.debugGetNextFrameCallback(bitmap -> {
+                    try {
+                        ByteArrayOutputStream png = new ByteArrayOutputStream();
+                        if (bitmap == null || !bitmap.compress(
+                                Bitmap.CompressFormat.PNG, 100, png)) {
+                            throw new IllegalStateException("device_twin_png_encode_failed");
+                        }
+                        writeSharedDownloadArtifact(
+                            PROBE_PACK_DOWNLOAD_RELATIVE_DIR,
+                            PROBE_PACK_DOWNLOAD_VISIBLE_ROOT,
+                            DEVICE_TWIN_APK_FRAME_NAME,
+                            "image/png", png.toByteArray());
+                        deviceTwinCalibrationScreenshotSaved = true;
+                        markDeviceTwinCalibrationCompleteIfReady();
+                    } catch (Throwable error) {
+                        deviceTwinCaptureStatus = "SCREENSHOT_FAILED_"
+                            + shortMessage(error);
+                    } finally {
+                        if (bitmap != null) bitmap.recycle();
+                    }
+                    return kotlin.Unit.INSTANCE;
+                });
+                String profiler = modelViewer.startFilamentGpuProfiler(
+                    DEVICE_TWIN_GPU_SAMPLED_FRAMES, 1);
+                if (profiler == null || !profiler.startsWith("CAPTURING_")) {
+                    deviceTwinCaptureActive = false;
+                    optimizationBenchmarkSuppressHudWork =
+                        deviceTwinSavedHudSuppression;
+                    deviceTwinCaptureStatus = "GPU_TIMERS_UNAVAILABLE_" + profiler;
+                    return;
+                }
+                deviceTwinCaptureMeasureStart = presentedFrameCounter;
+                deviceTwinCaptureMeasureStartNanos = System.nanoTime();
+                deviceTwinCaptureStatus = "MEASURING_MATCHED_SOURCE_CLEAN";
+                return;
+            }
+            if (deviceTwinCaptureMeasureStart >= 0L
+                    && presentedFrameCounter - deviceTwinCaptureMeasureStart
+                        >= DEVICE_TWIN_GPU_SAMPLED_FRAMES) {
+                SolumFilamentGpuProfilerBridge.Snapshot gpu =
+                    modelViewer.stopFilamentGpuProfiler();
+                long measureEndNanos = System.nanoTime();
+                long measuredPresented = Math.max(
+                    0L, presentedFrameCounter - deviceTwinCaptureMeasureStart);
+                double measuredSeconds = Math.max(
+                    1L, measureEndNanos - deviceTwinCaptureMeasureStartNanos)
+                    / 1_000_000_000.0;
+                JSONObject metrics = new JSONObject();
+                metrics.put("schema", "solum.device_twin.apk_metrics/v2");
+                metrics.put("buildId", p63BuildIdentity == null
+                    ? "UNKNOWN" : p63BuildIdentity.getBuildId());
+                metrics.put("apkSha256", p63BuildIdentity == null
+                    ? "UNKNOWN" : p63BuildIdentity.requireInstalledApkSha256());
+                metrics.put("backendRequested", requestedRenderBackend);
+                metrics.put("backendActual", actualRenderBackend);
+                metrics.put("backendVerified", engineBackendVerified);
+                metrics.put("sourceMode", gate0SourceMode.name());
+                metrics.put("sharedRuntime", sceneRuntimeCore.getStatus());
+                metrics.put("environmentOutput", "PLATFORM_OUTPUT_FACADE");
+                metrics.put("sharedOwnership", sceneRuntimeCore.ownershipReadback());
+                metrics.put("frameContextHash", deviceTwinFrameContextHash);
+                metrics.put("captureTrigger", deviceTwinCaptureTrigger);
+                metrics.put("calibrationBuildAutoCapture",
+                    deviceTwinCalibrationBuildAutoCapture);
+                metrics.put("measuredPresentedFrames", measuredPresented);
+                metrics.put("measuredElapsedMs", measuredSeconds * 1000.0);
+                metrics.put("presentedFps", measuredPresented / measuredSeconds);
+                metrics.put("rollingPresentedFpsReadback",
+                    honestPresentedFps > 0.0f ? honestPresentedFps : JSONObject.NULL);
+                metrics.put("renderScale", renderScale);
+                metrics.put("vegetationInstances", premiumGrassRenderer == null
+                    ? 0 : premiumGrassRenderer.getInstanceCount()
+                        + premiumGrassRenderer.getFlowerInstanceCount());
+                metrics.put("vegetationGroups", premiumGrassRenderer == null
+                    ? 0 : premiumGrassRenderer.getGrassRenderGroupCount()
+                        + premiumGrassRenderer.getFlowerRenderGroupCount());
+                metrics.put("stageLoadProgress", modelViewer.getProgress());
+                metrics.put("stageBound", p63EnvironmentAdapter != null
+                    && p63EnvironmentAdapter.isStageBound());
+                metrics.put("gpuStatus", gpu.status);
+                metrics.put("gpuProfile", gpu.json == null || gpu.json.isEmpty()
+                    ? JSONObject.NULL : new JSONObject(gpu.json));
+                Runtime runtime = Runtime.getRuntime();
+                metrics.put("javaHeapUsedBytes",
+                    Math.max(0L, runtime.totalMemory() - runtime.freeMemory()));
+                metrics.put("nativeHeapBytes", Debug.getNativeHeapAllocatedSize());
+                metrics.put("pssKb", Debug.getPss());
+                writeSharedDownloadArtifact(
+                    PROBE_PACK_DOWNLOAD_RELATIVE_DIR,
+                    PROBE_PACK_DOWNLOAD_VISIBLE_ROOT,
+                    DEVICE_TWIN_APK_METRICS_NAME,
+                    "application/json",
+                    (metrics.toString(2) + "\n").getBytes(StandardCharsets.UTF_8));
+                deviceTwinCalibrationMetricsSaved = true;
+                markDeviceTwinCalibrationCompleteIfReady();
+                deviceTwinCaptureActive = false;
+                optimizationBenchmarkSuppressHudWork =
+                    deviceTwinSavedHudSuppression;
+                deviceTwinCaptureStatus = "COMPLETE_SEND_THREE_DEVICE_TWIN_FILES";
+                setLastAction("device_twin_v2_capture_complete");
+                refreshUiNow();
+            }
+        } catch (Throwable error) {
+            deviceTwinCaptureActive = false;
+            optimizationBenchmarkSuppressHudWork = deviceTwinSavedHudSuppression;
+            deviceTwinCaptureStatus = "FAILED_" + shortMessage(error);
+            setLastAction(deviceTwinCaptureStatus);
+            refreshUiNow();
+        }
+    }
+
+    private void markDeviceTwinCalibrationCompleteIfReady() {
+        if (!deviceTwinCalibrationBuildAutoCapture || p63BuildIdentity == null
+                || !deviceTwinCalibrationScreenshotSaved
+                || !deviceTwinCalibrationMetricsSaved) return;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PREF_DEVICE_TWIN_AUTO_CAPTURE_COMPLETED_BUILD_ID,
+                p63BuildIdentity.getBuildId())
+            .commit();
+    }
+
+    /** Adds the Activity-owned presentation inputs that Filament does not expose as readback. */
+    private void appendDeviceTwinRenderOutputInputs(SolumFrameContext context)
+            throws JSONException {
+        if (context == null) return;
+        JSONObject output = context.renderOutputState;
+        output.put("outputContract", "APK_ACCEPTED_FILAMENT_PRESENTATION_V1");
+        output.put("ambientFallbackIntensity", ambientFallbackIntensity);
+        output.put("colorGradingQuality",
+            qualityProfile == FilamentQualityProfile.HIGH_PREVIEW ? "MEDIUM" : "LOW");
+        output.put("toneMapping", colorMode.toneMapping.name());
+        output.put("colorExposure", colorExposure);
+        output.put("colorSaturation", colorSaturation);
+        output.put("colorTemperature", colorTemperature);
+        output.put("colorTint", colorTint);
+        // `shadowsEnabled` mirrors the preview UI mode and remains false for the UDS stage,
+        // whose canonical shadow owner enables the View independently. Export the same
+        // effective request used by applyRenderableShadowMode(), otherwise Device Twin
+        // silently replays the accepted APK frame without its real Shadow Pass.
+        output.put("shadowingEnabled",
+            p63CelestialStageRequested || shadowMode != ShadowMode.OFF);
+        output.put("shadowType", shadowMode == ShadowMode.MEDIUM
+            ? ShadowType.DPCF.name() : ShadowType.PCF.name());
+        output.put("screenSpaceRefractionEnabled", refractionEnabled);
+        output.put("shadowHistoryMode", shadowHistoryMode.name());
+        output.put("calibrationPose", sceneRuntimeCore == null
+            ? "RUNTIME_MISSING" : sceneRuntimeCore.getCalibrationPoseStatus());
+        SolumEnvironmentState state = p63EnvironmentController == null
+            ? null : p63EnvironmentController.getState();
+        if (state != null && state.effective != null) {
+            output.put("postContrast", state.effective.postContrast);
+            output.put("postGain", state.effective.postGain);
+            output.put("postGamma", state.effective.postGamma);
+            output.put("postStateRevisionInput", state.effective.postStateRevision);
         }
     }
 
@@ -5178,7 +8414,11 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void requestPick(MotionEvent event) {
-        if (modelViewer == null || event == null) return;
+        if (modelViewer == null || event == null || destroyed || destroying) return;
+        if (p63ManualPickPending) {
+            pickingStatus = "pick_busy_previous_request_draining";
+            return;
+        }
         try {
             int x = Math.max(0, Math.round(event.getX()));
             int y = Math.max(0, Math.min(
@@ -5191,8 +8431,18 @@ public class FilamentGlbPreviewActivity extends Activity {
                     "manual_transparent_pick_pending_fail_closed");
             }
             modelViewer.getView().setTransparentPickingEnabled(true);
+            final SolumColiseumController pickColiseumOwner = coliseumController;
+            final Manipulator pickCameraOwner = cameraManipulator;
+            final long pickInputRevision = p63PickInputRevision;
             modelViewer.getView().pick(x, y, p63PickCallbackHandler, result -> {
                 try {
+                    if (destroyed || destroying || p63PlayModeActive
+                            || coliseumController != pickColiseumOwner
+                            || cameraManipulator != pickCameraOwner
+                            || p63PickInputRevision != pickInputRevision) {
+                        pickingStatus = "pick_stale_input_or_owner_no_selection_write";
+                        return;
+                    }
                     selectedRenderable = result == null || result.renderable == 0
                         ? "none" : String.valueOf(result.renderable);
                     pickDepth = result == null ? -1.0f : result.depth;
@@ -5200,6 +8450,30 @@ public class FilamentGlbPreviewActivity extends Activity {
                         ? "none" : "deferred_material_slot_mapping_limited_by_gltfio_java_api";
                     pickingStatus = selectedRenderable.equals("none")
                         ? "ok_no_renderable_at_tap" : "ok_renderable_selected";
+                    if (gameplayLabActive && coliseumPresenter != null && !p63PlayModeActive
+                            && coliseumController.editorMode() == SolumColiseumController.EditorMode.EDIT
+                            && coliseumController == pickColiseumOwner) {
+                        boolean editorSelected = result != null && result.renderable != 0
+                            && coliseumPresenter.selectPickedEntity(result.renderable);
+                        if (result == null || result.renderable == 0) coliseumController.clearSelection();
+                        if (!editorSelected && result != null && result.renderable != 0) {
+                            pickingStatus = "renderable_picked_not_editable_fixture";
+                            recordRuntimeCausalEvent("EDITOR_PICK_REJECTED",
+                                "SolumColiseumFilamentPresenter",
+                                "RENDERABLE_NOT_COLISEUM_FIXTURE",
+                                "renderable=" + result.renderable,
+                                "STABLE_COLISEUM_FIXTURE_BINDING",
+                                "PICKED_RENDERABLE_HAS_NO_EDITABLE_FIXTURE",
+                                "KEEP_SELECTION_UNCHANGED");
+                        } else if (editorSelected) {
+                            recordRuntimeCausalEvent("EDITOR_PICK_ACCEPTED",
+                                "SolumColiseumFilamentPresenter", "FIXTURE_SELECTED",
+                                "renderable=" + result.renderable,
+                                "STABLE_COLISEUM_FIXTURE_BINDING",
+                                "SELECTED", "SHOW_SELECTED_ONLY_GIZMO");
+                        }
+                        updateColiseumEditorUi();
+                    }
                     refreshUiNow();
                 } finally {
                     p63ManualPickPending = false;
@@ -5221,29 +8495,260 @@ public class FilamentGlbPreviewActivity extends Activity {
                 } catch (Throwable ignored) { }
             }
             pickingStatus = "not_exposed_or_failed: " + shortMessage(t);
+            recordRuntimeCausalEvent("EDITOR_PICK_FAILED", "Filament.View.pick",
+                t.getClass().getName(), "manualPickPending=" + p63ManualPickPending,
+                "PICK_CALLBACK", shortMessage(t), "CLEAR_PICK_PENDING_KEEP_SCENE_ALIVE");
         }
+    }
+
+    private Button workbenchButton(SolumAdaptiveWorkbenchV1.ControlDescriptor descriptor,
+            View.OnClickListener action) {
+        Button control = button(descriptor.label);
+        control.setTag(descriptor.stableId);
+        control.setContentDescription(descriptor.accessibilityLabel);
+        control.setMinHeight(dp(descriptor.minTouchDp));
+        control.setTextSize(14.0f);
+        control.setPadding(dp(2), dp(2), dp(2), dp(2));
+        control.setSelected(true); // force the first semantic background assignment
+        styleWorkbenchControl(control, false);
+        if (action != null) control.setOnClickListener(action);
+        return control;
+    }
+
+    private void styleWorkbenchControl(Button control, boolean selected) {
+        if (control == null) return;
+        if (control.isSelected() == selected) return;
+        SolumAdaptiveWorkbenchV1.Palette palette = SolumAdaptiveWorkbenchV1.palette(
+            SolumAdaptiveWorkbenchV1.Theme.GRAPHITE_CYAN);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(selected ? palette.selected : palette.field);
+        background.setCornerRadius(dp(9));
+        background.setStroke(dp(selected ? 2 : 1),
+            selected ? palette.accent : palette.border);
+        control.setBackground(background);
+        control.setTextColor(palette.text);
+        control.setSelected(selected);
+    }
+
+    private void buildWorkbenchShell() {
+        // One View shell around the one existing document/selection/operation adapter.
+        LinearLayout navigation = row();
+        workbenchObjectsButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.OBJECTS,
+            view -> openWorkbenchScenePane(SolumAdaptiveWorkbenchV1.ScenePane.OBJECTS));
+        workbenchAssetsButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.ASSETS,
+            view -> selectWorkspaceTab(WorkspaceTab.ASSETS));
+        workbenchPropertiesButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.PROPERTIES,
+            view -> openWorkbenchScenePane(SolumAdaptiveWorkbenchV1.ScenePane.PROPERTIES));
+        navigation.addView(workbenchObjectsButton, weightedButtonParams());
+        navigation.addView(workbenchAssetsButton, weightedButtonParams());
+        navigation.addView(workbenchPropertiesButton, weightedButtonParams());
+        navigation.addView(collapseButton, weightedButtonParams());
+        workspacePanel.addView(navigation);
+
+        LinearLayout sceneTools = row();
+        sceneTools.setTag(SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_MODE);
+        SolumAdaptiveWorkbenchV1.ControlDescriptor[] modeControls = {
+            SolumAdaptiveWorkbenchV1.ControlRegistry.MOVE,
+            SolumAdaptiveWorkbenchV1.ControlRegistry.ROTATE,
+            SolumAdaptiveWorkbenchV1.ControlRegistry.SCALE
+        };
+        SolumColiseumController.GizmoMode[] modes = {
+            SolumColiseumController.GizmoMode.MOVE,
+            SolumColiseumController.GizmoMode.ROTATE,
+            SolumColiseumController.GizmoMode.SCALE
+        };
+        for (int index = 0; index < modes.length; index++) {
+            final SolumColiseumController.GizmoMode mode = modes[index];
+            Button control = workbenchButton(modeControls[index],
+                view -> setColiseumGizmoMode(mode));
+            control.setCompoundDrawablesRelativeWithIntrinsicBounds(null,
+                new com.solum.engine.editor.SolumTransformToolIcon(index,
+                    getResources().getDisplayMetrics().density), null, null);
+            control.setCompoundDrawablePadding(dp(2));
+            control.setMinHeight(dp(56));
+            control.setPadding(dp(4), dp(4), dp(4), dp(4));
+            coliseumModeButtons[index] = control;
+            sceneTools.addView(control, weightedButtonParams());
+        }
+        Button undo = workbenchButton(SolumAdaptiveWorkbenchV1.ControlRegistry.UNDO,
+            view -> runColiseumEdit("undo"));
+        Button redo = workbenchButton(SolumAdaptiveWorkbenchV1.ControlRegistry.REDO,
+            view -> runColiseumEdit("redo"));
+        undo.setTag(SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_UNDO);
+        redo.setTag(SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_REDO);
+        sceneTools.addView(undo, weightedButtonParams());
+        sceneTools.addView(redo, weightedButtonParams());
+        workspacePanel.addView(sceneTools);
+
+        workbenchWorkspaceRow = row();
+        workbenchVfxButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.VFX,
+            view -> selectWorkspaceTab(WorkspaceTab.VFX));
+        workbenchWorkspaceRow.addView(workbenchVfxButton, weightedButtonParams());
+        workbenchPhysicsButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.PHYSICS,
+            view -> selectWorkspaceTab(WorkspaceTab.PHYSICS));
+        workbenchWorkspaceRow.addView(workbenchPhysicsButton, weightedButtonParams());
+        workbenchMaterialButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.MATERIAL,
+            view -> selectWorkspaceTab(WorkspaceTab.MATERIAL));
+        workbenchWorkspaceRow.addView(workbenchMaterialButton, weightedButtonParams());
+        workbenchPlayButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.PLAY, view -> {
+                if (p63PlayCharacterEntity == 0 || p63PlayHeightfield == null) {
+                    setLastAction("Play unavailable: character or ground not ready");
+                    recordRuntimeCausalEvent("WORKBENCH_PLAY_NOT_READY",
+                        "FilamentGlbPreviewActivity", "SCENE_READINESS",
+                        "character=" + p63PlayCharacterEntity
+                            + " ground=" + (p63PlayHeightfield != null),
+                        "CHARACTER_AND_GROUND_READY", "NOT_READY",
+                        "KEEP_EDIT_MODE_SHOW_PREREQUISITE");
+                    return;
+                }
+                enterP63PlayMode();
+            });
+        workbenchWorkspaceRow.addView(workbenchPlayButton, weightedButtonParams());
+        workbenchMoreButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.MORE, view -> {
+                workbenchAdvancedTabsVisible = !workbenchAdvancedTabsVisible;
+                persistWorkspaceSettings();
+                syncWorkspaceUi();
+            });
+        workbenchWorkspaceRow.addView(workbenchMoreButton, weightedButtonParams());
+        workspacePanel.addView(workbenchWorkspaceRow);
+    }
+
+    private void openWorkbenchScenePane(SolumAdaptiveWorkbenchV1.ScenePane pane) {
+        if (!cancelColiseumPointerCapture()) {
+            setLastAction("Scene panel unavailable: editor preview restore failed");
+            return;
+        }
+        workbenchScenePane = pane;
+        selectWorkspaceTab(WorkspaceTab.EDITOR);
+    }
+
+    private boolean selectWorkspaceTab(WorkspaceTab tab) {
+        if (tab != WorkspaceTab.EDITOR && !cancelColiseumPointerCapture()) {
+            setLastAction("workspace transition rejected: editor preview restore failed");
+            return false;
+        }
+        activeTab = tab;
+        if (tab == WorkspaceTab.TEST) {
+            recordGate1CrashBreadcrumb("TEST_TAB_OPEN", "tab_selected",
+                "await_gate1_action");
+        }
+        panelCollapsed = false;
+        persistWorkspaceSettings();
+        syncWorkspaceUi();
+        refreshUiNow();
+        return true;
     }
 
     private Button tabButton(String label, WorkspaceTab tab) {
         Button button = button(label);
-        button.setMinHeight(dp(42));
+        button.setMinHeight(dp(48));
         button.setTextSize(10.0f);
-        button.setOnClickListener(v -> {
-            activeTab = tab;
-            panelCollapsed = false;
-            persistWorkspaceSettings();
-            syncWorkspaceUi();
-            refreshUiNow();
-        });
+        button.setOnClickListener(v -> selectWorkspaceTab(tab));
         return button;
     }
 
     private TextView sectionHeader(String text) {
         TextView view = overlayText(11.0f, 2);
         view.setText(text);
-        view.setBackgroundColor(Color.argb(160, 8, 36, 44));
+        view.setBackgroundColor(SolumAdaptiveWorkbenchV1.ThemeTokens.SURFACE_HEADER);
         view.setPadding(dp(8), dp(6), dp(8), dp(6));
         return view;
+    }
+
+    // Presentation only: all actions below still dispatch to the existing workspace owners.
+    private LinearLayout studioHeader(String title, String scope) {
+        SolumAdaptiveWorkbenchV1.Palette palette = SolumAdaptiveWorkbenchV1.palette(
+            SolumAdaptiveWorkbenchV1.Theme.GRAPHITE_CYAN);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(palette.field);
+        background.setCornerRadius(dp(14));
+        background.setStroke(dp(1), palette.border);
+        card.setBackground(background);
+        TextView titleView = overlayText(20.0f, 1);
+        titleView.setText(title);
+        titleView.setTextColor(palette.text);
+        titleView.setBackgroundColor(Color.TRANSPARENT);
+        titleView.setTypeface(null, android.graphics.Typeface.BOLD);
+        card.addView(titleView);
+        TextView scopeView = overlayText(13.0f, 3);
+        scopeView.setText(scope);
+        scopeView.setTextColor(palette.textMuted);
+        scopeView.setBackgroundColor(Color.TRANSPARENT);
+        card.addView(scopeView);
+        Button back = button("← Вернуться в сцену", view ->
+            openWorkbenchScenePane(SolumAdaptiveWorkbenchV1.ScenePane.PROPERTIES));
+        back.setContentDescription("Return to the current scene and selection");
+        styleStudioButton(back, false);
+        card.addView(back);
+        return card;
+    }
+
+    private TextView studioSection(String title) {
+        SolumAdaptiveWorkbenchV1.Palette palette = SolumAdaptiveWorkbenchV1.palette(
+            SolumAdaptiveWorkbenchV1.Theme.GRAPHITE_CYAN);
+        TextView view = overlayText(14.0f, 1);
+        view.setText(title);
+        view.setTypeface(null, android.graphics.Typeface.BOLD);
+        view.setTextColor(palette.accent);
+        view.setBackgroundColor(Color.TRANSPARENT);
+        view.setPadding(dp(2), dp(14), dp(2), dp(6));
+        return view;
+    }
+
+    private void styleStudioButton(Button control, boolean primary) {
+        SolumAdaptiveWorkbenchV1.Palette palette = SolumAdaptiveWorkbenchV1.palette(
+            SolumAdaptiveWorkbenchV1.Theme.GRAPHITE_CYAN);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(primary ? palette.selected : palette.field);
+        background.setCornerRadius(dp(10));
+        background.setStroke(dp(1), primary ? palette.accent : palette.border);
+        control.setBackground(background);
+        control.setTextColor(palette.text);
+        control.setAllCaps(false);
+        control.setTextSize(13.0f);
+        control.setMinHeight(dp(48));
+        control.setMaxLines(3);
+        control.setPadding(dp(10), dp(6), dp(10), dp(6));
+    }
+
+    private void decorateStudioPanel(LinearLayout panel) {
+        SolumAdaptiveWorkbenchV1.Palette palette = SolumAdaptiveWorkbenchV1.palette(
+            SolumAdaptiveWorkbenchV1.Theme.GRAPHITE_CYAN);
+        panel.setBackgroundColor(palette.surface);
+        panel.setPadding(dp(12), dp(10), dp(12), dp(14));
+        decorateStudioChildren(panel);
+    }
+
+    private void decorateStudioChildren(LinearLayout parent) {
+        if (parent.getOrientation() == LinearLayout.HORIZONTAL
+                && parent.getChildCount() >= 2 && parent.getChildCount() <= 3) {
+            boolean allActions = true;
+            for (int index = 0; index < parent.getChildCount(); index++) {
+                if (!(parent.getChildAt(index) instanceof Button)) allActions = false;
+            }
+            if (allActions) {
+                for (int index = 0; index < parent.getChildCount(); index++) {
+                    parent.getChildAt(index).setLayoutParams(new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+                }
+            }
+        }
+        for (int index = 0; index < parent.getChildCount(); index++) {
+            View child = parent.getChildAt(index);
+            if (child instanceof Button) styleStudioButton((Button) child, false);
+            else if (child instanceof LinearLayout) decorateStudioChildren((LinearLayout) child);
+        }
     }
 
     private WorkspaceTab migratedRenderControlCenterTab(WorkspaceTab tab) {
@@ -5255,8 +8760,29 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void syncWorkspaceUi() {
-        if (collapseButton != null) collapseButton.setText(panelCollapsed ? "Expand" : "Collapse");
-        if (tabRow != null) tabRow.setVisibility(panelCollapsed ? View.GONE : View.VISIBLE);
+        if (collapseButton != null) {
+            collapseButton.setText(panelCollapsed ? "Open" : "Close");
+            collapseButton.setContentDescription(panelCollapsed
+                ? "Open workspace panels" : "Close workspace panels, keep scene tools visible");
+            styleWorkbenchControl(collapseButton, !panelCollapsed);
+        }
+        if (workbenchWorkspaceRow != null) workbenchWorkspaceRow.setVisibility(
+            panelCollapsed ? View.GONE : View.VISIBLE);
+        if (tabRow != null) tabRow.setVisibility(panelCollapsed
+            || !workbenchAdvancedTabsVisible ? View.GONE : View.VISIBLE);
+        if (workbenchAdvancedTabScroll != null) workbenchAdvancedTabScroll.setVisibility(
+            panelCollapsed || !workbenchAdvancedTabsVisible ? View.GONE : View.VISIBLE);
+        styleWorkbenchControl(workbenchObjectsButton,
+            activeTab == WorkspaceTab.EDITOR
+                && workbenchScenePane == SolumAdaptiveWorkbenchV1.ScenePane.OBJECTS);
+        styleWorkbenchControl(workbenchAssetsButton, activeTab == WorkspaceTab.ASSETS);
+        styleWorkbenchControl(workbenchPropertiesButton,
+            activeTab == WorkspaceTab.EDITOR
+                && workbenchScenePane == SolumAdaptiveWorkbenchV1.ScenePane.PROPERTIES);
+        styleWorkbenchControl(workbenchMoreButton, workbenchAdvancedTabsVisible);
+        styleWorkbenchControl(workbenchVfxButton, activeTab == WorkspaceTab.VFX);
+        styleWorkbenchControl(workbenchPhysicsButton, activeTab == WorkspaceTab.PHYSICS);
+        styleWorkbenchControl(workbenchMaterialButton, activeTab == WorkspaceTab.MATERIAL);
         setPanelVisible(assetsPanel, activeTab == WorkspaceTab.ASSETS && !panelCollapsed);
         setPanelVisible(renderPanel, activeTab == WorkspaceTab.RENDER && !panelCollapsed);
         setPanelVisible(postFxPanel, activeTab == WorkspaceTab.POSTFX && !panelCollapsed);
@@ -5266,12 +8792,26 @@ public class FilamentGlbPreviewActivity extends Activity {
         setPanelVisible(lightsPanel, false);
         setPanelVisible(iblPanel, false);
         setPanelVisible(environmentPanel, activeTab == WorkspaceTab.ENVIRONMENT && !panelCollapsed);
+        setPanelVisible(vfxPanel, activeTab == WorkspaceTab.VFX && !panelCollapsed);
+        setPanelVisible(physicsPanel, activeTab == WorkspaceTab.PHYSICS && !panelCollapsed);
+        setPanelVisible(editorPanel, activeTab == WorkspaceTab.EDITOR && !panelCollapsed);
+        setPanelVisible(coliseumObjectsPane, activeTab == WorkspaceTab.EDITOR
+            && !panelCollapsed
+            && workbenchScenePane == SolumAdaptiveWorkbenchV1.ScenePane.OBJECTS);
+        setPanelVisible(coliseumPropertiesPane, activeTab == WorkspaceTab.EDITOR
+            && !panelCollapsed
+            && workbenchScenePane == SolumAdaptiveWorkbenchV1.ScenePane.PROPERTIES);
+        setPanelVisible(coliseumDeveloperPane, activeTab == WorkspaceTab.EDITOR
+            && !panelCollapsed
+            && workbenchScenePane == SolumAdaptiveWorkbenchV1.ScenePane.OBJECTS
+            && workbenchAdvancedTabsVisible);
         setPanelVisible(shadowsPanel, false);
         setPanelVisible(cameraPanel, activeTab == WorkspaceTab.CAMERA && !panelCollapsed);
         setPanelVisible(modelPanel, activeTab == WorkspaceTab.MODEL && !panelCollapsed);
         setPanelVisible(qualityPanel, false);
         setPanelVisible(materialPanel, activeTab == WorkspaceTab.MATERIAL && !panelCollapsed);
         setPanelVisible(configPanel, activeTab == WorkspaceTab.CONFIG && !panelCollapsed);
+        setPanelVisible(testPanel, activeTab == WorkspaceTab.TEST && !panelCollapsed);
         setPanelVisible(debugPanel, activeTab == WorkspaceTab.DEBUG && !panelCollapsed);
         updateTabState(assetsTabButton, WorkspaceTab.ASSETS);
         updateTabState(renderTabButton, WorkspaceTab.RENDER);
@@ -5281,21 +8821,47 @@ public class FilamentGlbPreviewActivity extends Activity {
         updateTabState(lightingTabButton, WorkspaceTab.LIGHTING);
         updateTabState(lightsTabButton, WorkspaceTab.LIGHTS);
         updateTabState(environmentTabButton, WorkspaceTab.ENVIRONMENT);
+        updateTabState(vfxTabButton, WorkspaceTab.VFX);
+        updateTabState(physicsTabButton, WorkspaceTab.PHYSICS);
+        updateTabState(editorTabButton, WorkspaceTab.EDITOR);
         updateTabState(shadowsTabButton, WorkspaceTab.SHADOWS);
         updateTabState(cameraTabButton, WorkspaceTab.CAMERA);
         updateTabState(modelTabButton, WorkspaceTab.MODEL);
         updateTabState(qualityTabButton, WorkspaceTab.RENDER);
         updateTabState(materialTabButton, WorkspaceTab.MATERIAL);
         updateTabState(configTabButton, WorkspaceTab.CONFIG);
+        updateTabState(testTabButton, WorkspaceTab.TEST);
         updateTabState(debugTabButton, WorkspaceTab.DEBUG);
-        if (activeTab == WorkspaceTab.MATERIAL && !panelCollapsed) updateMaterialInspector();
-        if (workspaceScroll != null) {
-            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) workspaceScroll.getLayoutParams();
-            if (params != null) {
-                params.height = panelCollapsed ? dp(74) : Math.max(dp(260), Math.round(getResources().getDisplayMetrics().heightPixels * 0.42f));
-                workspaceScroll.setLayoutParams(params);
-            }
+        if (activeTab == WorkspaceTab.TEST && !panelCollapsed) {
+            refreshUnifiedFieldTestStatus();
+            updateRenderBackendUi();
         }
+        if (activeTab == WorkspaceTab.MATERIAL && !panelCollapsed) updateMaterialInspector();
+        if (activeTab == WorkspaceTab.VFX && !panelCollapsed) updateHeroVfxUi();
+        if (activeTab == WorkspaceTab.PHYSICS && !panelCollapsed) updateP3PhysicsLabUi();
+        if (activeTab == WorkspaceTab.EDITOR && !panelCollapsed) updateColiseumEditorUi();
+        applyAdaptiveWorkbenchLayout();
+    }
+
+    private void applyAdaptiveWorkbenchLayout() {
+        if (workspaceScroll == null) return;
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        SolumAdaptiveWorkbenchV1.Layout layout = SolumAdaptiveWorkbenchV1.resolve(
+            Math.max(1, metrics.widthPixels), Math.max(1, metrics.heightPixels),
+            Math.max(0.1f, metrics.density), workbenchInsetLeft, workbenchInsetTop,
+            workbenchInsetRight, workbenchInsetBottom, panelCollapsed);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams)
+            workspaceScroll.getLayoutParams();
+        if (params == null) return;
+        params.width = layout.panelWidthPx;
+        params.height = layout.panelHeightPx;
+        params.gravity = layout.dock == SolumAdaptiveWorkbenchV1.Dock.BOTTOM
+            ? Gravity.BOTTOM | Gravity.START : Gravity.END | Gravity.TOP;
+        params.setMargins(layout.marginLeftPx, layout.marginTopPx,
+            layout.marginRightPx, layout.marginBottomPx);
+        workspaceScroll.setLayoutParams(params);
+        workbenchLayoutStatus = layout.sizeClass + "_" + layout.dock
+            + "_TWO_PANE_" + layout.twoPaneEditor;
     }
 
     private void setPanelVisible(View panel, boolean visible) {
@@ -5338,23 +8904,45 @@ public class FilamentGlbPreviewActivity extends Activity {
         startActivityForResult(intent, REQUEST_IMPORT_IBL);
     }
 
-    private void importModelFromUri(Uri uri) {
+    private void importModelFromUri(Uri uri) {importModelFromUri(uri,true);}
+    private void importModelFromUri(Uri uri,boolean activateInScene) {
         try {
             persistReadPermission(uri);
             String sourceName = displayNameForUri(uri, "imported.glb");
             if (!isModelName(sourceName)) throw new IllegalArgumentException("unsupported_model_extension_glb_gltf_required");
-            File out = copyUriToAssetFile(uri, sourceName, modelsDir());
+            SolumAssetRegistryV1 registry = requireAssetRegistryV1();
+            SolumAssetRegistryV1.Entry previous = registry.findBySourceLocator(uri.toString());
+            SolumAssetRegistryV1.Receipt receipt;
+            if(!activateInScene&&getFilesDir().getUsableSpace()<1024L*1024*1024+64L*1024*1024)throw new IllegalArgumentException("QT_IMPORT_DISK_RESERVE");
+            InputStream opened=getContentResolver().openInputStream(uri);
+            try (InputStream input=activateInScene?opened:boundedQtModelInput(opened)) {
+                if (input == null) throw new IllegalStateException("open_input_stream_failed");
+                receipt = registry.importAsset(
+                    previous == null ? null : previous.assetId,
+                    SolumAssetRegistryV1.AssetType.MODEL,
+                    uri.toString(), sourceName, extensionForAssetName(sourceName), input,
+                    Collections.emptyList(), null);
+            }
+            if (!receipt.accepted || receipt.entry == null) {
+                throw new IllegalStateException(receipt.diagnostic());
+            }
+            if(!activateInScene){runOnUiThread(()->{if(destroying||destroyed)return;qtEditorAssetPageReady=false;
+                setQtCommandResult("asset.import.complete",true,"NONE","Модель импортирована в библиотеку. Сцена не изменена.");refreshQtEditor();});return;}
+            File out = new File(receipt.entry.derivedPath);
+            activeModelAssetId = receipt.entry.assetId;
             modelSourcePath = uri.toString();
             modelCopiedPath = out.getAbsolutePath();
-            importCopyStatus = "model_import_copied";
+            importCopyStatus = "model_registry_" + receipt.reasonCode
+                + "_assetId=" + activeModelAssetId;
             setLastAction("imported_model_ok");
             modelPath = out.getAbsolutePath();
-            modelName = out.getName();
+            modelName = receipt.entry.displayName;
             p63SceneMode = SolumProjectScenePolicy.Mode.IMPORTED_MODEL;
             p63CelestialStageRequested = false;
-            persistActiveModel(out);
+            persistActiveModel(receipt.entry);
             loadModel();
         } catch (Throwable t) {
+            if(!activateInScene){runOnUiThread(()->{recordRuntimeCausalEvent("QT_MODEL_IMPORT_REJECTED","SolumAssetRegistryV1","QT_MODEL_IMPORT_REJECTED",t.getClass().getSimpleName(),"BOUNDED_IMPORT_WITHOUT_WORLD_REPLACEMENT","REJECTED","KEEP_SCENE_AND_REGISTRY_SOURCE");if(destroying||destroyed)return;setQtCommandResult("asset.import.complete",false,"QT_MODEL_IMPORT_REJECTED","Не удалось импортировать модель. Поддерживаются GLB/GLTF до 64 МБ; требуется 1 ГБ свободного резерва.");refreshQtEditor();});return;}
             importCopyStatus = "model_import_failed: " + shortMessage(t);
             setLastAction("imported_model_failed");
             loadStatus = importCopyStatus;
@@ -5362,13 +8950,39 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
     }
 
+    private InputStream boundedQtModelInput(InputStream source) {
+        if(source==null)throw new IllegalArgumentException("QT_IMPORT_SOURCE_MISSING");
+        return new java.io.FilterInputStream(source){
+            long consumed;
+            private void admit(int count)throws java.io.IOException {if(count>0){consumed+=count;if(consumed>64L*1024*1024)throw new java.io.IOException("QT_IMPORT_SIZE_LIMIT");}}
+            @Override public int read()throws java.io.IOException {int value=super.read();admit(value<0?0:1);return value;}
+            @Override public int read(byte[] bytes,int offset,int length)throws java.io.IOException {int count=super.read(bytes,offset,length);admit(count);return count;}
+        };
+    }
+
     private void importIblFromUri(Uri uri) {
         try {
             persistReadPermission(uri);
             String sourceName = displayNameForUri(uri, "imported.hdr");
             if (!isIblName(sourceName)) throw new IllegalArgumentException("unsupported_ibl_extension_hdr_ktx_ktx1_exr_required");
-            File out = copyUriToAssetFile(uri, sourceName, iblDir());
-            importCopyStatus = "ibl_import_copied";
+            SolumAssetRegistryV1 registry = requireAssetRegistryV1();
+            SolumAssetRegistryV1.Entry previous = registry.findBySourceLocator(uri.toString());
+            SolumAssetRegistryV1.Receipt receipt;
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IllegalStateException("open_input_stream_failed");
+                receipt = registry.importAsset(
+                    previous == null ? null : previous.assetId,
+                    SolumAssetRegistryV1.AssetType.IBL,
+                    uri.toString(), sourceName, extensionForAssetName(sourceName), input,
+                    Collections.emptyList(), null);
+            }
+            if (!receipt.accepted || receipt.entry == null) {
+                throw new IllegalStateException(receipt.diagnostic());
+            }
+            File out = new File(receipt.entry.derivedPath);
+            activeIblAssetId = receipt.entry.assetId;
+            importCopyStatus = "ibl_registry_" + receipt.reasonCode
+                + "_assetId=" + activeIblAssetId;
             setLastAction("imported_ibl_ok");
             loadIblFile(out, "picker_import");
         } catch (Throwable t) {
@@ -5386,6 +9000,7 @@ public class FilamentGlbPreviewActivity extends Activity {
         scanCopiedCount = 0;
         scanSkippedCount = 0;
         scanFailedCount = 0;
+        scanLastFailure = "NONE";
         File download = new File("/storage/emulated/0/Download");
         if (!download.isDirectory()) {
             permissionStatus = "download_unavailable_or_permission_missing";
@@ -5399,19 +9014,34 @@ public class FilamentGlbPreviewActivity extends Activity {
         collectDownloadCandidates(solumIbl, candidates, true);
         for (File src : candidates) {
             try {
-                File targetDir = isModelName(src.getName()) ? modelsDir() : iblDir();
-                File target = new File(targetDir, safeFileName(src.getName()));
-                if (target.isFile() && target.length() == src.length()) {
-                    scanSkippedCount++;
-                    continue;
+                SolumAssetRegistryV1 registry = requireAssetRegistryV1();
+                String locator = src.getCanonicalPath();
+                SolumAssetRegistryV1.Entry previous = registry.findBySourceLocator(locator);
+                SolumAssetRegistryV1.AssetType type = isModelName(src.getName())
+                    ? SolumAssetRegistryV1.AssetType.MODEL
+                    : SolumAssetRegistryV1.AssetType.IBL;
+                SolumAssetRegistryV1.Receipt receipt;
+                try (InputStream input = new FileInputStream(src)) {
+                    receipt = registry.importAsset(
+                        previous == null ? null : previous.assetId, type, locator,
+                        src.getName(), extensionForAssetName(src.getName()), input,
+                        Collections.emptyList(), null);
                 }
-                copyFileToFile(src, uniqueFile(targetDir, target.getName()));
-                scanCopiedCount++;
-            } catch (Throwable ignored) {
+                if (!receipt.accepted) throw new IllegalStateException(receipt.diagnostic());
+                if (receipt.changed) scanCopiedCount++;
+                else scanSkippedCount++;
+            } catch (Throwable error) {
                 scanFailedCount++;
+                scanLastFailure = "OWNER=FilamentGlbPreviewActivity.scanDownloadForAssets"
+                    + " REASON_CODE=ASSET_REGISTRY_IMPORT_REJECTED"
+                    + " INPUT_STATE=" + src.getName()
+                    + " EXPECTED=validated_atomic_commit ACTUAL=" + shortMessage(error)
+                    + " ACTION_TAKEN=SOURCE_SKIPPED";
             }
         }
-        scanDownloadStatus = trigger + ": copied=" + scanCopiedCount + " skipped=" + scanSkippedCount + " failed=" + scanFailedCount;
+        scanDownloadStatus = trigger + ": copied=" + scanCopiedCount
+            + " skipped=" + scanSkippedCount + " failed=" + scanFailedCount
+            + (scanFailedCount == 0 ? "" : " last=" + scanLastFailure);
         File preferred = findPreferredIbl();
         if (preferred != null && "procedural_fallback".equals(iblMode)) {
             futureIblAssetPath = preferred.getAbsolutePath();
@@ -5432,10 +9062,773 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void loadModel() {
+        if (gameplayLabActive) {
+            restoreMeadowMap();
+            return;
+        }
         loadModel(null);
     }
 
+    private void toggleGameplayLabMap() {
+        if (gameplayLabActive) {
+            gameplayLabStartupRequested = false;
+            gameplayLabStartupGeneration++;
+            restoreMeadowMap();
+        } else {
+            gameplayLabStartupRequested = true;
+            scheduleGameplayLabStartup();
+        }
+    }
+
+    private void scheduleGameplayLabStartup() {
+        final int generation = ++gameplayLabStartupGeneration;
+        pollGameplayLabStartup(generation, 0);
+    }
+
+    private void pollGameplayLabStartup(int generation, int attempt) {
+        if (generation != gameplayLabStartupGeneration
+                || !gameplayLabStartupRequested || gameplayLabActive) return;
+        if (modelViewer != null && modelViewer.getAsset() != null
+                && p63SceneMode == SolumProjectScenePolicy.Mode.PROJECT_DEMO
+                && modelViewer.getProgress() >= 0.9999f) {
+            activateGameplayLabMap();
+            return;
+        }
+        if (attempt >= 120 || surfaceView == null) {
+            gameplayLabStartupRequested = false;
+            gameplayLabStatus =
+                "REQUESTED=GAMEPLAY_LAB ACTUAL=MEADOW EFFECTIVE=NO HEALTHY=NO"
+                + " OWNER=FilamentGlbPreviewActivity.pollGameplayLabStartup"
+                + " REASON_CODE=SOURCE_RESIDENCY_TIMEOUT EXPECTED=source_progress_1"
+                + " ACTUAL=" + (modelViewer == null ? -1.0f : modelViewer.getProgress())
+                + " ACTION_TAKEN=MEADOW_RETAINED";
+            finishLaboratoryStartup("LAB_DEPENDENCY_TIMEOUT_SOURCE_FALLBACK");
+            updateGameplayMapUi();
+            return;
+        }
+        surfaceView.postDelayed(
+            () -> pollGameplayLabStartup(generation, attempt + 1), 250L);
+    }
+
+    /**
+     * Switches only the map representation. The canonical Meadow asset remains the sole owner
+     * of Quinn, animations, equipment, deer, car and the existing ULS traversal fixtures.
+     */
+    private void setupColiseumRuntime() throws Exception {
+        FilamentAsset overlayAsset = modelViewer == null
+            ? null : gameplayLabPrimaryStage ? modelViewer.getAsset() : modelViewer.getGameplayLabOverlayAsset();
+        if (overlayAsset == null) throw new IllegalStateException(
+            "COLISEUM_OVERLAY_ASSET_MISSING");
+        SolumColiseumController controller = SolumColiseumController.load(getAssets());
+        SolumColiseumFilamentPresenter presenter = new SolumColiseumFilamentPresenter(
+            getAssets(), modelViewer.getEngine(), modelViewer.getScene(), overlayAsset, controller);
+        controller.attach(presenter, new SolumColiseumController.ActionSink() {
+            @Override public void roomStateChanged(String roomId,
+                    SolumColiseumController.RoomState state) {
+                if (("LAB_VFX".equals(roomId) || "LAB_IMPACT".equals(roomId))
+                        && state != SolumColiseumController.RoomState.ACTIVE
+                        && heroVfxApi.enabled()) {
+                    heroVfxApi.stop();
+                }
+                if ("LAB_PHYSICS".equals(roomId)
+                        && state != SolumColiseumController.RoomState.ACTIVE
+                        && sceneRuntimeCore != null) {
+                    SolumP3PhysicsLabFixtureGroup.Readback readback =
+                        sceneRuntimeCore.getP3PhysicsLabReadback();
+                    if (readback != null && readback.running) {
+                        sceneRuntimeCore.toggleP3PhysicsLabRun(System.nanoTime());
+                    }
+                }
+            }
+
+            @Override public boolean trigger(SolumColiseumController.Fixture fixture,
+                    String action) {
+                return triggerColiseumFixtureAction(action, fixture == null ? "" : fixture.id);
+            }
+
+            @Override public void loopChanged(SolumColiseumController.Fixture fixture,
+                    boolean enabled) {
+                if (fixture.triggerAction.startsWith("VFX_")) {
+                    if (enabled) triggerColiseumFixtureAction(
+                        fixture.triggerAction, fixture.id);
+                    else heroVfxApi.stop();
+                } else if (fixture.triggerAction.startsWith("PHYSICS_")
+                        && sceneRuntimeCore != null) {
+                    SolumP3PhysicsLabFixtureGroup.Readback state =
+                        sceneRuntimeCore.getP3PhysicsLabReadback();
+                    if (state != null && state.running != enabled) {
+                        sceneRuntimeCore.toggleP3PhysicsLabRun(System.nanoTime());
+                    }
+                }
+            }
+        });
+        int bound = presenter.bindAll();
+        if (bound != controller.fixtures().size()) {
+            presenter.close();
+            throw new IllegalStateException("COLISEUM_FIXTURE_BIND_MISMATCH_"
+                + bound + "_OF_" + controller.fixtures().size());
+        }
+        coliseumController = controller;
+        ++qtEditorSceneEpoch;
+        coliseumPresenter = presenter;
+        try {
+            editorWorldMarkers = new SolumEditorWorldMarkerPresenter(
+                getAssets(), modelViewer.getEngine(), modelViewer.getScene());
+            heroVfxMarkerTruth = "READY";
+        } catch (Throwable error) {
+            editorWorldMarkers = null;
+            heroVfxMarkerTruth = "UNAVAILABLE_" + shortMessage(error);
+            recordRuntimeCausalEvent("EDITOR_MARKER_FAILED",
+                "SolumEditorWorldMarkerPresenter", error.getClass().getName(),
+                "marker=VFX_SOURCE", "EDITOR_DECORATION_READY",
+                shortMessage(error), "KEEP_RUNTIME_VFX_WITHOUT_EDITOR_MARKER");
+        }
+        coliseumAuthoringDispatcher = new SolumAuthoringOperationV1.Dispatcher();
+        SolumAuthoringAdaptersV1.registerColiseumTransform(
+            coliseumAuthoringDispatcher, controller);
+        SolumAuthoringAdaptersV1.registerColiseumDocument(
+            coliseumAuthoringDispatcher, controller, coliseumLayoutFile());
+        try {
+            SolumAuthoringAdaptersV1.registerAssets(
+                coliseumAuthoringDispatcher, requireAssetRegistryV1());
+        } catch (Exception error) {
+            recordRuntimeCausalEvent("ASSET_AUTHORING_UNAVAILABLE",
+                "SolumAssetRegistryV1", error.getClass().getName(),
+                "registry=APP_PRIVATE", "ASSET_OPERATIONS_REGISTERED",
+                shortMessage(error), "KEEP_SCENE_OPERATIONS_WITHOUT_ASSET_OPERATIONS");
+        }
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && getIntent().getBooleanExtra("solum_authoring_bridge", false)) {
+            try {
+                int termuxUid = getPackageManager().getApplicationInfo("com.termux", 0).uid;
+                authoringLocalBridge = new com.solum.engine.editor.SolumAuthoringLocalBridgeV1(
+                    new Handler(android.os.Looper.getMainLooper()),
+                    coliseumAuthoringDispatcher, termuxUid);
+            } catch (Exception error) {
+                recordRuntimeCausalEvent("AUTHORING_BRIDGE_UNAVAILABLE",
+                    "SolumAuthoringLocalBridgeV1", error.getClass().getName(),
+                    "debug_opt_in=true", "TRUSTED_LOCAL_CHANNEL",
+                    shortMessage(error), "KEEP_LOCAL_EDITOR_WITHOUT_EXTERNAL_CHANNEL");
+            }
+        }
+        controller.attachPhysicsDocumentOwner(new com.solum.engine.physics.SolumPhysicsDocumentOwner() {
+            private Runnable listener;
+            private com.solum.engine.physics.SolumPhysicsDocumentOwner owner() {
+                if (!ensureP3PhysicsRuntimeOwner()) throw new IllegalStateException("PHYSICS_DOCUMENT_RUNTIME_UNAVAILABLE");
+                com.solum.engine.physics.SolumPhysicsDocumentOwner owner=sceneRuntimeCore.physicsDocumentOwner();
+                owner.setAuthoringChangedListener(listener);return owner;
+            }
+            @Override public byte[] captureAuthoring() throws Exception {
+                if(sceneRuntimeCore==null)return new byte[0];
+                return owner().captureAuthoring();
+            }
+            @Override public PreparedRestore prepareRestore(byte[] payload) throws Exception {
+                if (payload.length == 0 && sceneRuntimeCore == null) {
+                    // Empty document state needs no new renderer/environment owner.
+                    return new PreparedRestore() {
+                        public void commit() { }
+                        public void rollback() { }
+                        public void finish() { }
+                    };
+                }
+                return owner().prepareRestore(payload);
+            }
+            @Override public void setAuthoringChangedListener(Runnable changed) {
+                listener=changed;
+                if(sceneRuntimeCore!=null)sceneRuntimeCore.physicsDocumentOwner().setAuthoringChangedListener(changed);
+            }
+        });
+        controller.reload(coliseumLayoutFile()); // Missing layout is an explicit benign status.
+        controller.activateRoom("LAB_HUB");
+        refreshColiseumCollisionTruth();
+        updateColiseumEditorUi();
+    }
+
+    private boolean triggerColiseumFixtureAction(String action, String fixtureId) {
+        if ("FOCUS_HUB".equals(action)) {
+            activateAndFocusColiseumRoom("LAB_HUB");
+            return true;
+        }
+        if (action.startsWith("VFX_")) {
+            if (fixtureId != null && !fixtureId.isEmpty()) {
+                heroVfxEditorPlacementExplicit = true;
+                armHeroVfxFixedEditorPreview(fixtureId);
+            }
+            if ("VFX_SMOKE".equals(action)) {
+                selectHeroVfxArchetype(SolumVfxRecipe.Archetype.SMOKE);
+            } else if ("VFX_FIRE".equals(action)) {
+                selectHeroVfxArchetype(SolumVfxRecipe.Archetype.FIRE);
+            } else if ("VFX_SPARKS".equals(action)) {
+                selectHeroVfxArchetype(SolumVfxRecipe.Archetype.SPARKS);
+            } else if ("VFX_LIGHTNING".equals(action)) {
+                selectHeroVfxArchetype(SolumVfxRecipe.Archetype.LIGHTNING);
+            } else if ("VFX_SUMMON".equals(action)) {
+                selectHeroVfxArchetype(SolumVfxRecipe.Archetype.AREA);
+            } else if ("VFX_IMPACT".equals(action)) {
+                selectHeroVfxArchetype(SolumVfxRecipe.Archetype.SURFACE_REACTION);
+            } else return false;
+            panelCollapsed = false;
+            selectWorkspaceTab(WorkspaceTab.VFX);
+            updateHeroVfxRuntimeState();
+            return true;
+        }
+        if (action.startsWith("PHYSICS_")) {
+            if (!ensureP3PhysicsRuntimeOwner()) return false;
+            SolumP3PhysicsLabFixtureGroup.Scenario scenario = null;
+            if ("PHYSICS_SPAWN_RUN".equals(action)) {
+                scenario = SolumP3PhysicsLabFixtureGroup.Scenario.DROP;
+            } else if ("PHYSICS_SLOPE".equals(action)) {
+                scenario = SolumP3PhysicsLabFixtureGroup.Scenario.SLOPE;
+            } else if ("PHYSICS_DOMINO".equals(action)) {
+                scenario = SolumP3PhysicsLabFixtureGroup.Scenario.DOMINO;
+            }
+            if (scenario != null) {
+                SolumColiseumController.Fixture stand = coliseumController == null
+                    ? null : coliseumController.fixture(fixtureId);
+                if (stand == null || !"LAB_PHYSICS".equals(stand.roomId)) {
+                    recordRuntimeCausalEvent("COLISEUM_PHYSICS_STAND_REJECTED",
+                        "SolumColiseumController", "STAND_UNAVAILABLE",
+                        "action=" + action + ";fixture=" + fixtureId,
+                        "CURRENT_PHYSICS_STAND_IN_LAB_PHYSICS", "MISSING_OR_WRONG_ROOM",
+                        "NO_JOLT_MUTATION_KEEP_SCENE");
+                    return false;
+                }
+                SolumColiseumController.Transform world =
+                    coliseumController.worldTransform(stand);
+                sceneRuntimeCore.setP3PhysicsLabScenario(scenario);
+                sceneRuntimeCore.setP3PhysicsLabAnchor(world.x,
+                    world.y + stand.module.halfY * world.scaleY + .2f, world.z);
+            }
+            SolumP3PhysicsLabFixtureGroup.Readback readback =
+                sceneRuntimeCore.getP3PhysicsLabReadback();
+            if (readback == null || !readback.spawned) {
+                readback = sceneRuntimeCore.spawnP3PhysicsLab(System.nanoTime());
+            }
+            if (readback == null || !readback.spawned) {
+                recordRuntimeCausalEvent("COLISEUM_PHYSICS_SPAWN_REJECTED",
+                    "SolumP3PhysicsLabFixtureGroup", readback == null ? "NO_READBACK"
+                        : safeText(readback.status), "action=" + action,
+                    "JOLT_FIXTURES_COMMITTED", readback == null ? "NULL"
+                        : safeText(readback.reason), "KEEP_COLISEUM_SCENE_NO_FAKE_PHYSICS");
+                updateP3PhysicsLabUi();
+                return false;
+            }
+            if ("PHYSICS_RESET".equals(action)) {
+                readback = sceneRuntimeCore.resetP3PhysicsLab(System.nanoTime());
+            } else if ("PHYSICS_SPAWN_RUN".equals(action)
+                    || "PHYSICS_SLOPE".equals(action)
+                    || "PHYSICS_DOMINO".equals(action)) {
+                if (readback != null && !readback.running) {
+                    readback = sceneRuntimeCore.toggleP3PhysicsLabRun(System.nanoTime());
+                }
+            } else if ("PHYSICS_STONE".equals(action)
+                    || "PHYSICS_RUBBER".equals(action)) {
+                String wanted = "PHYSICS_STONE".equals(action) ? "Stone" : "Rubber";
+                if (readback != null && !wanted.equals(readback.profile) && !readback.running) {
+                    sceneRuntimeCore.cycleP3PhysicsLabMatter(System.nanoTime());
+                }
+            } else return false;
+            updateP3PhysicsLabUi();
+            return true;
+        }
+        // Reserved room portals and the moving platform deliberately expose unsupported truth.
+        return false;
+    }
+
+    private void releaseColiseumRuntime() {
+        final boolean retiredOwner=coliseumController!=null||coliseumPresenter!=null;
+        if (authoringLocalBridge != null) authoringLocalBridge.close();
+        authoringLocalBridge = null;
+        p63PlayInputRouter.cancelOwner(SolumMobileInputRouter.Owner.GIZMO);
+        coliseumGizmoPointerId = -1;
+        coliseumGestureDrain = true;
+        coliseumGizmoDragging = false;
+        coliseumGizmoDragAxisScreenX = 1.0f;
+        coliseumGizmoDragAxisScreenY = 0.0f;
+        coliseumGizmoProjectionSignature = 0L;
+        if (editorWorldMarkers != null) {
+            try { editorWorldMarkers.close(); }
+            catch (Throwable ignored) { }
+        }
+        editorWorldMarkers = null;
+        heroVfxMarkerTruth = "RELEASED";
+        if (coliseumPresenter != null) {
+            try { coliseumPresenter.close(); }
+            catch (Throwable ignored) { }
+        }
+        coliseumPresenter = null;
+        coliseumController = null;
+        if(retiredOwner)++qtEditorSceneEpoch;
+        coliseumAuthoringDispatcher = null;
+        coliseumCollisionObstacles = new SolumTraversalObstacle[0];
+        coliseumCollisionRevision = Long.MIN_VALUE;
+        updateColiseumEditorUi();
+    }
+
+    private void refreshColiseumCollisionTruth() {
+        if (coliseumController == null) {
+            coliseumCollisionObstacles = new SolumTraversalObstacle[0];
+            coliseumCollisionRevision = Long.MIN_VALUE;
+            return;
+        }
+        long revision = coliseumController.readback().revision;
+        if (revision == coliseumCollisionRevision) return;
+        // The Coliseum owns current geometry/collision; Meadow traversal fixtures are not
+        // part of this overlay. Carrying them through makes invisible walls in V2 corridors.
+        coliseumCollisionObstacles = coliseumController.collisionObstacles();
+        coliseumCollisionRevision = revision;
+    }
+
+    // Narrow canonical test API. These methods do not write Filament state directly.
+    public boolean activateRoom(String roomId) {
+        return coliseumController != null && coliseumController.activateRoom(roomId);
+    }
+
+    public boolean focusRoom(String roomId) {
+        return coliseumController != null
+            && focusColiseumTarget(coliseumController.focusRoom(roomId));
+    }
+
+    public boolean resetRoom(String roomId) {
+        if (coliseumController == null) return false;
+        boolean accepted = coliseumController.resetRoom(roomId);
+        refreshColiseumCollisionTruth();
+        return accepted;
+    }
+
+    public boolean focusFixture(String fixtureId) {
+        return coliseumController != null
+            && focusColiseumTarget(coliseumController.focusFixture(fixtureId));
+    }
+
+    public String getFixtureState(String fixtureId) {
+        if (coliseumController == null) return "{\"status\":\"COLISEUM_NOT_READY\"}";
+        try { return coliseumController.fixtureStateJson(fixtureId).toString(); }
+        catch (Throwable error) {
+            return "{\"status\":\"FIXTURE_STATE_FAILED\",\"reason\":"
+                + JSONObject.quote(shortMessage(error)) + "}";
+        }
+    }
+
+    public boolean triggerFixture(String fixtureId) {
+        return coliseumController != null && coliseumController.triggerFixture(fixtureId);
+    }
+
+    public boolean setFixtureLoop(String fixtureId, boolean enabled) {
+        return coliseumController != null
+            && coliseumController.setFixtureLoop(fixtureId, enabled);
+    }
+
+    private void activateGameplayLabMap() {
+        if (modelViewer == null || modelViewer.getAsset() == null
+                || p63SceneMode != SolumProjectScenePolicy.Mode.PROJECT_DEMO
+                || modelViewer.getProgress() < 0.9999f) {
+            gameplayLabStatus =
+                "REQUESTED=GAMEPLAY_LAB ACTUAL=MEADOW EFFECTIVE=NO HEALTHY=NO"
+                + " OWNER=FilamentGlbPreviewActivity.activateGameplayLabMap"
+                + " REASON_CODE=SOURCE_GAMEPLAY_OWNERS_NOT_READY"
+                + " EXPECTED=project_demo+source_resident ACTUAL="
+                + p63SceneMode.name() + "+" + p63PlayCharacterEntity
+                + "+progress_" + (modelViewer == null ? -1.0f : modelViewer.getProgress())
+                + " ACTION_TAKEN=SOURCE_RETAINED";
+            updateGameplayMapUi();
+            return;
+        }
+        boolean sourceRuntimeDeactivated = false;
+        try {
+            ByteBuffer overlay = readAssetBuffer(P63_GAMEPLAY_LAB_STAGE_ASSET_PATH);
+            String overlayHash = sha256(overlay);
+            if (!P63_GAMEPLAY_LAB_STAGE_SHA256.equals(overlayHash)) {
+                throw new IllegalStateException(
+                    "GAMEPLAY_LAB_STAGE_HASH_MISMATCH_" + overlayHash);
+            }
+            SolumLandscapeHeightfield labHeightfield =
+                SolumLandscapeHeightfield.decode(
+                    readAssetBuffer(P63_GAMEPLAY_LAB_HEIGHTFIELD_ASSET_PATH),
+                    P63_GAMEPLAY_LAB_HEIGHTFIELD_SHA256);
+            if (p63PlayModeActive) exitP63PlayMode();
+            releaseUnifiedFieldRuntime();
+            releaseColiseumRuntime();
+            if(!gameplayLabPrimaryStage)modelViewer.loadGameplayLabOverlayGlb(overlay);
+            setupColiseumRuntime();
+            if (sceneRuntimeCore != null && !gameplayLabPrimaryStage) {
+                sceneRuntimeCore.deactivateSourceScene();
+                premiumGrassRenderer = null;
+                sourceRuntimeDeactivated = true;
+            } else {
+                releasePremiumGrass();
+            }
+            int hidden = gameplayLabPrimaryStage ? 0 : modelViewer.setSourceRenderablesVisibleByName(
+                P63_GAMEPLAY_LAB_SUPPRESSED_SOURCE_RENDERABLES, false);
+            if (!gameplayLabPrimaryStage && hidden != P63_GAMEPLAY_LAB_SUPPRESSED_SOURCE_RENDERABLES.length) {
+                throw new IllegalStateException(
+                    "GAMEPLAY_LAB_SOURCE_SUPPRESSION_MISMATCH_" + hidden);
+            }
+            if (p63EnvironmentAdapter != null) {
+                p63EnvironmentAdapter.setRuntimeActive(false, "gameplay_lab_no_uds");
+                p63EnvironmentAdapter.setVfxSceneQuery(null);
+            }
+            if (p63EnvironmentController != null) {
+                p63EnvironmentController.setCelestialOnlyMode(false);
+            }
+            p63CelestialStageRequested = false;
+            p63PlayHeightfield = labHeightfield;
+            p63PlayHeightfieldStatus = "VERIFIED_GAMEPLAY_LAB_SHT1_"
+                + labHeightfield.getWidth() + "x" + labHeightfield.getHeight();
+            p63PlayWaterRuntime.clear();
+            p63PlaySwim.reset();
+            p63PlaySwimController = null;
+            p63PlayWaterProfile = null;
+            p63PlayWaterEntity = 0;
+            p63PlayWaterStatus = "DISABLED_GAMEPLAY_LAB_RESERVED_WATER_BAY";
+
+            gameplayLabActive = true;
+            if (!gameplayLabLightingSaved) {
+                gameplayLabSavedSunIntensity = sunLightIntensity;
+                gameplayLabSavedAmbientIntensity = ambientUserIntensity;
+                gameplayLabSavedFillIntensity = fillLightIntensity;
+                gameplayLabSavedExposure = exposure;
+                gameplayLabLightingSaved = true;
+            }
+            sunLightIntensity = 1.5f;
+            ambientUserIntensity = 1.35f;
+            fillLightIntensity = 0.20f;
+            exposure = 0.90f;
+            p63PlayCharacterX = 0.0f;
+            p63PlayCharacterZ = 3.0f;
+            p63PlayCharacterY = p63PlayGroundHeight(0.0f, 3.0f)
+                + (p63PlayCharacterDescriptor==null ? 0.0f : p63PlayCharacterDescriptor.capsuleHalfHeightMeters);
+            p63PlayCharacterYawDegrees = 0.0f;
+            p63PlayVerticalVelocity = 0.0f;
+            p63PlayHorizontalVelocityX = 0.0f;
+            p63PlayHorizontalVelocityZ = 0.0f;
+            p63PlayCurrentSpeed = 0.0f;
+            p63PlayGrounded = true;
+            p63PlayAppliedTransformValid = false;
+            applyP63CharacterTransform();
+
+            p63PlayDeerY = labHeightfield.sampleTriangleHeight(
+                p63PlayDeerX, p63PlayDeerZ)
+                + SolumDeerMountState.CAPSULE_HALF_HEIGHT_METERS;
+            p63PlayDeerVerticalVelocity = 0.0f;
+            p63PlayDeerGrounded = true;
+            applyP63DeerTransform();
+            p63PlaySportsCarY = labHeightfield.sampleTriangleHeight(
+                p63PlaySportsCarX, p63PlaySportsCarZ)
+                - SolumSportsCarProfile.MESH_MIN_Y_METERS
+                    * SolumSportsCarProfile.MODEL_SCALE;
+            applyP63SportsCarTransform();
+
+            if (sceneRuntimeCore != null) {
+                // The shared Jolt fixture is mounted on the reusable Physics stand rather than
+                // owning another hard-coded test-level island.
+                sceneRuntimeCore.setP3PhysicsLabAnchor(-37.0f, 2.56f, -15.0f);
+            }
+
+            gameplayLabStartupRequested = true;
+            premiumGrassStatus = "off_gameplay_lab_map";
+            configurePrimarySunShadowOwner(false);
+            applyQualityProfile();
+            applyLightingValues();
+            cameraDistance = 30.0f;
+            cameraTargetX = 0.0f;
+            cameraTargetY = 2.4f;
+            cameraTargetZ = 0.0f;
+            applyCameraControls();
+            clearAdaptiveTaaForCameraCut("gameplay_lab_map_enter");
+            gameplayLabStatus =
+                "REQUESTED=GAMEPLAY_LAB ACTUAL="+(gameplayLabPrimaryStage?"PRIMARY_STAGE":"OVERLAY_LOADING")+" EFFECTIVE=YES"
+                + " HEALTHY=YES UDS=OFF GRASS=OFF SOURCE_SUPPRESSED=" + hidden
+                + " COLLISION=" + p63PlayHeightfieldStatus;
+            setLastAction("gameplay_lab_map_active");
+        } catch (Throwable error) {
+            gameplayLabActive = false;
+            boolean failedPrimary=gameplayLabPrimaryStage;
+            gameplayLabPrimaryStage=false;
+            gameplayLabStartupRequested = false;
+            if (gameplayLabLightingSaved) {
+                sunLightIntensity = gameplayLabSavedSunIntensity;
+                ambientUserIntensity = gameplayLabSavedAmbientIntensity;
+                fillLightIntensity = gameplayLabSavedFillIntensity;
+                exposure = gameplayLabSavedExposure;
+                gameplayLabLightingSaved = false;
+            }
+            releaseColiseumRuntime();
+            try { modelViewer.destroyGameplayLabOverlay(); }
+            catch (Throwable ignored) { }
+            try {
+                modelViewer.setSourceRenderablesVisibleByName(
+                    P63_GAMEPLAY_LAB_SUPPRESSED_SOURCE_RENDERABLES, true);
+            } catch (Throwable ignored) { }
+            gameplayLabStatus =
+                "REQUESTED=GAMEPLAY_LAB ACTUAL=MEADOW EFFECTIVE=NO HEALTHY=NO"
+                + " OWNER=FilamentGlbPreviewActivity.activateGameplayLabMap"
+                + " REASON_CODE=MAP_ACTIVATION_FAILED EXPECTED=verified_overlay+collision"
+                + " ACTUAL=" + shortMessage(error)
+                + " ACTION_TAKEN=SOURCE_CLEAN_RELOAD";
+            recordRuntimeCausalEvent("GAMEPLAY_LAB_ACTIVATION_FAILED",
+                "FilamentGlbPreviewActivity.activateGameplayLabMap","MAP_ACTIVATION_FAILED",
+                shortMessage(error),"VERIFIED_OVERLAY_AND_COLLISION",gameplayLabStatus,"SOURCE_RETAINED_OR_CLEAN_RELOAD");
+            if(qtProjectBootstrapRequest!=null){failQtProjectBootstrap("PROJECT_BOOTSTRAP_MAP_ACTIVATION_FAILED");return;}
+            if (sourceRuntimeDeactivated || failedPrimary) loadModel();
+        }
+        updateGameplayMapUi();
+        refreshUiNow();
+    }
+
+    private void restoreMeadowMap() {
+        ++gameplayLabStartupGeneration;
+        if (p63PlayModeActive) exitP63PlayMode();
+        gameplayLabActive = false;
+        gameplayLabPrimaryStage=false;
+        gameplayLabStartupRequested = false;
+        if (gameplayLabLightingSaved) {
+            sunLightIntensity = gameplayLabSavedSunIntensity;
+            ambientUserIntensity = gameplayLabSavedAmbientIntensity;
+            fillLightIntensity = gameplayLabSavedFillIntensity;
+            exposure = gameplayLabSavedExposure;
+            gameplayLabLightingSaved = false;
+        }
+        releaseColiseumRuntime();
+        try { modelViewer.destroyGameplayLabOverlay(); }
+        catch (Throwable ignored) { }
+        try {
+            modelViewer.setSourceRenderablesVisibleByName(
+                P63_GAMEPLAY_LAB_SUPPRESSED_SOURCE_RENDERABLES, true);
+        } catch (Throwable ignored) { }
+        p63SceneMode = SolumProjectScenePolicy.Mode.PROJECT_DEMO;
+        p63CelestialStageRequested = true;
+        modelPath = "";
+        gameplayLabStatus = "REQUESTED=MEADOW ACTUAL=RELOADING EFFECTIVE=NO HEALTHY=WAITING";
+        updateGameplayMapUi();
+        applySolumProjectStartupPolicy();
+        loadModel();
+        if ("true".equals(gltfioLoaded)) {
+            gameplayLabStatus =
+                "REQUESTED=MEADOW ACTUAL=MEADOW EFFECTIVE=YES HEALTHY=YES";
+            setLastAction("meadow_map_restored");
+        } else {
+            gameplayLabStatus =
+                "REQUESTED=MEADOW ACTUAL=LOAD_FAILED EFFECTIVE=NO HEALTHY=NO"
+                + " OWNER=FilamentGlbPreviewActivity.restoreMeadowMap"
+                + " REASON_CODE=SOURCE_RELOAD_FAILED EXPECTED=canonical_meadow"
+                + " ACTUAL=" + loadStatus + " ACTION_TAKEN=FAIL_VISIBLE";
+        }
+        updateGameplayMapUi();
+        refreshUiNow();
+    }
+
+    private boolean isQtMeadowResident() {
+        final String stagePath = SolumProjectScenePolicy.stageAsset(SolumProjectScenePolicy.Mode.PROJECT_DEMO);
+        return !qtMeadowIncomplete && !gameplayLabActive && !gameplayLabStartupRequested && modelViewer != null
+                && modelViewer.getAsset() != null && p63StageActive
+                && p63SceneMode == SolumProjectScenePolicy.Mode.PROJECT_DEMO
+                && stagePath.equals(p63ActiveStageAssetPath)
+                && "VERIFIED".equals(p63ActiveStageHashStatus) && "true".equals(gltfioLoaded);
+    }
+
+    /** Never re-read, destroy, or rebuild an already resident Meadow. */
+    private void openMeadowMapAsync(final long generation) {
+        if (isQtMeadowResident()) {
+            // Meadow is already the resident, verified scene: reopening it must not reload 150 MB.
+            qtEditorLoadPending = false;
+            qtEditorLoadStage = "Готово";
+            setLastAction("meadow_map_already_resident");
+            readQtEditorSettings();
+            refreshQtEditor();
+            return;
+        }
+        beginQtMeadowPrepare(generation, null);
+    }
+
+    private void beginQtMeadowPrepare(final long generation, String projectCommand) {
+        qtEditorLoadTarget = "MEADOW";
+        qtEditorLoadPending = true;
+        qtEditorMapPrefetchPending = true;
+        qtMeadowPendingProjectCommand=projectCommand;
+        qtEditorLoadStage = "Чтение карты";
+        refreshQtEditor();
+        startQtEditorTelemetry();
+        new Thread(() -> {
+            SolumSceneRuntimeCore.PreparedMeadow data = null;
+            String failure = "";
+            try { data = SolumSceneRuntimeCore.prepareMeadow(getAssets()); }
+            catch (Exception|OutOfMemoryError error) { failure = error.getClass().getSimpleName(); }
+            final SolumSceneRuntimeCore.PreparedMeadow ready = data;
+            final String readFailure = failure;
+            runOnUiThread(() -> {
+                if (!qtMeadowRequestCurrent(generation)) return;
+                if (ready == null) {
+                    rejectQtMeadow("MEADOW_STAGE_READ_FAILED", readFailure, projectCommand);
+                    return;
+                }
+                // Pause only submissions, not Android input. Drain the old scene before destroying
+                // its grass/materials: the backend can otherwise wait for old GPU commands on main.
+                stopFrames("qt_meadow_draining_previous_map");
+                qtEditorLoadStage = "Завершение прошлого кадра";
+                if(modelViewer!=null&&modelViewer.getAsset()!=null) {
+                    try {
+                        qtMeadowDrainEngine=modelViewer.getEngine();
+                        qtMeadowDrainFence=qtMeadowDrainEngine.createFence();
+                        if(qtMeadowDrainFence==null)throw new IllegalStateException("MEADOW_DRAIN_FENCE_MISSING");
+                    } catch(RuntimeException error) {
+                        rejectQtMeadow("MEADOW_GPU_FENCE_UNAVAILABLE",error.getClass().getSimpleName(),projectCommand);
+                        return;
+                    }
+                }
+                qtEditorColdHandler.post(() -> pollQtMeadowDrain(generation, ready, projectCommand,
+                    SystemClock.uptimeMillis()+6000L, true));
+            });
+        }, "solum-map-stage-prepare").start();
+    }
+
+    private boolean qtMeadowRequestCurrent(long generation) {
+        return !destroying&&!destroyed&&qtEditorActivityResumed
+            &&qtEditorMapPrefetchPending&&generation==qtEditorLoadGeneration;
+    }
+
+    private void clearQtMeadowDrain() {
+        if(qtMeadowDrainFence!=null&&qtMeadowDrainEngine!=null) {
+            try {qtMeadowDrainEngine.destroyFence(qtMeadowDrainFence);}
+            catch(RuntimeException ignored) { }
+        }
+        qtMeadowDrainFence=null;
+        qtMeadowDrainEngine=null;
+    }
+
+    private void pollQtMeadowDrain(long generation, SolumSceneRuntimeCore.PreparedMeadow prepared,
+            String projectCommand, long deadline, boolean flush) {
+        if(!qtMeadowRequestCurrent(generation))return;
+        if(qtMeadowDrainFence!=null) {
+            com.google.android.filament.Fence.FenceStatus state;
+            try {state=qtMeadowDrainFence.wait(flush?com.google.android.filament.Fence.Mode.FLUSH
+                :com.google.android.filament.Fence.Mode.DONT_FLUSH,0L);}
+            catch(RuntimeException error) {
+                rejectQtMeadow("MEADOW_GPU_DRAIN_ERROR",error.getClass().getSimpleName(),projectCommand);return;
+            }
+            if(state==com.google.android.filament.Fence.FenceStatus.TIMEOUT_EXPIRED
+                    &&SystemClock.uptimeMillis()<deadline) {
+                qtEditorColdHandler.postDelayed(()->pollQtMeadowDrain(generation,prepared,projectCommand,deadline,false),16L);
+                return;
+            }
+            if(state!=com.google.android.filament.Fence.FenceStatus.CONDITION_SATISFIED) {
+                rejectQtMeadow("MEADOW_GPU_DRAIN_REJECTED",state.name(),projectCommand);return;
+            }
+        }
+        clearQtMeadowDrain();
+        qtEditorMapPrefetchPending=false;
+        qtMeadowPendingProjectCommand=null;
+        qtPreparedMeadow=prepared;
+        qtEditorLoadStage="Сборка геометрии";
+        try {
+            if(projectCommand!=null) {
+                qtEditorLoadPending=false; // EmptyHost performs the authenticated project admission.
+                handleQtEditorCommand(projectCommand);
+            } else {
+                if(modelViewer==null)createViewer();else if(sceneRuntimeCore==null)initializeViewerSceneSystems();
+                if(sceneRuntimeCore==null)throw new IllegalStateException("MEADOW_RUNTIME_UNAVAILABLE");
+                restoreMeadowMap();
+                if (!qtMeadowUploadOnly) {
+                    rejectQtMeadow("MEADOW_STAGE_BIND_REJECTED",loadStatus,null);return;
+                }
+            }
+            refreshQtEditor();
+        } catch(RuntimeException error) {
+            rejectQtMeadow("MEADOW_STAGE_BIND_FAILED",error.getClass().getSimpleName(),projectCommand);
+        } finally {
+            qtPreparedMeadow=null;
+            if(qtEditorActivityResumed)startFrames();
+        }
+    }
+
+    private void rejectQtMeadow(String reason,String actual,String projectCommand) {
+        clearQtMeadowDrain();
+        qtEditorMapPrefetchPending=false;
+        qtMeadowPendingProjectCommand=null;
+        qtEditorLoadPending=false;
+        qtEditorLoadStage="Ошибка загрузки";
+        recordRuntimeCausalEvent("QT_MEADOW_OPEN","FilamentGlbPreviewActivity",reason,
+            "REQUESTED_MEADOW","VERIFIED_PACKAGE_AND_GPU_READY",actual,"STOP_PENDING_LOAD_NO_AUTOMATIC_RETRY");
+        if(projectCommand!=null) {
+            try {
+                JSONObject request=new JSONObject(projectCommand);
+                qtEditorRequestId=request.getString("requestId");
+                setQtCommandResult("project.scene.open.apply",true,"NONE","");
+                qtEditorCommandResult.put("data",new JSONObject().put("phase","OPEN_REJECTED")
+                    .put("requestId",qtEditorRequestId).put("projectKey",request.getString("projectKey"))
+                    .put("ownerEpoch",request.getString("ownerEpoch")).put("reasonCode",reason));
+            } catch(org.json.JSONException ignored) { }
+        } else setQtCommandResult("map.open",false,reason,"Не удалось открыть Meadow. Можно попробовать ещё раз.");
+        if(qtEditorActivityResumed)startFrames();
+        refreshQtEditor();
+    }
+
+    private void advanceQtMeadowUpload(long frameTimeNanos) {
+        String failure=null;
+        try {
+            if(sceneRuntimeCore==null||modelViewer.getAsset()==null)
+                throw new IllegalStateException("MEADOW_UPLOAD_OWNER_MISSING");
+            if(SystemClock.uptimeMillis()>=qtMeadowUploadDeadline)
+                throw new IllegalStateException("MEADOW_UPLOAD_TIMEOUT");
+            if (!qtMeadowGeometryResident) {
+                // Submit only uploads/empty frames on the existing viewer until the base is resident.
+                modelViewer.render(frameTimeNanos);
+                if(modelViewer.getProgress()>=.9999f) {
+                    qtMeadowGeometryResident=true;
+                    qtEditorLoadStage="Подготовка травы";
+                    refreshQtEditor();
+                }
+                return;
+            }
+            final long begin=SystemClock.uptimeMillis();
+            sceneRuntimeCore.finishMeadowVegetation();
+            premiumGrassRenderer=sceneRuntimeCore.getVegetation();
+            qtMeadowIncomplete=false;
+            long elapsed=SystemClock.uptimeMillis()-begin;
+            android.util.Log.i("SOLUMMeadow", "VEGETATION_BOUND durationMs="+elapsed);
+            if(elapsed>=1000L)recordRuntimeCausalEvent("QT_MEADOW_VEGETATION","SolumSceneRuntimeCore",
+                "MEADOW_VEGETATION_SLOW","CANONICAL_SOURCE_TEXTURES","UNDER_1000_MS",
+                elapsed+"ms","PUBLISH_FULL_SOURCE_NO_RETRY");
+        } catch(RuntimeException|OutOfMemoryError error) {
+            failure=shortMessage(error);
+            qtMeadowIncomplete=true;
+        }
+        qtMeadowUploadOnly=false;
+        qtMeadowGeometryResident=false;
+        modelViewer.getView().setVisibleLayers(0xff,0x03);
+        qtEditorLoadStage=qtMeadowIncomplete?"Meadow: трава не загружена":"Первый кадр";
+        if(failure!=null) {
+            qtEditorLoadPending=false;
+            setQtCommandResult("map.open",false,"MEADOW_RESOURCE_STAGE_REJECTED",qtEditorLoadStage);
+            recordRuntimeCausalEvent("QT_MEADOW_UPLOAD","SolumSceneRuntimeCore","MEADOW_RESOURCE_STAGE_REJECTED",
+                "VERIFIED_MEADOW_STAGE","BASE_AND_EXACT_VEGETATION",failure,"KEEP_BASE_STAGE_REPORT_INCOMPLETE");
+        }
+        readQtEditorSettings();
+        refreshQtEditor();
+    }
+
+    private void updateGameplayMapUi() {
+        if (gameplayMapButton != null) {
+            gameplayMapButton.setText(gameplayLabActive
+                ? "MAP: GAMEPLAY LAB" : "MAP: MEADOW");
+        }
+        if (gameplayMapStatusView != null) {
+            String live = gameplayLabActive && modelViewer != null
+                ? gameplayLabStatus
+                    + " STAGE=" + (gameplayLabPrimaryStage?"PRIMARY":modelViewer.getGameplayLabOverlayStatus())
+                    + " ENTITIES=" + (gameplayLabPrimaryStage?modelViewer.getAsset().getEntities().length:modelViewer.getGameplayLabOverlayEntityCount())
+                : gameplayLabStatus;
+            gameplayMapStatusView.setText(live);
+        }
+        refreshQtEditor();
+    }
+
     private void applySolumProjectStartupPolicy() {
+        if(gameplayLabStartupRequested && p63SceneMode==SolumProjectScenePolicy.Mode.PROJECT_DEMO) {
+            p63CelestialStageRequested=false;
+            p63ProjectStartupPolicyStatus="DIRECT_LAB_NO_MEADOW_BOOT";
+            return;
+        }
         if (p63SceneMode != SolumProjectScenePolicy.Mode.PROJECT_DEMO) {
             p63ProjectStartupPolicyStatus =
                 "not_project_startup_" + p63SceneMode.name();
@@ -5459,21 +9852,46 @@ public class FilamentGlbPreviewActivity extends Activity {
             return;
         }
         try {
-            releasePremiumGrass();
-            modelViewer.destroyModel();
+            releaseUnifiedFieldRuntime();
+            final boolean directLab=gameplayLabStartupRequested
+                && p63SceneMode==SolumProjectScenePolicy.Mode.PROJECT_DEMO
+                && (modelPath==null || modelPath.isEmpty());
+            gameplayLabPrimaryStage=directLab;
+            boolean sharedSourceRuntime = !directLab && (modelPath == null || modelPath.isEmpty())
+                ? p63SceneMode == SolumProjectScenePolicy.Mode.PROJECT_DEMO
+                    && sceneRuntimeCore != null
+                : false;
+            if (!sharedSourceRuntime) {
+                if (sceneRuntimeCore != null) {
+                    sceneRuntimeCore.deactivateSourceScene();
+                    premiumGrassRenderer = null;
+                } else {
+                    releasePremiumGrass();
+                }
+                detachHeroVfxAttachmentOwners("model_destroy");
+                modelViewer.destroyModel();
+            } else {
+                // SolumSceneRuntimeCore owns the transactional SOURCE_CLEAN reload and releases
+                // its former stage/vegetation exactly once.
+                premiumGrassRenderer = null;
+            }
             if (modelPath == null || modelPath.isEmpty()) {
                 String stagePath =
-                    SolumProjectScenePolicy.stageAsset(p63SceneMode);
+                    directLab ? P63_GAMEPLAY_LAB_STAGE_ASSET_PATH : SolumProjectScenePolicy.stageAsset(p63SceneMode);
                 boolean diagnosticStage =
                     p63SceneMode == SolumProjectScenePolicy.Mode.R1_DIAGNOSTIC;
-                ByteBuffer stageData = diagnosticStage
-                    && preparedP63StageData != null
+                SolumSceneRuntimeCore.PreparedMeadow preparedMeadow =
+                    sharedSourceRuntime && SolumProjectScenePolicy.PROJECT_STAGE_ASSET.equals(stagePath)
+                        ? qtPreparedMeadow : null;
+                boolean prefetched = preparedMeadow != null;
+                ByteBuffer stageData = prefetched ? null
+                    : diagnosticStage && preparedP63StageData != null
                     ? preparedP63StageData
                     : readAssetBuffer(stagePath);
                 p63ActiveStageAssetPath = stagePath;
-                p63ActiveStageSha256 = sha256(stageData);
+                p63ActiveStageSha256 = prefetched ? preparedMeadow.stageHash : sha256(stageData);
                 String expectedStageHash =
-                    SolumProjectScenePolicy.expectedStageSha256(p63SceneMode);
+                    directLab ? P63_GAMEPLAY_LAB_STAGE_SHA256 : SolumProjectScenePolicy.expectedStageSha256(p63SceneMode);
                 p63ActiveStageHashStatus = expectedStageHash.equals(
                     p63ActiveStageSha256)
                     ? "VERIFIED" : "MISMATCH_FAIL_CLOSED";
@@ -5482,9 +9900,48 @@ public class FilamentGlbPreviewActivity extends Activity {
                         "solum_stage_hash_mismatch_" + p63SceneMode.name()
                             + "_" + p63ActiveStageSha256);
                 }
-                modelViewer.loadModelGlb(stageData);
+                if (directLab) {
+                    fieldAssetEligibilityJson="{\"status\":\"LAB_STAGE_NO_MEADOW_CANDIDATE\"}";
+                    fieldAssetEligibilityDeferred=false;
+                } else if (sharedSourceRuntime) {
+                    // The Meadow GLB contains an 8 MiB JSON chunk. Materializing its complete
+                    // per-primitive Field manifest on the UI thread before gltfio receives the
+                    // stage can retain over a gigabyte and leaves SOURCE visibly empty. SOURCE
+                    // does not consume this candidate-only manifest, so preserve exact Field
+                    // semantics but create it only when optimization residency is requested.
+                    fieldAssetEligibilityJson =
+                        "{\"schema\":\"solum.field.representation_policy/v1\","
+                            + "\"status\":\"DEFERRED_UNTIL_FIELD_RESIDENCY_REQUEST\"}";
+                    fieldAssetEligibilityDeferred = true;
+                } else {
+                    fieldAssetEligibilityJson =
+                        SolumFieldRepresentationPolicyV1.inspectGlb(
+                            stageData.duplicate(), true).toString();
+                    fieldAssetEligibilityDeferred = false;
+                }
+                if(directLab && sceneRuntimeCore!=null) {
+                    sceneRuntimeCore.initializeSceneStage(stageData,stagePath,expectedStageHash);
+                    premiumGrassRenderer=null;
+                    p63CelestialStageRequested=false;
+                } else if (sharedSourceRuntime) {
+                    if(prefetched) {
+                        sceneRuntimeCore.bindPreparedMeadow(preparedMeadow);
+                        // Keep the accepted geometry, shaders and grass population untouched; only
+                        // defer presenting them until upload and the existing vegetation owner bind.
+                        modelViewer.getView().setVisibleLayers(0xff,0);
+                        qtMeadowUploadOnly=true;
+                        qtMeadowGeometryResident=false;
+                        qtMeadowIncomplete=false;
+                        qtMeadowUploadDeadline=SystemClock.uptimeMillis()+30000L;
+                        qtEditorLoadStage="Загрузка текстур";
+                    } else sceneRuntimeCore.initializeSourceClean(stageData, expectedStageHash, null);
+                    premiumGrassRenderer = sceneRuntimeCore.getVegetation();
+                    p63EnvironmentAdapter = sceneRuntimeCore.getEnvironmentAdapter();
+                } else {
+                    modelViewer.loadModelGlb(stageData);
+                }
                 p63StageActive = true;
-                modelName = diagnosticStage
+                modelName = directLab ? "SOLUM Gameplay Laboratory" : diagnosticStage
                     ? "P63 R1 Diagnostic Stage"
                     : "SOLUM Meadow Project";
                 modelSourcePath = "asset://" + stagePath;
@@ -5512,8 +9969,15 @@ public class FilamentGlbPreviewActivity extends Activity {
                 ByteBuffer data = readFile(file);
                 String lower = file.getName().toLowerCase(Locale.US);
                 if (lower.endsWith(".glb")) {
+                    fieldAssetEligibilityJson =
+                        SolumFieldRepresentationPolicyV1.inspectGlb(
+                            data.duplicate(), true).toString();
+                    fieldAssetEligibilityDeferred = false;
                     modelViewer.loadModelGlb(data);
                 } else if (lower.endsWith(".gltf")) {
+                    fieldAssetEligibilityJson =
+                        "{\"schema\":\"solum.field.representation_policy/v1\","
+                            + "\"status\":\"SOURCE_FALLBACK_EXTERNAL_GLTF_INSPECTION_UNAVAILABLE\"}";
                     File baseDir = file.getParentFile();
                     modelViewer.loadModelGltf(data, (Function1<String, Buffer>) uri -> readSiblingResource(baseDir, uri));
                 } else {
@@ -5543,7 +10007,7 @@ public class FilamentGlbPreviewActivity extends Activity {
                 p63EnvironmentController.setCelestialOnlyMode(
                     p63CelestialStageRequested);
             }
-            if (p63EnvironmentAdapter != null) {
+            if (p63EnvironmentAdapter != null && !sharedSourceRuntime) {
                 p63EnvironmentAdapter.bindStage(modelViewer.getAsset());
                 p63EnvironmentAdapter.setRuntimeActive(
                     p63CelestialStageRequested,
@@ -5552,40 +10016,60 @@ public class FilamentGlbPreviewActivity extends Activity {
                         : "ordinary_model_bound");
             }
             bindP63ProjectCharacter();
-            syncPremiumGrassForScene();
-            configurePrimarySunShadowOwner(p63CelestialStageRequested);
+            if (!sharedSourceRuntime && !directLab) syncPremiumGrassForScene();
+            if(directLab)premiumGrassStatus="off_gameplay_lab_map";
+            if (sharedSourceRuntime) {
+                primarySunUsesUdsShadowOptions = true;
+                primarySunUsesColiseumShadowOptions = false;
+                primarySunShadowOptionsStatus = sceneRuntimeCore.getLightingStatus();
+            } else {
+                configurePrimarySunShadowOwner(p63CelestialStageRequested);
+            }
             if (p63CelestialStageRequested) applyCelestialPostProcess();
             else applyQualityProfile();
             updateMaterialInspector();
             applyRenderableShadowMode();
         } catch (Throwable t) {
+            if(qtMeadowUploadOnly&&modelViewer!=null) {
+                qtMeadowUploadOnly=false;
+                qtMeadowIncomplete=true;
+                modelViewer.getView().setVisibleLayers(0xff,0x03);
+            }
             loadStatus = "load_error: " + shortMessage(t);
             gltfioLoaded = "false";
             materialInspectorStatus = "not_available_model_load_failed";
             sceneRegistry.clear();
         }
         refreshUiNow();
+        if ("true".equals(gltfioLoaded) && gameplayLabStartupRequested
+                && !gameplayLabActive) {
+            scheduleGameplayLabStartup();
+        }
     }
 
     private void syncPremiumGrassForScene() {
         releasePremiumGrass();
+        if (gameplayLabActive) {
+            premiumGrassStatus = "off_gameplay_lab_map";
+            return;
+        }
         if (modelViewer == null
                 || p63SceneMode != SolumProjectScenePolicy.Mode.PROJECT_DEMO) {
             premiumGrassStatus = "off_scene_mode_" + p63SceneMode.name();
             return;
         }
         try {
-            ensureScenexusProviderLoaded();
-            premiumGrassRenderer = new SolumPremiumGrassRenderer(
-                getAssets(),
-                modelViewer.getEngine(),
-                modelViewer.getScene(),
-                modelViewer.getView(),
+            if (optimizationCandidateRuntimeRequested) {
+                ensureScenexusProviderLoaded();
+            }
+            premiumGrassRenderer = createPremiumGrassRendererOwned(
                 premiumGrassTextureTier.resolution,
-                premiumGrassMaterialTier, premiumGrassGeometryMode);
-            premiumGrassRenderer.initialize();
+                premiumGrassMaterialTier, premiumGrassGeometryMode,
+                optimizationCandidateRuntimeRequested);
             if (premiumGrassRenderer.isReady()) {
-                bindScenexusAuthorityToPremiumRenderer();
+                if (optimizationCandidateRuntimeRequested) {
+                    bindScenexusAuthorityToPremiumRenderer();
+                }
                 premiumGrassRenderer.setMeadowRepresentationMode(
                     meadowRepresentationProofPhase.mode);
                 try {
@@ -5632,21 +10116,19 @@ public class FilamentGlbPreviewActivity extends Activity {
                     == SolumPremiumGrassRenderer.RuntimeMaterialTier
                         .NATIVE_INSTANCE_BUFFER_V1;
                 String representationFailure = premiumGrassRenderer.getStatus();
-                premiumGrassRenderer.release();
+                releasePremiumGrass();
                 premiumGrassMaterialTier = nativeFailure
                     ? SolumPremiumGrassRenderer.RuntimeMaterialTier.TESSERA_IMPORTANCE_V1
                     : SolumPremiumGrassRenderer.RuntimeMaterialTier.MOBILE_COVERAGE_V1;
-                premiumGrassRenderer = new SolumPremiumGrassRenderer(
-                    getAssets(),
-                    modelViewer.getEngine(),
-                    modelViewer.getScene(),
-                    modelViewer.getView(),
+                premiumGrassRenderer = createPremiumGrassRendererOwned(
                     premiumGrassTextureTier.resolution,
                     premiumGrassMaterialTier,
-                    premiumGrassGeometryMode);
-                premiumGrassRenderer.initialize();
+                    premiumGrassGeometryMode,
+                    optimizationCandidateRuntimeRequested);
                 if (premiumGrassRenderer.isReady()) {
-                    bindScenexusAuthorityToPremiumRenderer();
+                    if (optimizationCandidateRuntimeRequested) {
+                        bindScenexusAuthorityToPremiumRenderer();
+                    }
                     premiumGrassRenderer.setMeadowRepresentationMode(
                         meadowRepresentationProofPhase.mode);
                     premiumGrassRenderer.setRuntimeMaterialTier(premiumGrassMaterialTier);
@@ -5667,8 +10149,7 @@ public class FilamentGlbPreviewActivity extends Activity {
             premiumGrassStatus = premiumGrassRenderer.getStatus();
             if (!premiumGrassRenderer.isReady()) {
                 publishPremiumGrassRuntimeReceipt("RENDERER_NOT_READY", null);
-                premiumGrassRenderer.release();
-                premiumGrassRenderer = null;
+                releasePremiumGrass();
             } else {
                 premiumGrassRenderer.markRuntimeReceiptRetained();
                 premiumGrassRuntimeReceiptPendingFirstDraw = true;
@@ -5681,13 +10162,37 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
     }
 
-    /** Maps the immutable package once per Activity lifecycle, independent of SENSUS OFF/ON. */
+    private SolumPremiumGrassRenderer createPremiumGrassRendererOwned(
+            int textureTier,
+            SolumPremiumGrassRenderer.RuntimeMaterialTier materialTier,
+            SolumPremiumGrassRenderer.GeometryMode geometryMode,
+            boolean candidateResidencyRequested) {
+        if (sceneRuntimeCore != null && sceneRuntimeCore.isInitialized()
+                && p63SceneMode == SolumProjectScenePolicy.Mode.PROJECT_DEMO) {
+            return sceneRuntimeCore.replaceVegetation(
+                textureTier, materialTier, geometryMode, candidateResidencyRequested);
+        }
+        SolumPremiumGrassRenderer renderer = new SolumPremiumGrassRenderer(
+            getAssets(), modelViewer.getEngine(), modelViewer.getScene(),
+            modelViewer.getView(), textureTier, materialTier, geometryMode,
+            candidateResidencyRequested);
+        renderer.initialize();
+        return renderer;
+    }
+
+    /** Maps candidate authority only after an explicit optimization-residency request. */
     private void ensureScenexusProviderLoaded() {
         if (scenexusProviderLoadAttempted) return;
         scenexusProviderLoadAttempted = true;
         scenexusProviderLoadCount++;
         scenexusProviderLoadResult = SolumScenexusProvider.loadAsset(
             getAssets(), SCENEXUS_MEADOW_PACKAGE, true);
+    }
+
+    /** Drops the candidate-only mapping owner; SOURCE_CLEAN never retains this authority. */
+    private void releaseScenexusProvider() {
+        scenexusProviderLoadResult = null;
+        scenexusProviderLoadAttempted = false;
     }
 
     private void bindScenexusAuthorityToPremiumRenderer() {
@@ -5728,11 +10233,21 @@ public class FilamentGlbPreviewActivity extends Activity {
             receipt.put("materialModeRequested", premiumGrassMaterialTier.name());
             receipt.put("meadowRepresentationProofPhase",
                 meadowRepresentationProofPhase.name());
+            receipt.put("optimizationCandidateRuntimeRequested",
+                optimizationCandidateRuntimeRequested);
+            receipt.put("unifiedFieldRequestedMode",
+                unifiedFieldRequestedMode.name());
+            receipt.put("unifiedFieldStatus", unifiedFieldStatus);
+            receipt.put("gate0SourceStatus", gate0SourceStatus);
             receipt.put("interactionRequested",
                 P63_PREMIUM_VEGETATION_CHARACTER_INTERACTION_ENABLED);
             if (modelViewer != null) {
                 receipt.put("sceneEntityCount", modelViewer.getScene().getEntityCount());
                 receipt.put("sceneRenderableCount", modelViewer.getScene().getRenderableCount());
+                receipt.put("unifiedFieldLifecycleStatus",
+                    modelViewer.getUnifiedFieldLifecycleStatus());
+                receipt.put("unifiedFieldResidentCount",
+                    modelViewer.getUnifiedFieldResidentCount());
             }
             if (premiumGrassRenderer != null) {
                 receipt.put("renderer", new JSONObject(
@@ -6987,12 +11502,51 @@ public class FilamentGlbPreviewActivity extends Activity {
     private void releasePremiumGrass() {
         if (premiumGrassRenderer == null) return;
         try {
-            premiumGrassRenderer.release();
+            if (sceneRuntimeCore != null
+                    && sceneRuntimeCore.ownsVegetation(premiumGrassRenderer)) {
+                sceneRuntimeCore.releaseVegetation();
+            } else {
+                premiumGrassRenderer.release();
+            }
         } catch (Throwable error) {
             premiumGrassStatus = "release_failed_" + shortMessage(error);
         } finally {
             premiumGrassRenderer = null;
         }
+    }
+
+    private void releaseUnifiedFieldRuntime() {
+        unifiedFieldTesseraTestActive = false;
+        optimizationCandidateRuntimeRequested = false;
+        if (unifiedFieldRuntime != null) {
+            gate0ReleasedFieldSyncCalls += unifiedFieldRuntime.transformSyncCalls();
+            gate0ReleasedFieldTransformWrites += unifiedFieldRuntime.transformSyncWrites();
+            gate0ReleasedFieldBoneUpdateCalls += unifiedFieldRuntime.boneUpdateCalls();
+            gate0ReleasedFieldSelectorCalls += unifiedFieldRuntime.selectorCalls();
+            gate0ReleasedWorkUnitsVisited +=
+                unifiedFieldRuntime.workUnitsVisitedTotal();
+            gate0ReleasedOcclusionCalls +=
+                unifiedFieldRuntime.occlusionClassificationsTotal();
+            gate0ReleasedTesseraCalls += unifiedFieldRuntime.tesseraObserveCalls();
+            try { unifiedFieldRuntime.release(); }
+            catch (Throwable ignored) { }
+            unifiedFieldRuntime = null;
+        }
+        if (modelViewer != null) {
+            int removed = modelViewer.getUnifiedFieldEntityCount();
+            try { modelViewer.releaseUnifiedFieldInstances(); }
+            catch (Throwable ignored) { }
+            gate0CandidateSceneRemoves += Math.max(0, removed);
+        }
+        releaseScenexusProvider();
+        if (premiumGrassRenderer != null) {
+            try { premiumGrassRenderer.setUnifiedCardinalExternalOwner(false); }
+            catch (Throwable ignored) { }
+        }
+        unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+        unifiedFieldPendingMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+        unifiedFieldPendingTrigger = "none";
+        unifiedFieldStatus = "RELEASED_SOURCE";
     }
 
     /** Internal-only R1 profiler fixture. Normal project startup never exposes this as UI. */
@@ -7436,6 +11990,3007 @@ public class FilamentGlbPreviewActivity extends Activity {
             "Автозамер начат — ничего переключать не нужно",
             Toast.LENGTH_SHORT).show();
         refreshUiNow();
+    }
+
+    /** Manual current-camera review for the four Universal FIELD stack states. */
+    private void toggleAetherValueProofPreview() {
+        if (performanceProbePack.isActive() || performanceProbePackScreenshotPending
+                || oneTapPerformanceCapture.isActive() || r1AutoProfiler.isActive()
+                || optimizationAutoProfile.isActive()
+                || materionFormaMainColorProfile.isActive()
+                || shadowHistoryProfile.isActive()
+                || cosmoforgeVisibilityProfile.isActive()
+                || caelionCloudWorldStateProfile.isActive()
+                || renderOptimizationBenchmark.isActive()
+                || optimizationVisualBenchmark.isActive()
+                || tesseraDeviceProofBenchmark.isActive()
+                || optimizationBenchmarkIsolationActive) {
+            performanceProbePackStatus = "AETHER_PREVIEW_BLOCKED_PROFILE_ACTIVE";
+            updatePerformanceProbePackButton();
+            Toast.makeText(this, "Сначала завершите текущий замер",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (premiumGrassRenderer == null || !premiumGrassRenderer.isReady()) {
+            performanceProbePackStatus = "AETHER_PREVIEW_BLOCKED_RENDERER_NOT_READY";
+            updatePerformanceProbePackButton();
+            Toast.makeText(this, "Нужна полностью загруженная Meadow-сцена",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            if (!forceAetherValueProofSourceOwners("manual_preview")) {
+                performanceProbePackStatus =
+                    "AETHER_PREVIEW_SOURCE_PREPARE_FAILED_"
+                        + performanceProbePackLastApplyFailure;
+                updatePerformanceProbePackButton();
+                Toast.makeText(this, "FIELD не смог подготовить SOURCE: "
+                    + performanceProbePackLastApplyFailure, Toast.LENGTH_LONG).show();
+                return;
+            }
+            int requestedMode = (performanceProbePackManualMode + 1) % 4;
+            boolean requestField = requestedMode > 0;
+            boolean requestSensus = requestedMode >= 2;
+            boolean requestTessera = requestedMode >= 3;
+            boolean applied = premiumGrassRenderer.setAetherValueProofEnabled(requestField);
+            applied &= premiumGrassRenderer
+                .setFieldFoliageCompactResolveEnabled(requestField);
+            // Current Sensus residents are separate visible SOURCE/MID entities. Activating them
+            // over FIELD would double-render vegetation, so the request fails closed to the
+            // unchanged FIELD image until a real FIELD/Cardinal bridge exists.
+            boolean sensusActual = premiumGrassRenderer.isSensusActual();
+            if (sensusActual) applied = false;
+            performanceProbePackManualMode = applied ? requestedMode : 0;
+            performanceProbePackManualAether = applied && requestField
+                && premiumGrassRenderer.isAetherValueProofActual();
+            performanceProbePackManualCompactResolve = applied && requestField
+                && premiumGrassRenderer.isFieldFoliageCompactResolveActual();
+            String mode = performanceProbePackManualMode == 0 ? "SOURCE"
+                : performanceProbePackManualMode == 1 ? "UNIVERSAL_FIELD"
+                : performanceProbePackManualMode == 2
+                    ? "FIELD_SENSUS_REQUESTED_FIELD_FALLBACK"
+                : "FIELD_SENSUS_TESSERA_REQUESTED_CURRENT_FALLBACK";
+            performanceProbePackStatus = applied
+                ? mode + "_PREVIEW_CURRENT_CAMERA"
+                : "FIELD_STACK_PREVIEW_SOURCE_FALLBACK_"
+                    + premiumGrassRenderer.getAetherValueProofReadbackJson();
+            updatePerformanceProbePackButton();
+            setLastAction(performanceProbePackStatus);
+            Toast.makeText(this, !applied
+                    ? "FIELD stack не применён · безопасный SOURCE"
+                    : mode + (requestTessera
+                        ? " · Sensus/Tessera actual OFF: adapters отсутствуют"
+                        : requestSensus
+                            ? " · Sensus actual OFF: FIELD resident set несовместим"
+                            : " · удержание: следующий режим"),
+                Toast.LENGTH_LONG).show();
+        } catch (Throwable error) {
+            performanceProbePackManualMode = 0;
+            performanceProbePackManualAether = false;
+            performanceProbePackManualCompactResolve = false;
+            try { premiumGrassRenderer.setFieldFoliageCompactResolveEnabled(false); }
+            catch (Throwable ignored) { }
+            try { premiumGrassRenderer.setAetherValueProofEnabled(false); }
+            catch (Throwable ignored) { }
+            try { setSensusRenderEnabled(false, "universal_field_manual_fail_closed"); }
+            catch (Throwable ignored) { }
+            performanceProbePackStatus = "AETHER_PREVIEW_FAILED_" + shortMessage(error);
+            updatePerformanceProbePackButton();
+        }
+    }
+
+    private boolean ensureUnifiedFieldRuntimeReady() {
+        if (!optimizationCandidateRuntimeRequested) {
+            unifiedFieldStatus = "SOURCE_CLEAN_RUNTIME_NOT_INITIALIZED";
+            return false;
+        }
+        if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()) {
+            unifiedFieldRuntime.setTerrainHeightfield(p63PlayHeightfield);
+            return true;
+        }
+        if (modelViewer == null || modelViewer.getAsset() == null
+                || modelViewer.getProgress() < 0.9999f
+                || !modelViewer.areUnifiedFieldInstancesReady()
+                || modelViewer.getUnifiedFieldInstance() == null
+                || modelViewer.getUnifiedFieldFallbackInstance() == null) {
+            unifiedFieldStatus = "WAITING_FOR_FIELD_ASSET_"
+                + (modelViewer == null ? "MODEL_VIEWER_MISSING"
+                    : modelViewer.getUnifiedFieldLifecycleStatus());
+            return false;
+        }
+        // Admit vegetation candidates only after the large exact FIELD glTF has completed its
+        // load and released source data. This is a lifecycle boundary, not a quality fallback.
+        if (premiumGrassRenderer == null || !premiumGrassRenderer.isReady()
+                || !premiumGrassRenderer.areOptimizationCandidatesEnabled()) {
+            try {
+                syncPremiumGrassForScene();
+            } catch (Throwable error) {
+                rollbackFailedGate0OptimizationResidency(
+                    "RESIDENCY_FAILED_VEGETATION_CANDIDATES_"
+                        + shortMessage(error));
+                return false;
+            }
+        }
+        if (premiumGrassRenderer == null || !premiumGrassRenderer.isReady()
+                || !premiumGrassRenderer.areOptimizationCandidatesEnabled()) {
+            rollbackFailedGate0OptimizationResidency(
+                "RESIDENCY_FAILED_VEGETATION_CANDIDATES");
+            return false;
+        }
+        try {
+            premiumGrassRenderer.setUnifiedCardinalExternalOwner(true);
+            if (!premiumGrassRenderer.prepareUnifiedFieldMaterialBindings()) {
+                premiumGrassRenderer.setUnifiedCardinalExternalOwner(false);
+                rollbackFailedGate0OptimizationResidency(
+                    "RESIDENCY_FAILED_REAL_FIELD_MATERIAL_BINDING_"
+                        + premiumGrassRenderer
+                            .getUnifiedFieldMaterialBindingReadbackJson());
+                return false;
+            }
+            SolumUnifiedFieldRuntimeV1 owner = new SolumUnifiedFieldRuntimeV1(
+                modelViewer.getEngine(), modelViewer.getScene(), modelViewer.getAsset(),
+                modelViewer.getUnifiedFieldInstance(),
+                modelViewer.getUnifiedFieldFallbackInstance(),
+                modelViewer.getUnifiedFieldPrimaryEntitiesBySourceOrdinal(),
+                modelViewer.getUnifiedFieldFallbackEntitiesBySourceOrdinal(),
+                premiumGrassRenderer.getUnifiedConductorOwner());
+            owner.prepare(new JSONObject(fieldAssetEligibilityJson),
+                premiumGrassRenderer.getUnifiedFieldWorkUnits());
+            gate0CandidateSceneAdds += Math.max(
+                0, modelViewer.getUnifiedFieldEntityCount());
+            owner.setTerrainHeightfield(p63PlayHeightfield);
+            if (!owner.prepared()) {
+                premiumGrassRenderer.setUnifiedCardinalExternalOwner(false);
+                unifiedFieldStatus = "PREPARE_FAIL_CLOSED_" + owner.snapshot().toJson();
+                return false;
+            }
+            unifiedFieldRuntime = owner;
+            gate0CandidateJniCalls += 1L;
+            unifiedFieldStatus = "READY_SOURCE";
+            recordGate1FieldCorrectnessEvent("CANDIDATE_RUNTIME_CREATED", false);
+            return true;
+        } catch (Throwable error) {
+            try { premiumGrassRenderer.setUnifiedCardinalExternalOwner(false); }
+            catch (Throwable ignored) { }
+            unifiedFieldRuntime = null;
+            unifiedFieldStatus = "PREPARE_FAILED_" + shortMessage(error);
+            return false;
+        }
+    }
+
+    private boolean applyUnifiedFieldMode(
+            SolumUnifiedFieldRuntimeV1.Mode requested, String trigger) {
+        SolumUnifiedFieldRuntimeV1.Mode next = requested == null
+            ? SolumUnifiedFieldRuntimeV1.Mode.SOURCE : requested;
+        if (next == SolumUnifiedFieldRuntimeV1.Mode.SOURCE) {
+            // The matched A0/A1 ladder keeps already-prepared candidates resident but dormant.
+            // Render truth is exact SOURCE while the following FIELD stage cannot be polluted by
+            // asynchronous asset construction. Manual SOURCE / RESTORE SOURCE still destroys
+            // candidate residency and returns the project to SOURCE_CLEAN.
+            boolean diagnosticResidentSource = trigger != null
+                && trigger.startsWith("diagnostic_");
+            boolean restored = applyGate0SourceMode(
+                diagnosticResidentSource
+                    ? Gate0SourceMode.SOURCE_RESIDENT_DORMANT
+                    : Gate0SourceMode.SOURCE_CLEAN,
+                trigger);
+            recordGate1FieldCorrectnessEvent(
+                restored ? "MODE_COMMITTED_SOURCE" : "MODE_REJECTED_SOURCE", false);
+            return restored;
+        }
+        recordGate1CrashBreadcrumb("FIELD_REQUEST", "request_received_"
+            + safeText(trigger), "prepare_candidate_residency");
+        if (!prepareGate0OptimizationResidency(trigger)) {
+            unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            unifiedFieldPendingMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            unifiedFieldPendingTrigger = "none";
+            unifiedFieldTesseraTestActive = false;
+            unifiedFieldStatus = "BLOCKED_RESIDENCY_OWNER_" + gate0SourceStatus;
+            setLastAction(unifiedFieldStatus);
+            refreshUnifiedFieldTestStatus();
+            refreshUiNow();
+            recordGate1FieldCorrectnessEvent(
+                "MODE_REJECTED_RESIDENCY_" + next.name(), true);
+            Toast.makeText(this, unifiedFieldStatus, Toast.LENGTH_LONG).show();
+            return false;
+        }
+        if (!ensureUnifiedFieldRuntimeReady()) {
+            unifiedFieldPendingMode = next;
+            unifiedFieldPendingTrigger = trigger == null ? "pending" : trigger;
+            unifiedFieldRequestedMode = next;
+            unifiedFieldTesseraTestActive = next.tessera;
+            unifiedFieldStatus = "PENDING_" + next.name();
+            refreshUnifiedFieldTestStatus();
+            Toast.makeText(this, "Unified Field загружается: " + unifiedFieldStatus,
+                Toast.LENGTH_LONG).show();
+            return true;
+        }
+        try {
+            unifiedFieldTesseraTestActive = next.tessera;
+            // Unified Tessera uses Cardinal's native static Structure-history split. The
+            // whole-frame V1 color cache is deliberately disabled: Main Color and all
+            // camera-dependent output must remain current.
+            applyRenderOptimizationMode(RenderOptimizationMode.BASELINE_CURRENT,
+                "unified_field_" + safeText(trigger));
+            if (!premiumGrassRenderer.prepareUnifiedFieldMaterialBindings()) {
+                unifiedFieldTesseraTestActive = false;
+                unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+                unifiedFieldStatus = "FAIL_CLOSED_REAL_FIELD_MATERIAL_BINDING_"
+                    + premiumGrassRenderer
+                        .getUnifiedFieldMaterialBindingReadbackJson();
+                unifiedFieldRuntime.setMode(
+                    SolumUnifiedFieldRuntimeV1.Mode.SOURCE,
+                    "field_material_binding_rejected");
+                refreshUnifiedFieldTestStatus();
+                return false;
+            }
+            recordGate1CrashBreadcrumb("FIELD_COMMIT_BEGIN",
+                "candidate_runtime_prepared", "setMode_" + next.name());
+            boolean applied = unifiedFieldRuntime.setMode(next, trigger);
+            unifiedFieldRequestedMode = applied
+                ? next : SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            unifiedFieldStatus = applied
+                ? "ACTIVE_" + next.name()
+                : "FAIL_CLOSED_" + unifiedFieldRuntime.snapshot().toJson();
+            if (!applied) unifiedFieldTesseraTestActive = false;
+            setLastAction("unified_field_" + unifiedFieldRequestedMode.name());
+            refreshUnifiedFieldTestStatus();
+            refreshUiNow();
+            recordGate1FieldCorrectnessEvent(
+                applied ? "MODE_COMMITTED_" + next.name()
+                    : "MODE_REJECTED_" + next.name(), false);
+            if (applied) {
+                gate1FieldRuntimeUpdateBreadcrumbPending = true;
+                recordGate1CrashBreadcrumb("FIELD_COMMIT_OK",
+                    "setMode_" + next.name(), "first_field_runtime_update");
+                recordGate1CrashBreadcrumb("FIELD_AFTER_COMMIT",
+                    "FIELD_COMMIT_OK", "present_native_field_work");
+            }
+            return applied;
+        } catch (Throwable error) {
+            unifiedFieldTesseraTestActive = false;
+            try { unifiedFieldRuntime.setMode(
+                SolumUnifiedFieldRuntimeV1.Mode.SOURCE, "apply_exception"); }
+            catch (Throwable ignored) { }
+        unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+        unifiedFieldPendingMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+        unifiedFieldPendingTrigger = "none";
+            unifiedFieldStatus = "FAIL_CLOSED_" + shortMessage(error);
+            refreshUnifiedFieldTestStatus();
+            recordGate1FieldCorrectnessEvent("MODE_EXCEPTION_" + next.name(), false);
+            return false;
+        }
+    }
+
+    private void startGate1FieldCorrectnessTrace() {
+        if ("UNSET".equals(gate1CrashSequence)) gate1CrashSequence = "MANUAL_TRACE";
+        recordGate1CrashBreadcrumb("BEFORE_GATE1_TRACE",
+            "gate1_trace_button_pressed", "GATE1_TRACE_START_REQUEST");
+        recordGate1CrashBreadcrumb("GATE1_TRACE_START_REQUEST",
+            "trace_request_validated", "GATE1_TRACE_ALLOC_BEGIN");
+        while (gate1FieldTraceEvents.length() > 0) {
+            gate1FieldTraceEvents.remove(gate1FieldTraceEvents.length() - 1);
+        }
+        gate1FieldFirstMismatchOwner = "NONE_OBSERVED";
+        gate1FieldFirstMismatchWorkUnit = "NONE";
+        gate1FieldTraceActive = true;
+        recordGate1CrashBreadcrumb("GATE1_TRACE_ALLOC_BEGIN",
+            "trace_ring_reset", "capture_initial_transition_snapshot");
+        recordGate1FieldCorrectnessEvent("TRACE_STARTED", true);
+        recordGate1CrashBreadcrumb("GATE1_TRACE_ALLOC_OK",
+            "initial_transition_snapshot_persisted", "await_gate1_transition");
+        recordGate1CrashBreadcrumb("AFTER_GATE1_TRACE_ALLOC",
+            "GATE1_TRACE_ALLOC_OK", "await_gate1_transition");
+        setLastAction("gate1_field_correctness_trace_started");
+        refreshUnifiedFieldTestStatus();
+        Toast.makeText(this,
+            "Gate1 trace ACTIVE: это ручная запись SOURCE/FIELD/PLAY. "
+                + "Для автоматического теста нажмите START DIAGNOSTIC.",
+            Toast.LENGTH_LONG).show();
+    }
+
+    private void stopGate1FieldCorrectnessTrace(String reason) {
+        if (!gate1FieldTraceActive) return;
+        recordGate1FieldCorrectnessEvent("TRACE_STOPPED_" + safeText(reason), true);
+        gate1FieldTraceActive = false;
+        persistGate1FieldCorrectnessTrace();
+        setLastAction("gate1_field_correctness_trace_stopped");
+        refreshUnifiedFieldTestStatus();
+    }
+
+    /** Transition-only Gate 1 trace; never called from the per-frame path. */
+    private void recordGate1FieldCorrectnessEvent(String event, boolean force) {
+        if (!gate1FieldTraceActive && !force) return;
+        try {
+            recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:EVENT_" + safeText(event),
+                "event_admitted", "capture_compact_transition_state");
+            JSONObject row = new JSONObject();
+            row.put("event", safeText(event));
+            row.put("timestampMillis", System.currentTimeMillis());
+            row.put("playActive", p63PlayModeActive);
+            row.put("requestedMode", unifiedFieldRequestedMode.name());
+            row.put("pendingMode", unifiedFieldPendingMode.name());
+            row.put("fieldStatus", unifiedFieldStatus);
+            row.put("candidateReady", modelViewer != null
+                && modelViewer.areUnifiedFieldInstancesReady());
+            row.put("sourceAssetReady", modelViewer != null
+                && modelViewer.getAsset() != null);
+            row.put("sourceAssetGeneration", modelViewer == null
+                ? 0L : modelViewer.getSourceAssetGeneration());
+            row.put("candidateAssetGeneration", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldAssetGeneration());
+            row.put("candidateCloneCreateCount", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldCloneCreateCount());
+            row.put("candidateOrdinalContractValid", modelViewer != null
+                && modelViewer.isUnifiedFieldPositionalContractValid());
+            row.put("candidateOrdinalContractReason", modelViewer == null
+                ? "VIEWER_MISSING"
+                : modelViewer.getUnifiedFieldPositionalContractReason());
+            row.put("collisionOwner", "SolumLandscapeHeightfield");
+            row.put("collisionOwnerAlive", p63PlayHeightfield != null);
+            row.put("playerGrounded", p63PlayGrounded);
+            row.put("characterEntity", p63PlayCharacterEntity);
+            if (unifiedFieldRuntime == null) {
+                row.put("runtime", JSONObject.NULL);
+            } else {
+                recordGate1CrashBreadcrumb(
+                    "GATE1_STAGE_ENTER:TRACE_SNAPSHOT_BEGIN",
+                    "compact_transition_state_captured",
+                    "correctnessTraceJson");
+                String runtimeTrace = unifiedFieldRuntime.correctnessTraceJson(
+                    p63PlayModeActive, "SolumLandscapeHeightfield",
+                    p63PlayHeightfield != null, p63PlayGrounded);
+                recordGate1CrashBreadcrumb(
+                    "GATE1_STAGE_ENTER:TRACE_SNAPSHOT_OK",
+                    "correctnessTraceJson", "parse_runtime_trace_json");
+                JSONObject runtime = new JSONObject(runtimeTrace);
+                recordGate1CrashBreadcrumb(
+                    "GATE1_STAGE_ENTER:TRACE_PARSE_OK",
+                    "parse_runtime_trace_json", "append_transition_event");
+                row.put("runtime", runtime);
+                JSONObject truth = runtime.optJSONObject("runtime");
+                if (truth != null && "NONE_OBSERVED".equals(
+                        gate1FieldFirstMismatchOwner)) {
+                    if (!truth.optBoolean("positionalMappingValidated", false)) {
+                        gate1FieldFirstMismatchOwner =
+                            "FIELD_POSITIONAL_JOIN_MISMATCH";
+                    } else if (truth.optLong(
+                            "sourceHiddenBeforeCandidateReady", 0L) != 0L) {
+                        gate1FieldFirstMismatchOwner =
+                            "FIELD_SOURCE_HIDE_BEFORE_CANDIDATE_READY";
+                    } else if (!"none".equals(truth.optString(
+                            "fallbackReason", "none"))) {
+                        gate1FieldFirstMismatchOwner = truth.optString(
+                            "fallbackReason", "UNKNOWN");
+                    }
+                }
+            }
+            gate1FieldTraceEvents.put(row);
+            recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:TRACE_PERSIST_BEGIN",
+                "transition_event_appended", "persist_transition_ring");
+            persistGate1FieldCorrectnessTrace();
+            recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:TRACE_PERSIST_OK",
+                "persist_transition_ring", "await_next_transition");
+        } catch (Exception error) {
+            unifiedFieldStatus = "GATE1_TRACE_FAILED_" + shortMessage(error);
+            recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:TRACE_FAILED_"
+                + error.getClass().getSimpleName(), gate1CrashStage,
+                "uncaught_or_fail_closed_diagnostics");
+        }
+    }
+
+    private void persistGate1FieldCorrectnessTrace() {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("schema", "solum.gate1_field_play_correctness/v1");
+            root.put("active", gate1FieldTraceActive);
+            root.put("eventCount", gate1FieldTraceEvents.length());
+            root.put("firstMismatchOwner", gate1FieldFirstMismatchOwner);
+            root.put("firstMismatchWorkUnitId", gate1FieldFirstMismatchWorkUnit);
+            root.put("events", gate1FieldTraceEvents);
+            gate1FieldTraceLatestJson = root.toString();
+            writeAtomicText(new File(getFilesDir(),
+                GATE1_FIELD_CORRECTNESS_TRACE_FILE), root.toString(2));
+            if (gate1FieldTraceStatusView != null) {
+                gate1FieldTraceStatusView.setText(
+                    "Gate1 trace: " + (gate1FieldTraceActive ? "ACTIVE" : "STOPPED")
+                    + " | events=" + gate1FieldTraceEvents.length()
+                    + "\nmode=" + unifiedFieldRequestedMode.name()
+                    + " | PLAY=" + p63PlayModeActive
+                    + "\nfirst=" + gate1FieldFirstMismatchOwner);
+            }
+        } catch (Exception error) {
+            unifiedFieldStatus = "GATE1_TRACE_PERSIST_FAILED_" + shortMessage(error);
+        }
+    }
+
+    private void startGate1CrashIsolation(String sequence) {
+        if (gate1CrashIsolationPending) {
+            Toast.makeText(this, "Gate1 " + gate1CrashSequence
+                + " ещё выполняется", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String next = sequence == null ? "UNKNOWN" : sequence;
+        if (!("C0".equals(next) || "C1".equals(next) || "C2".equals(next)
+                || "C3".equals(next) || "C4".equals(next))) return;
+        gate1CrashSequence = next;
+        gate1CrashIsolationPending = true;
+        gate1CrashIsolationStartTraceAfterField = "C3".equals(next);
+        gate1CrashIsolationStartPlayAfterField = "C4".equals(next);
+        gate1CrashIsolationDeadlineRealtime = SystemClock.elapsedRealtime() + 60_000L;
+        if (gate1FieldTraceActive) {
+            gate1FieldTraceActive = false;
+            persistGate1FieldCorrectnessTrace();
+        }
+        recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:" + next,
+            "isolation_case_selected", "apply_case_start_state");
+        if ("C0".equals(next) || "C2".equals(next)) {
+            boolean source = applyUnifiedFieldMode(
+                SolumUnifiedFieldRuntimeV1.Mode.SOURCE,
+                "gate1_isolation_" + next.toLowerCase(Locale.US));
+            if (!source) {
+                finishGate1CrashIsolation("SOURCE_APPLY_FAILED");
+                return;
+            }
+            if ("C2".equals(next)) startGate1FieldCorrectnessTrace();
+            beginGate1CrashIsolationIdleWindow();
+            return;
+        }
+        boolean requested = applyUnifiedFieldMode(
+            SolumUnifiedFieldRuntimeV1.Mode.FIELD,
+            "gate1_isolation_" + next.toLowerCase(Locale.US));
+        if (!requested) {
+            finishGate1CrashIsolation("FIELD_REQUEST_FAILED");
+            return;
+        }
+        gate1CrashIsolationPhase = "WAIT_FIELD_EFFECTIVE";
+        optimizationAutoHandler.postDelayed(gate1CrashIsolationPoll, 250L);
+    }
+
+    private void pollGate1CrashIsolation() {
+        if (!gate1CrashIsolationPending) return;
+        if ("IDLE_WINDOW".equals(gate1CrashIsolationPhase)) {
+            if (SystemClock.elapsedRealtime() >= gate1CrashIsolationDeadlineRealtime) {
+                finishGate1CrashIsolation("NO_CRASH_IDLE_WINDOW_COMPLETE");
+            } else {
+                optimizationAutoHandler.postDelayed(gate1CrashIsolationPoll, 250L);
+            }
+            return;
+        }
+        JSONObject field = buildGate1FieldEffectiveJson();
+        if (field.optBoolean("FIELD_EFFECTIVE", false)) {
+            recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:"
+                + gate1CrashSequence + "_FIELD_EFFECTIVE",
+                "field_native_execution_proven", gate1CrashIsolationStartTraceAfterField
+                    ? "start_gate1_trace" : gate1CrashIsolationStartPlayAfterField
+                        ? "enter_play" : "idle_window");
+            if (gate1CrashIsolationStartTraceAfterField) {
+                startGate1FieldCorrectnessTrace();
+            }
+            if (gate1CrashIsolationStartPlayAfterField) {
+                enterP63PlayMode();
+                if (!p63PlayModeActive) {
+                    finishGate1CrashIsolation("PLAY_ENTER_FAILED");
+                    return;
+                }
+            }
+            beginGate1CrashIsolationIdleWindow();
+            return;
+        }
+        if (SystemClock.elapsedRealtime() >= gate1CrashIsolationDeadlineRealtime) {
+            finishGate1CrashIsolation("FIELD_NOT_EFFECTIVE_TIMEOUT");
+            return;
+        }
+        optimizationAutoHandler.postDelayed(gate1CrashIsolationPoll, 250L);
+    }
+
+    private void beginGate1CrashIsolationIdleWindow() {
+        gate1CrashIsolationPhase = "IDLE_WINDOW";
+        gate1CrashIsolationDeadlineRealtime = SystemClock.elapsedRealtime() + 25_000L;
+        recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:"
+            + gate1CrashSequence + "_IDLE_WINDOW",
+            "case_state_applied", "wait_25_seconds_without_user_input");
+        optimizationAutoHandler.postDelayed(gate1CrashIsolationPoll, 250L);
+        Toast.makeText(this, "Gate1 " + gate1CrashSequence
+            + ": ничего не трогать 25 секунд", Toast.LENGTH_LONG).show();
+    }
+
+    private void finishGate1CrashIsolation(String status) {
+        if (!gate1CrashIsolationPending) return;
+        optimizationAutoHandler.removeCallbacks(gate1CrashIsolationPoll);
+        gate1CrashIsolationPending = false;
+        gate1CrashIsolationPhase = "IDLE";
+        if (gate1FieldTraceActive) stopGate1FieldCorrectnessTrace(
+            "isolation_" + gate1CrashSequence.toLowerCase(Locale.US));
+        recordGate1CrashBreadcrumb("GATE1_STAGE_ENTER:"
+            + gate1CrashSequence + "_COMPLETE_" + safeText(status),
+            "isolation_window_finished", "export_latest_diagnostics");
+        appendGate1CardinalLiveCapture(status);
+        exportRenderDebugZip();
+    }
+
+    private void appendGate1CardinalLiveCapture(String status) {
+        try {
+            JSONObject field = buildGate1FieldEffectiveJson();
+            JSONObject capture = new JSONObject();
+            capture.put("capture", ++sensusLiveToggleDebugSequence);
+            capture.put("timestampEpochMs", System.currentTimeMillis());
+            capture.put("action", "GATE1_" + gate1CrashSequence);
+            capture.put("captureStatus", safeText(status));
+            capture.put("settle", "SETTLED_25_SECONDS");
+            capture.put("requestedMode", unifiedFieldRequestedMode.name());
+            capture.put("actualMode", field.optString("FIELD_ACTUAL_MODE", "UNKNOWN"));
+            capture.put("fieldEffective", field.optBoolean("FIELD_EFFECTIVE", false));
+            capture.put("SOURCE", field.optLong("SOURCE_CURRENT", 0L));
+            capture.put("MID_HQ", field.optLong("FIELD_CURRENT", 0L));
+            capture.put("SKIP", field.optLong("NONE", 0L));
+            capture.put("materialSOURCE", field.optLong("sourceCommands", 0L));
+            capture.put("materialMID_HQ", field.optLong("fieldCommands", 0L));
+            capture.put("candidateCommands",
+                field.optLong("cardinalCandidateCommands", 0L));
+            capture.put("emittedCommands",
+                field.optLong("cardinalEmittedCommands", 0L));
+            capture.put("duplicateExecution",
+                field.optLong("duplicateExecution", 0L));
+            capture.put("fieldReadback", field);
+            while (cardinalLiveDebugHistory.length()
+                    >= CARDINAL_LIVE_DEBUG_HISTORY_LIMIT) {
+                cardinalLiveDebugHistory.remove(0);
+            }
+            cardinalLiveDebugHistory.put(capture);
+            persistCardinalLiveDebug(true);
+        } catch (Throwable error) {
+            sensusLiveToggleDebugExportStatus = "GATE1_CARDINAL_CAPTURE_FAILED_"
+                + shortMessage(error);
+        }
+    }
+
+    private boolean prepareGate0OptimizationResidency(String trigger) {
+        if (modelViewer == null || modelViewer.getAsset() == null) {
+            gate0SourceStatus = "RESIDENCY_FAILED_SOURCE_ASSET_MISSING";
+            return false;
+        }
+        try {
+            // The exact Meadow stage is about 150 MiB. Begin its shared FIELD asset while the
+            // vegetation renderer is still SOURCE-only. ensureUnifiedFieldRuntimeReady() admits
+            // the 700 vegetation candidates only on a later frame after this asset is ready and
+            // its glTF source data / method-local direct buffer are no longer in the same peak.
+            if (modelViewer.getUnifiedFieldResidentCount() == 0) {
+                recordGate1CrashBreadcrumb("SOURCE_BEFORE_FIELD",
+                    "source_asset_ready", "FIELD_CREATE_BEGIN");
+                ByteBuffer glb;
+                if (p63StageActive && p63ActiveStageAssetPath != null
+                        && !"none".equals(p63ActiveStageAssetPath)) {
+                    glb = readAssetBuffer(p63ActiveStageAssetPath);
+                } else if (modelPath != null
+                        && modelPath.toLowerCase(Locale.US).endsWith(".glb")) {
+                    glb = readFile(new File(modelPath));
+                } else {
+                    return rollbackFailedGate0OptimizationResidency(
+                        "RESIDENCY_UNSUPPORTED_EXTERNAL_GLTF");
+                }
+                gate0FieldInitCalls++;
+                String candidateSha256 = sha256(glb.duplicate());
+                if (fieldAssetEligibilityDeferred) {
+                    fieldAssetEligibilityJson =
+                        SolumFieldRepresentationPolicyV1.inspectGlb(
+                            glb.duplicate(), true).toString();
+                    fieldAssetEligibilityDeferred = false;
+                    JSONObject eligibility = new JSONObject(fieldAssetEligibilityJson);
+                    if (eligibility.optJSONArray("entries") == null) {
+                        return rollbackFailedGate0OptimizationResidency(
+                            "RESIDENCY_FIELD_CAPABILITY_INSPECTION_FAILED_"
+                                + eligibility.optString("reason", "NO_ENTRIES"));
+                    }
+                }
+                recordGate1CrashBreadcrumb("FIELD_CREATE_BEGIN",
+                    "candidate_glb_opened", "beginUnifiedFieldInstanceLoad");
+                if (!modelViewer.beginUnifiedFieldInstanceLoad(
+                        glb, p63ActiveStageSha256, candidateSha256)) {
+                    return rollbackFailedGate0OptimizationResidency(
+                        "RESIDENCY_FIELD_CREATE_FAILED_"
+                            + modelViewer.getUnifiedFieldLifecycleStatus());
+                }
+                recordGate1CrashBreadcrumb("FIELD_CREATE_OK",
+                    "beginUnifiedFieldInstanceLoad", "await_candidate_residency");
+            }
+            optimizationCandidateRuntimeRequested = true;
+            gate0SourceStatus = modelViewer.areUnifiedFieldInstancesReady()
+                ? "RESIDENCY_FIELD_ASSET_READY_WAITING_VEGETATION_" + safeText(trigger)
+                : "RESIDENCY_LOADING_FIELD_ASSET_" + safeText(trigger);
+            return true;
+        } catch (Throwable error) {
+            return rollbackFailedGate0OptimizationResidency(
+                "RESIDENCY_FAILED_" + shortMessage(error));
+        }
+    }
+
+    private boolean rollbackFailedGate0OptimizationResidency(String owner) {
+        String firstOwner = safeText(owner);
+        boolean sourceClean = applyGate0SourceMode(
+            Gate0SourceMode.SOURCE_CLEAN, "residency_failure_rollback");
+        gate0SourceStatus = firstOwner + (sourceClean
+            ? "_SOURCE_CLEAN_ROLLBACK"
+            : "_SOURCE_CLEAN_ROLLBACK_FAILED");
+        unifiedFieldStatus = "BLOCKED_RESIDENCY_OWNER_" + gate0SourceStatus;
+        if ("NONE_OBSERVED".equals(gate1FieldFirstMismatchOwner)) {
+            gate1FieldFirstMismatchOwner = firstOwner;
+        }
+        recordGate1FieldCorrectnessEvent(
+            "RESIDENCY_ROLLBACK_" + (sourceClean ? "PASS" : "FAIL"), true);
+        publishPremiumGrassRuntimeReceipt("GATE1_RESIDENCY_BLOCKED", null);
+        // A truncated Toast is not blocker evidence.  Every failed create refreshes the one
+        // canonical latest ZIP with the bounded structural diff retained by the viewer.
+        boolean blockerExported = exportRenderDebugZip();
+        if (!blockerExported) {
+            unifiedFieldStatus += "_DIAGNOSTICS_EXPORT_FAILED";
+        }
+        if (performanceProbePackStartPending) {
+            performanceProbePackStartPending = false;
+            performanceProbePackStartRequestedPresentedFrame = -1L;
+            performanceProbePackStatus = unifiedFieldStatus;
+            updatePerformanceProbePackButton();
+        }
+        refreshUnifiedFieldTestStatus();
+        refreshUiNow();
+        return false;
+    }
+
+    private boolean applyGate0SourceMode(Gate0SourceMode requested, String trigger) {
+        Gate0SourceMode next = requested == null
+            ? Gate0SourceMode.SOURCE_CLEAN : requested;
+        try {
+            if (next == Gate0SourceMode.SOURCE_CLEAN
+                    || next == Gate0SourceMode.SOURCE_RESTORED_CLEAN) {
+                boolean hadCandidates = optimizationCandidateRuntimeRequested
+                    || unifiedFieldRuntime != null
+                    || modelViewer != null
+                        && modelViewer.getUnifiedFieldResidentCount() > 0
+                    || premiumGrassRenderer != null
+                        && premiumGrassRenderer.areOptimizationCandidatesEnabled();
+                releaseUnifiedFieldRuntime();
+                optimizationCandidateRuntimeRequested = false;
+                if (premiumGrassRenderer == null || !premiumGrassRenderer.isReady()
+                        || premiumGrassRenderer.areOptimizationCandidatesEnabled()) {
+                    syncPremiumGrassForScene();
+                }
+                gate0SourceMode = hadCandidates
+                    ? Gate0SourceMode.SOURCE_RESTORED_CLEAN
+                    : Gate0SourceMode.SOURCE_CLEAN;
+                gate0SourceStatus = hadCandidates
+                    ? "SOURCE_RESTORED_CLEAN_RELEASE_COMPLETE"
+                    : "SOURCE_CLEAN_NEVER_INITIALIZED";
+                unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+                unifiedFieldStatus = gate0SourceStatus;
+                refreshUnifiedFieldTestStatus();
+                refreshGate0SourceForensicsStatus();
+                return sourceCleanContractReady();
+            }
+            gate0SourceMode = next;
+            if (!prepareGate0OptimizationResidency(trigger)) {
+                refreshGate0SourceForensicsStatus();
+                return false;
+            }
+            if (!ensureUnifiedFieldRuntimeReady()) {
+                gate0SourceStatus = "WAITING_FOR_RESIDENT_LOAD";
+                refreshGate0SourceForensicsStatus();
+                return true;
+            }
+            unifiedFieldRuntime.setMode(
+                SolumUnifiedFieldRuntimeV1.Mode.SOURCE, "gate0_" + safeText(trigger));
+            unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            unifiedFieldStatus = next.name();
+            gate0SourceStatus = next.name() + "_READY";
+            refreshUnifiedFieldTestStatus();
+            refreshGate0SourceForensicsStatus();
+            return true;
+        } catch (Throwable error) {
+            gate0SourceStatus = "MODE_FAILED_" + shortMessage(error);
+            refreshGate0SourceForensicsStatus();
+            return false;
+        }
+    }
+
+    private boolean sourceCleanContractReady() {
+        return !optimizationCandidateRuntimeRequested
+            && unifiedFieldRuntime == null
+            && scenexusProviderLoadResult == null
+            && !scenexusProviderLoadAttempted
+            && modelViewer != null
+            && modelViewer.getUnifiedFieldResidentCount() == 0
+            && premiumGrassRenderer != null
+            && premiumGrassRenderer.isReady()
+            && !premiumGrassRenderer.areOptimizationCandidatesEnabled()
+            && premiumGrassRenderer.getOptimizationCandidateResidentCount() == 0;
+    }
+
+    private File gate0FreshCaptureFile(int ordinal) {
+        return new File(getFilesDir(), "solum_gate0_fresh_source_" + ordinal + ".json");
+    }
+
+    private void startGate0SourceForensics() {
+        if (oneTapPerformanceCapture.isActive() || performanceProbePack.isActive()
+                || optimizationAutoProfile.isActive()
+                || materionFormaMainColorProfile.isActive()
+                || shadowHistoryProfile.isActive()
+                || cosmoforgeVisibilityProfile.isActive()
+                || caelionCloudWorldStateProfile.isActive()
+                || renderOptimizationBenchmark.isActive()
+                || tesseraDeviceProofBenchmark.isActive()) {
+            gate0SourceStatus = "BLOCKED_OTHER_CAPTURE_ACTIVE";
+            refreshGate0SourceForensicsStatus();
+            return;
+        }
+        if (modelViewer == null || premiumGrassRenderer == null
+                || !premiumGrassRenderer.isReady()) {
+            gate0SourceStatus = "BLOCKED_MEADOW_NOT_READY";
+            refreshGate0SourceForensicsStatus();
+            return;
+        }
+        try {
+            String buildId = solumBuildIdentity().getBuildId();
+            SharedPreferences prefs = getSharedPreferences(GATE0_PREFS, MODE_PRIVATE);
+            String savedBuild = prefs.getString("buildId", "");
+            if (!buildId.equals(savedBuild)) {
+                prefs.edit().clear().putString("buildId", buildId).commit();
+                for (int i = 1; i <= 3; i++) {
+                    File file = gate0FreshCaptureFile(i);
+                    if (file.isFile() && !file.delete()) {
+                        gate0SourceStatus = "BLOCKED_OLD_FRESH_CAPTURE_DELETE_" + i;
+                        refreshGate0SourceForensicsStatus();
+                        return;
+                    }
+                }
+            }
+            int completedFresh = prefs.getInt("freshCompleted", 0);
+            if (completedFresh >= 3) {
+                gate0SourceStatus = "COMPLETE_ALREADY_EXPORT_OR_CLEAR_APP_DATA_TO_RERUN";
+                refreshGate0SourceForensicsStatus();
+                return;
+            }
+            String priorProcess = prefs.getString("lastProcessNonce", "");
+            if (completedFresh > 0 && gate0ProcessNonce.equals(priorProcess)) {
+                gate0SourceStatus = "FRESH_PROCESS_REQUIRED_CLOSE_AND_RELAUNCH";
+                refreshGate0SourceForensicsStatus();
+                Toast.makeText(this, "Нужен новый процесс: полностью закройте и запустите SOLUM",
+                    Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!applyGate0SourceMode(Gate0SourceMode.SOURCE_CLEAN,
+                    "gate0_fresh_preflight") || !sourceCleanContractReady()) {
+                gate0SourceStatus = "BLOCKED_SOURCE_CLEAN_ZERO_CONTRACT";
+                refreshGate0SourceForensicsStatus();
+                return;
+            }
+            modelViewer.getView().getLastDynamicResolutionScale(oneTapActualDynamicScale);
+            float scaleX = oneTapActualDynamicScale[0];
+            float scaleY = oneTapActualDynamicScale[1];
+            if (!Float.isFinite(scaleX) || !Float.isFinite(scaleY)
+                    || scaleX < 0.5f || scaleX > 1.0f
+                    || Math.abs(scaleX - scaleY) > 0.001f) {
+                gate0SourceStatus = "BLOCKED_RENDER_SCALE_READBACK_"
+                    + scaleX + "x" + scaleY;
+                refreshGate0SourceForensicsStatus();
+                return;
+            }
+            if (!beginCeilingOracleBenchmarkIsolation(scaleX)) {
+                gate0SourceStatus = "BLOCKED_BENCHMARK_ISOLATION";
+                refreshGate0SourceForensicsStatus();
+                return;
+            }
+            performanceProbePackSavedTime =
+                p63EnvironmentController.getTimeSystem().getTime();
+            performanceProbePackSavedTimePaused =
+                p63EnvironmentController.getTimeSystem().isPaused();
+            p63EnvironmentController.setTimePaused(true);
+            String priorFresh1 = completedFresh >= 1 && gate0FreshCaptureFile(1).isFile()
+                ? readText(gate0FreshCaptureFile(1)) : "";
+            String priorFresh2 = completedFresh >= 2 && gate0FreshCaptureFile(2).isFile()
+                ? readText(gate0FreshCaptureFile(2)) : "";
+            gate0SourceForensics.start(completedFresh + 1,
+                buildId + "_" + reportTimestamp(), priorFresh1, priorFresh2);
+            gate0SourceForensicsCapturePending = true;
+            gate0SourceForensicsSettlePresentedFrames = 0;
+            gate0SourceStatus = "SETTLING_" + gate0SourceForensics.currentStage().name();
+            refreshGate0SourceForensicsStatus();
+            Toast.makeText(this, "Gate 0: не трогайте сцену до сообщения",
+                Toast.LENGTH_LONG).show();
+        } catch (Throwable error) {
+            abortGate0SourceForensics("start_" + shortMessage(error));
+        }
+    }
+
+    private boolean gate0StageReady(SolumGate0SourceForensicsV1.Stage stage) {
+        if (stage == null) return false;
+        switch (stage) {
+            case FRESH_SOURCE_1:
+            case FRESH_SOURCE_2:
+            case FRESH_SOURCE_3:
+            case SOURCE_CLEAN_A0:
+            case SOURCE_RESTORED_CLEAN_A1:
+                return sourceCleanContractReady();
+            case SOURCE_RESIDENT_DORMANT:
+            case SOURCE_RUNTIME_SYNC:
+                return optimizationCandidateRuntimeRequested
+                    && unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()
+                    && unifiedFieldRuntime.actualMode()
+                        == SolumUnifiedFieldRuntimeV1.Mode.SOURCE
+                    && modelViewer != null
+                    && modelViewer.getUnifiedFieldResidentCount() == 2
+                    && premiumGrassRenderer != null
+                    && premiumGrassRenderer.areOptimizationCandidatesEnabled();
+            default:
+                return false;
+        }
+    }
+
+    private void advanceGate0SourceForensics(boolean framePresented) {
+        if (!gate0SourceForensicsCapturePending || !gate0SourceForensics.isActive()
+                || !framePresented || oneTapPerformanceCapture.isActive()) return;
+        SolumGate0SourceForensicsV1.Stage stage = gate0SourceForensics.currentStage();
+        if (!gate0StageReady(stage)) {
+            if (++gate0SourceForensicsSettlePresentedFrames > 180) {
+                abortGate0SourceForensics("stage_not_ready_"
+                    + (stage == null ? "missing" : stage.name()));
+            }
+            return;
+        }
+        gate0SourceForensicsSettlePresentedFrames++;
+        if (gate0SourceForensicsSettlePresentedFrames < 20) return;
+        gate0SourceForensicsCapturePending = false;
+        startGate0SourceForensicsCapture(stage);
+    }
+
+    private void startGate0SourceForensicsCapture(
+            SolumGate0SourceForensicsV1.Stage stage) {
+        if (stage == null || oneTapPerformanceCapture.isActive()) {
+            abortGate0SourceForensics("capture_start_invalid");
+            return;
+        }
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.setPerformanceMarkersEnabled(true);
+        }
+        oneTapNamedTraceMarkersEnabled = true;
+        long nowNs = System.nanoTime();
+        SolumOneTapPerformanceCapture.SystemSnapshot gate0StartSystem =
+            buildOneTapSystemSnapshot();
+        gate0LastPssKb = gate0StartSystem.processPssKb;
+        gate0LastNativeHeapBytes = gate0StartSystem.nativeHeapAllocatedBytes;
+        oneTapPerformanceCapture.start(
+            gate0SourceForensics.sessionId() + "_" + stage.name(),
+            nowNs,
+            buildOneTapContextSnapshot(),
+            buildOneTapCounterSnapshot(),
+            gate0StartSystem,
+            SolumOneTapPerformanceCapture.GATE0_SOURCE_FORENSIC_CAPTURE_MODE,
+            SolumGate0SourceForensicsV1.WARMUP_NANOS,
+            SolumGate0SourceForensicsV1.MEASUREMENT_NANOS);
+        oneTapLastSystemSampleNs = nowNs;
+        oneTapFilamentGpuProfilerStarted = false;
+        oneTapFilamentGpuProfilerAttempted = false;
+        gate0SourceStatus = "MEASURING_" + stage.name();
+        refreshGate0SourceForensicsStatus();
+    }
+
+    private String appendGate0SourceTruth(String raw,
+            SolumGate0SourceForensicsV1.Stage stage) {
+        try {
+            JSONObject root = new JSONObject(raw == null ? "{}" : raw);
+            JSONObject truth = new JSONObject();
+            truth.put("stage", stage == null ? "UNKNOWN" : stage.name());
+            truth.put("mode", gate0SourceMode.name());
+            truth.put("sourceCleanContractReady", sourceCleanContractReady());
+            truth.put("optimizationRuntimeRequested", optimizationCandidateRuntimeRequested);
+            truth.put("fieldLifecycle", modelViewer == null ? "NO_VIEWER"
+                : modelViewer.getUnifiedFieldLifecycleStatus());
+            truth.put("fieldResidentCount", modelViewer == null ? 0
+                : modelViewer.getUnifiedFieldResidentCount());
+            truth.put("fieldCloneCreateCount", modelViewer == null ? 0L
+                : modelViewer.getUnifiedFieldCloneCreateCount());
+            truth.put("candidateResidentCount", premiumGrassRenderer == null ? 0
+                : premiumGrassRenderer.getOptimizationCandidateResidentCount());
+            truth.put("vegetationCandidatesEnabled", premiumGrassRenderer != null
+                && premiumGrassRenderer.areOptimizationCandidatesEnabled());
+            truth.put("scenexusResident", scenexusProviderLoadResult != null);
+            truth.put("scenexusMappedBytes", scenexusProviderLoadResult != null
+                    && scenexusProviderLoadResult.ready()
+                ? scenexusProviderLoadResult.provider.mappedPackageBytes() : 0L);
+            truth.put("scenexusLoadCount", scenexusProviderLoadCount);
+            truth.put("fieldRuntime", unifiedFieldRuntime == null
+                ? JSONObject.NULL : new JSONObject(unifiedFieldRuntime.snapshot().toJson()));
+            truth.put("processNonce", gate0ProcessNonce);
+            truth.put("diagnosticHeavyOpsDuringBracket",
+                gate0DiagnosticHeavyOpsDuringBracket);
+            root.put("gate0SourceForensics", truth);
+            return root.toString();
+        } catch (Throwable error) {
+            return raw == null ? "{}" : raw;
+        }
+    }
+
+    private boolean applyNextGate0Stage(SolumGate0SourceForensicsV1.Stage stage) {
+        if (stage == null) return false;
+        switch (stage) {
+            case SOURCE_CLEAN_A0:
+                return applyGate0SourceMode(Gate0SourceMode.SOURCE_CLEAN,
+                    "gate0_a0");
+            case SOURCE_RESIDENT_DORMANT:
+                return applyGate0SourceMode(Gate0SourceMode.SOURCE_RESIDENT_DORMANT,
+                    "gate0_resident");
+            case SOURCE_RUNTIME_SYNC:
+                return applyGate0SourceMode(Gate0SourceMode.SOURCE_RUNTIME_SYNC,
+                    "gate0_sync");
+            case SOURCE_RESTORED_CLEAN_A1:
+                return applyGate0SourceMode(Gate0SourceMode.SOURCE_RESTORED_CLEAN,
+                    "gate0_restored");
+            default:
+                return sourceCleanContractReady();
+        }
+    }
+
+    private void finishGate0SourceForensicsCapture() {
+        SolumGate0SourceForensicsV1.Stage completed =
+            gate0SourceForensics.currentStage();
+        String raw = appendGate0SourceTruth(oneTapPerformanceLatestJson, completed);
+        boolean finalCapture;
+        try {
+            finalCapture = gate0SourceForensics.record(raw);
+        } catch (Throwable error) {
+            abortGate0SourceForensics("record_" + shortMessage(error));
+            return;
+        }
+        if (completed == SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_1
+                || completed == SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_2
+                || completed == SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_3) {
+            int ordinal = completed == SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_1
+                ? 1 : completed == SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_2 ? 2 : 3;
+            try {
+                writeAtomicText(gate0FreshCaptureFile(ordinal), raw);
+                getSharedPreferences(GATE0_PREFS, MODE_PRIVATE).edit()
+                    .putString("buildId", solumBuildIdentity().getBuildId())
+                    .putInt("freshCompleted", ordinal)
+                    .putString("lastProcessNonce", gate0ProcessNonce)
+                    .commit();
+            } catch (Throwable error) {
+                abortGate0SourceForensics("fresh_persist_" + shortMessage(error));
+                return;
+            }
+        }
+        if (gate0SourceForensics.waitingForFreshProcess()) {
+            restoreGate0MeasurementState();
+            gate0SourceForensicsLatestJson = gate0SourceForensics.toJson();
+            gate0SourceForensicsLatestSummary = gate0SourceForensics.toSummary();
+            gate0SourceStatus = gate0SourceForensics.status();
+            refreshGate0SourceForensicsStatus();
+            Toast.makeText(this,
+                "Fresh SOURCE сохранён. Полностью закройте SOLUM и запустите снова.",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!finalCapture) {
+            SolumGate0SourceForensicsV1.Stage next = gate0SourceForensics.currentStage();
+            if (!applyNextGate0Stage(next)) {
+                abortGate0SourceForensics("next_stage_apply_"
+                    + (next == null ? "missing" : next.name()));
+                return;
+            }
+            gate0SourceForensicsCapturePending = true;
+            gate0SourceForensicsSettlePresentedFrames = 0;
+            gate0SourceStatus = "SETTLING_" + next.name();
+            refreshGate0SourceForensicsStatus();
+            return;
+        }
+        boolean restored = sourceCleanContractReady();
+        gate0SourceForensics.markRestored(restored);
+        restoreGate0MeasurementState();
+        gate0SourceForensicsLatestJson = gate0SourceForensics.toJson();
+        gate0SourceForensicsLatestSummary = gate0SourceForensics.toSummary();
+        gate0SourceStatus = restored
+            ? "COMPLETE_SOURCE_RESTORED_EXPORTING"
+            : "COMPLETE_SOURCE_RESTORE_FAILED_EXPORTING";
+        exportGate0SourceForensics();
+        refreshGate0SourceForensicsStatus();
+    }
+
+    private void restoreGate0MeasurementState() {
+        try {
+            if (p63EnvironmentController != null) {
+                p63EnvironmentController.setTime(performanceProbePackSavedTime);
+                p63EnvironmentController.setTimePaused(performanceProbePackSavedTimePaused);
+            }
+        } catch (Throwable ignored) { }
+        restoreOptimizationBenchmarkIsolation();
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.setPerformanceMarkersEnabled(false);
+        }
+    }
+
+    private void abortGate0SourceForensics(String reason) {
+        gate0SourceForensicsCapturePending = false;
+        if (oneTapPerformanceCapture.isActive()) {
+            oneTapPerformanceCapture.cancel(reason);
+        }
+        if (modelViewer != null && oneTapFilamentGpuProfilerStarted) {
+            modelViewer.stopFilamentGpuProfiler();
+        }
+        oneTapFilamentGpuProfilerStarted = false;
+        gate0SourceForensics.cancel(reason);
+        applyGate0SourceMode(Gate0SourceMode.SOURCE_CLEAN, "gate0_abort");
+        restoreGate0MeasurementState();
+        gate0SourceStatus = gate0SourceForensics.status();
+        gate0SourceForensicsLatestJson = gate0SourceForensics.toJson();
+        gate0SourceForensicsLatestSummary = gate0SourceForensics.toSummary();
+        refreshGate0SourceForensicsStatus();
+    }
+
+    private void refreshGate0SourceForensicsStatus() {
+        if (gate0SourceForensicsStatusView == null) return;
+        long syncCalls = gate0ReleasedFieldSyncCalls
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.transformSyncCalls());
+        gate0SourceForensicsStatusView.setText(
+            "Mode: " + gate0SourceMode.name()
+                + "\nStatus: " + gate0SourceStatus
+                + "\nSOURCE_CLEAN: " + sourceCleanContractReady()
+                + " · FPS " + oneDecimal(honestPresentedFps)
+                + "\nField init/clones/residents: " + gate0FieldInitCalls + "/"
+                + (modelViewer == null ? 0 : modelViewer.getUnifiedFieldCloneCreateCount())
+                + "/" + (modelViewer == null ? 0
+                    : modelViewer.getUnifiedFieldResidentCount())
+                + "\nSync calls: " + syncCalls
+                + " · candidate residents: " + (premiumGrassRenderer == null ? 0
+                    : premiumGrassRenderer.getOptimizationCandidateResidentCount())
+                + "\nSensus/Tessera calls: "
+                + (gate0ReleasedFieldSelectorCalls
+                    + (unifiedFieldRuntime == null ? 0L
+                        : unifiedFieldRuntime.selectorCalls())) + "/"
+                + (gate0ReleasedTesseraCalls
+                    + (unifiedFieldRuntime == null ? 0L
+                        : unifiedFieldRuntime.tesseraObserveCalls()))
+                + "\nPSS/native heap: " + gate0LastPssKb + " KiB/"
+                + gate0LastNativeHeapBytes + " bytes"
+                + "\nScenexus resident/mapped: "
+                + (scenexusProviderLoadResult != null) + "/"
+                + (scenexusProviderLoadResult != null
+                        && scenexusProviderLoadResult.ready()
+                    ? scenexusProviderLoadResult.provider.mappedPackageBytes() : 0L)
+                + "\nProcess: " + gate0ProcessNonce);
+    }
+
+    private boolean exportGate0SourceForensics() {
+        try {
+            if (gate0SourceForensicsLatestJson == null
+                    || gate0SourceForensicsLatestJson.isEmpty()) {
+                gate0SourceForensicsLatestJson = gate0SourceForensics.toJson();
+                gate0SourceForensicsLatestSummary = gate0SourceForensics.toSummary();
+            }
+            byte[] report = buildGate0ResultText().getBytes(
+                java.nio.charset.StandardCharsets.UTF_8);
+            DiagnosticsZipExport text = writeSharedDownloadArtifact(
+                SENSUS_FOLIAGE_DOWNLOAD_RELATIVE_DIR,
+                SENSUS_FOLIAGE_DOWNLOAD_VISIBLE_ROOT,
+                GATE0_RESULT_NAME, "text/plain", report);
+            boolean zip = exportRenderDebugZip();
+            gate0SourceForensicsReportPath = text.visiblePath;
+            gate0SourceStatus = (zip ? "EXPORTED_ZIP_AND_RESULT" : "EXPORTED_RESULT_ZIP_FAILED")
+                + "_" + gate0SourceForensics.status();
+            return zip;
+        } catch (Throwable error) {
+            gate0SourceStatus = "EXPORT_FAILED_" + shortMessage(error);
+            return false;
+        }
+    }
+
+    private String buildGate0ResultText() {
+        String pending = "PENDING_DEVICE_CAPTURE";
+        String freshFps = gate0StageValue(
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_1, "presentedFps");
+        return "OWNER VIEW\n"
+            + "WHAT WE WANTED=SOURCE_CLEAN with zero hidden Field/Sensus/Tessera cost\n"
+            + "WHY SOURCE WAS NOT CLEAN=eager glTF/Scenexus/candidate residency plus unconditional Field transform/bone sync while SOURCE was selected\n"
+            + "WHAT WAS CHANGED=lazy separately destroyable candidate asset; lazy Scenexus; SOURCE-only vegetation initialization; isolated DORMANT/SYNC stages; bounded >=60-sample forensic ladder\n"
+            + "WHAT IS NOW ZERO IN SOURCE_CLEAN=host lifecycle contract PASS; device capture-local zero proof pending/computed below\n"
+            + "WHAT STILL REMAINS=three fresh device processes, contamination ladder, visual parity and ranked remaining GPU/Main Color owner\n\n"
+            + "BUILD:\nbranch=" + solumBuildIdentity().getBranch()
+            + "\nHEAD=" + solumBuildIdentity().getCommit()
+            + "\nBuild_ID=" + solumBuildIdentity().getBuildId()
+            + "\nAPK_SHA256=" + solumBuildIdentity().requireInstalledApkSha256()
+            + "\nFilament=" + CARDINAL_FILAMENT_VERSION
+            + "\nFilament_build=NO\n\n"
+            + "FRESH PROCESS:\n"
+            + "FRESH_SOURCE_1_FPS=" + freshFps + "\n"
+            + "FRESH_SOURCE_2_FPS=" + gate0StageValue(
+                SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_2, "presentedFps") + "\n"
+            + "FRESH_SOURCE_3_FPS=" + gate0StageValue(
+                SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_3, "presentedFps") + "\n"
+            + "FRESH_MAX_DRIFT_PERCENT=" + gate0FreshDrift() + "\n\n"
+            + "FRESH_SOURCE_GPU=" + gate0FreshGpu("FRAME") + "\n"
+            + "FRESH_SOURCE_MAIN_COLOR=" + gate0FreshGpu("MAIN_COLOR") + "\n"
+            + "FRESH_SOURCE_STRUCTURE=" + gate0FreshGpu("STRUCTURE") + "\n"
+            + "FRESH_SOURCE_SHADOW=" + gate0FreshGpu("SHADOW") + "\n"
+            + "FRESH_SOURCE_CLOUD=" + gate0FreshGpu("CLOUD") + "\n\n"
+            + "CONTAMINATION LADDER:\n"
+            + "SOURCE_CLEAN_A0_FPS=" + gate0StageValue(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0, "presentedFps") + "\n"
+            + "SOURCE_RESIDENT_DORMANT_FPS=" + gate0StageValue(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESIDENT_DORMANT,
+                "presentedFps") + "\n"
+            + "SOURCE_RUNTIME_SYNC_FPS=" + gate0StageValue(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RUNTIME_SYNC,
+                "presentedFps") + "\n"
+            + "SOURCE_RESTORED_CLEAN_A1_FPS=" + gate0StageValue(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESTORED_CLEAN_A1,
+                "presentedFps") + "\n"
+            + "A0_A1_DRIFT_PERCENT=" + gate0A0A1Drift() + "\n\n"
+            + "SOURCE CLEAN ZERO CONTRACT:\n"
+            + "fieldInitCalls=" + gate0CleanCounter("gate0FieldInitCalls") + "\n"
+            + "fieldCloneCreateCount=" + gate0CleanCounter(
+                "gate0FieldCloneCreateCount") + "\n"
+            + "fieldResidentCount=" + gate0CleanTruth("fieldResidentCount") + "\n"
+            + "fieldSyncCalls=" + gate0CleanCounter("gate0FieldSyncCalls") + "\n"
+            + "fieldTransformWrites=" + gate0CleanCounter(
+                "gate0FieldTransformWrites") + "\n"
+            + "fieldBoneUpdateCalls=" + gate0CleanCounter(
+                "gate0FieldBoneUpdateCalls") + "\n"
+            + "sensusCalls=" + gate0CleanCounter("gate0FieldSelectorCalls") + "\n"
+            + "sensusWorkUnitsVisited=" + gate0CleanCounter(
+                "gate0SensusWorkUnitsVisited") + "\n"
+            + "sensusOcclusionCalls=" + gate0CleanCounter(
+                "gate0SensusOcclusionCalls") + "\n"
+            + "tesseraCalls=" + gate0CleanCounter("gate0TesseraCalls") + "\n"
+            + "tesseraHistoryAllocCount=" + (gate0AllCleanContracts()
+                ? "0_APP_RUNTIME_ABSENT" : pending) + "\n"
+            + "tesseraHistoryUpdateCount=" + (gate0AllCleanContracts()
+                ? "0_APP_RUNTIME_ABSENT" : pending) + "\n"
+            + "candidateJniCalls=" + gate0CleanCounter("gate0CandidateJniCalls") + "\n"
+            + "diagnosticHeavyOpsDuringBracket=" + gate0CleanCounter(
+                "gate0DiagnosticHeavyOps") + "\n\n"
+            + "MEMORY:\n"
+            + "SOURCE_CLEAN_PSS=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0,
+                "sampledPeakProcessPssKb") + "\n"
+            + "RESIDENT_DORMANT_PSS=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESIDENT_DORMANT,
+                "sampledPeakProcessPssKb") + "\n"
+            + "RUNTIME_SYNC_PSS=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RUNTIME_SYNC,
+                "sampledPeakProcessPssKb") + "\n"
+            + "RESTORED_PSS=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESTORED_CLEAN_A1,
+                "sampledPeakProcessPssKb") + "\n\n"
+            + "SOURCE_CLEAN_NATIVE_HEAP=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0,
+                "sampledPeakNativeHeapAllocatedBytes") + "\n"
+            + "RESIDENT_DORMANT_NATIVE_HEAP=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESIDENT_DORMANT,
+                "sampledPeakNativeHeapAllocatedBytes") + "\n"
+            + "RUNTIME_SYNC_NATIVE_HEAP=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RUNTIME_SYNC,
+                "sampledPeakNativeHeapAllocatedBytes") + "\n"
+            + "RESTORED_NATIVE_HEAP=" + gate0StageSystem(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESTORED_CLEAN_A1,
+                "sampledPeakNativeHeapAllocatedBytes") + "\n\n"
+            + "CPU:\nSOURCE_CLEAN_candidate_cpu=" + gate0StageCandidateCpu(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0) + "\n"
+            + "RESIDENT_DORMANT_candidate_cpu=" + gate0StageCandidateCpu(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESIDENT_DORMANT) + "\n"
+            + "RUNTIME_SYNC_candidate_cpu=" + gate0StageCandidateCpu(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RUNTIME_SYNC) + "\n"
+            + "RESTORED_candidate_cpu=" + gate0StageCandidateCpu(
+                SolumGate0SourceForensicsV1.Stage.SOURCE_RESTORED_CLEAN_A1) + "\n\n"
+            + "GPU/CONTEXT:\nrenderScale=" + gate0ContextValue("renderScale")
+            + "\ninternalResolution=" + gate0ContextValue("internalResolution")
+            + "\ncameraHash=" + gate0ContextValue("cameraHash")
+            + "\nrouteHash=" + gate0ContextValue("routeHash")
+            + "\nthermal=" + gate0ContextValue("thermal")
+            + "\ngpuClock=UNKNOWN\ngpuClockStatus=UNAVAILABLE_TARGET_API\n\n"
+            + "ROOT CAUSE:\n"
+            + "SOURCE_CONTAMINATION_OWNER_1=SolumFilamentFrameViewer eager shared glTF candidate instances\n"
+            + "SOURCE_CONTAMINATION_OWNER_2=FilamentGlbPreviewActivity unconditional runtime ensure/transform/bone loop\n"
+            + "SOURCE_CONTAMINATION_OWNER_3=SolumPremiumGrassRenderer plus Scenexus eager candidate residency\n\n"
+            + "EXACT_PERFORMANCE_EFFECT_OF_EACH="
+            + (gate0SourceForensics.captureCount() == 7
+                ? "CAPTURED_IN_STAGE_METRICS_REQUIRES_AGENT_CAUSAL_REVIEW"
+                : pending) + "\n\n"
+            + "REMAINING_SOURCE_REGRESSION_OWNER="
+            + (gate0SourceForensics.captureCount() == 7
+                ? "DEVICE_CAPTURE_COMPLETE_RANK_FROM_GPU_DISTRIBUTIONS"
+                : "DEVICE_EVIDENCE_PENDING") + "\n\n"
+            + "VERDICT=" + (gate0SourceForensics.captureCount() == 7
+                ? "INSUFFICIENT_EVIDENCE_PENDING_AGENT_STRONG_PASS_EVALUATION"
+                : "INSUFFICIENT_EVIDENCE") + "\n"
+            + "NEXT_EXACT_ACTION=continue Gate 0 only: run/return complete device ZIP\n"
+            + "NEXT_EXACT_ACTION_EXECUTED=NO\n\n"
+            + gate0SourceForensicsLatestSummary + "\n"
+            + "FULL_MACHINE_TRUTH=" + gate0SourceForensicsLatestJson + "\n";
+    }
+
+    private JSONObject gate0CaptureObject(SolumGate0SourceForensicsV1.Stage stage) {
+        if (stage == null) return null;
+        String raw = gate0SourceForensics.capture(stage);
+        if (raw == null || raw.isEmpty()) return null;
+        try { return new JSONObject(raw); }
+        catch (Throwable ignored) { return null; }
+    }
+
+    private String gate0StageValue(
+            SolumGate0SourceForensicsV1.Stage stage, String key) {
+        JSONObject capture = gate0CaptureObject(stage);
+        return capture == null || !capture.has(key)
+            ? "PENDING_DEVICE_CAPTURE" : String.valueOf(capture.opt(key));
+    }
+
+    private String gate0StageSystem(
+            SolumGate0SourceForensicsV1.Stage stage, String key) {
+        JSONObject capture = gate0CaptureObject(stage);
+        JSONObject system = capture == null ? null : capture.optJSONObject("system");
+        return system == null || !system.has(key)
+            ? "PENDING_DEVICE_CAPTURE" : String.valueOf(system.opt(key));
+    }
+
+    private long gate0CounterValue(
+            SolumGate0SourceForensicsV1.Stage stage, String key) {
+        JSONObject capture = gate0CaptureObject(stage);
+        JSONObject counters = capture == null ? null : capture.optJSONObject("counterDeltas");
+        return counters == null || !counters.has(key)
+            ? Long.MIN_VALUE : counters.optLong(key, Long.MIN_VALUE);
+    }
+
+    private SolumGate0SourceForensicsV1.Stage[] gate0CleanStages() {
+        return new SolumGate0SourceForensicsV1.Stage[] {
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_1,
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_2,
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_3,
+            SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0,
+            SolumGate0SourceForensicsV1.Stage.SOURCE_RESTORED_CLEAN_A1
+        };
+    }
+
+    private String gate0CleanCounter(String key) {
+        long maximum = Long.MIN_VALUE;
+        for (SolumGate0SourceForensicsV1.Stage stage : gate0CleanStages()) {
+            long value = gate0CounterValue(stage, key);
+            if (value == Long.MIN_VALUE) return "PENDING_DEVICE_CAPTURE";
+            maximum = Math.max(maximum, value);
+        }
+        return String.valueOf(maximum);
+    }
+
+    private String gate0CleanTruth(String key) {
+        long maximum = Long.MIN_VALUE;
+        for (SolumGate0SourceForensicsV1.Stage stage : gate0CleanStages()) {
+            JSONObject capture = gate0CaptureObject(stage);
+            JSONObject truth = capture == null ? null
+                : capture.optJSONObject("gate0SourceForensics");
+            if (truth == null || !truth.has(key)) return "PENDING_DEVICE_CAPTURE";
+            maximum = Math.max(maximum, truth.optLong(key, Long.MIN_VALUE));
+        }
+        return String.valueOf(maximum);
+    }
+
+    private boolean gate0AllCleanContracts() {
+        for (SolumGate0SourceForensicsV1.Stage stage : gate0CleanStages()) {
+            JSONObject capture = gate0CaptureObject(stage);
+            JSONObject truth = capture == null ? null
+                : capture.optJSONObject("gate0SourceForensics");
+            if (truth == null || !truth.optBoolean("sourceCleanContractReady", false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private double gate0FpsNumber(SolumGate0SourceForensicsV1.Stage stage) {
+        JSONObject capture = gate0CaptureObject(stage);
+        return capture == null ? Double.NaN : capture.optDouble("presentedFps", Double.NaN);
+    }
+
+    private String gate0FreshDrift() {
+        double a = gate0FpsNumber(SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_1);
+        double b = gate0FpsNumber(SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_2);
+        double c = gate0FpsNumber(SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_3);
+        if (!Double.isFinite(a) || !Double.isFinite(b) || !Double.isFinite(c)) {
+            return "PENDING_DEVICE_CAPTURE";
+        }
+        double mean = (a + b + c) / 3.0;
+        double range = Math.max(a, Math.max(b, c)) - Math.min(a, Math.min(b, c));
+        return String.format(Locale.US, "%.3f", mean > 0.0 ? range / mean * 100.0 : 0.0);
+    }
+
+    private String gate0A0A1Drift() {
+        double a = gate0FpsNumber(SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0);
+        double b = gate0FpsNumber(
+            SolumGate0SourceForensicsV1.Stage.SOURCE_RESTORED_CLEAN_A1);
+        if (!Double.isFinite(a) || !Double.isFinite(b)) return "PENDING_DEVICE_CAPTURE";
+        double mean = (a + b) * 0.5;
+        return String.format(Locale.US, "%.3f",
+            mean > 0.0 ? Math.abs(a - b) / mean * 100.0 : 0.0);
+    }
+
+    private String gate0GpuSummary(
+            SolumGate0SourceForensicsV1.Stage stage, String owner) {
+        JSONObject capture = gate0CaptureObject(stage);
+        JSONObject gpu = capture == null ? null
+            : capture.optJSONObject("filamentGpuProfile");
+        if (gpu == null) return "PENDING_DEVICE_CAPTURE";
+        if ("FRAME".equals(owner)) {
+            return "n=" + gpu.optLong("filamentFrameSampleCount", -1L)
+                + ",p50/p95/p99=" + gpu.optDouble("filamentFrameP50Ms", Double.NaN)
+                + "/" + gpu.optDouble("filamentFrameP95Ms", Double.NaN)
+                + "/" + gpu.optDouble("filamentFrameP99Ms", Double.NaN);
+        }
+        if ("MAIN_COLOR".equals(owner)) {
+            return "n=" + gpu.optLong("mainColorSampleCount", -1L)
+                + ",p50/p95=" + gpu.optDouble("mainColorP50Ms", Double.NaN)
+                + "/" + gpu.optDouble("mainColorP95Ms", Double.NaN);
+        }
+        JSONArray distributions = gpu.optJSONArray("distributions");
+        if (distributions == null) return "UNAVAILABLE_DISTRIBUTIONS";
+        StringBuilder out = new StringBuilder();
+        for (int index = 0; index < distributions.length(); index++) {
+            JSONObject row = distributions.optJSONObject(index);
+            if (row == null) continue;
+            String view = row.optString("view", "");
+            String pass = row.optString("pass", "");
+            boolean match = "STRUCTURE".equals(owner)
+                ? "SOLUM_MainScene".equals(view) && "Structure Pass".equals(pass)
+                : "SHADOW".equals(owner)
+                    ? "SOLUM_MainScene".equals(view) && "Shadow Pass".equals(pass)
+                    : "CLOUD".equals(owner) && "view".equals(row.optString("kind", ""))
+                        && view.startsWith("SOLUM_P63_10_Cloud");
+            if (!match) continue;
+            if (out.length() > 0) out.append(';');
+            out.append(view).append('/').append(pass)
+                .append(" n=").append(row.optLong("sampleCount", -1L))
+                .append(" p50/p95/p99=").append(row.optDouble("p50Ms", Double.NaN))
+                .append('/').append(row.optDouble("p95Ms", Double.NaN))
+                .append('/').append(row.optDouble("p99Ms", Double.NaN));
+        }
+        return out.length() == 0 ? "UNAVAILABLE_OWNER_DISTRIBUTION" : out.toString();
+    }
+
+    private String gate0FreshGpu(String owner) {
+        return "F1{" + gate0GpuSummary(
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_1, owner)
+            + "};F2{" + gate0GpuSummary(
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_2, owner)
+            + "};F3{" + gate0GpuSummary(
+            SolumGate0SourceForensicsV1.Stage.FRESH_SOURCE_3, owner) + "}";
+    }
+
+    private String gate0StageCandidateCpu(SolumGate0SourceForensicsV1.Stage stage) {
+        JSONObject capture = gate0CaptureObject(stage);
+        JSONObject truth = capture == null ? null
+            : capture.optJSONObject("gate0SourceForensics");
+        JSONObject runtime = truth == null ? null : truth.optJSONObject("fieldRuntime");
+        return runtime == null ? (capture == null ? "PENDING_DEVICE_CAPTURE" : "0")
+            : "selectorNs=" + runtime.optLong("selectorNanos", -1L)
+                + ",syncNs=" + runtime.optLong("transformSyncNanos", -1L)
+                + ",syncCalls=" + runtime.optLong("transformSyncCalls", -1L)
+                + ",boneCalls=" + runtime.optLong("boneUpdateCalls", -1L);
+    }
+
+    private String gate0ContextValue(String key) {
+        JSONObject capture = gate0CaptureObject(
+            SolumGate0SourceForensicsV1.Stage.SOURCE_CLEAN_A0);
+        if (capture == null) return "PENDING_DEVICE_CAPTURE";
+        JSONObject context = capture.optJSONObject("startContext");
+        JSONObject resolution = capture.optJSONObject("renderResolution");
+        JSONObject system = capture.optJSONObject("system");
+        if ("cameraHash".equals(key)) return context == null
+            ? "UNKNOWN" : context.optString("cameraHash", "UNKNOWN");
+        if ("routeHash".equals(key)) return context == null
+            ? "UNKNOWN" : context.optString("proofMotionStartHash",
+                context.optString("cameraHash", "UNKNOWN"));
+        if ("renderScale".equals(key)) return resolution == null
+            ? "UNKNOWN" : String.valueOf(resolution.optJSONObject("actualScaleX"));
+        if ("internalResolution".equals(key)) return resolution == null
+            ? "UNKNOWN" : String.valueOf(resolution.optJSONObject("internalWidth"))
+                + "x" + String.valueOf(resolution.optJSONObject("internalHeight"));
+        if ("thermal".equals(key)) return system == null ? "UNKNOWN"
+            : system.optInt("minimumThermalStatus", -1) + "/"
+                + system.optInt("maximumThermalStatus", -1);
+        return "UNKNOWN";
+    }
+
+    private void refreshUnifiedFieldTestStatus() {
+        if (unifiedFieldTestStatusView == null) return;
+        String selected = SolumTestScenarioV1.PREPARED.isEmpty() ? "NONE"
+            : SolumTestScenarioV1.PREPARED.get(unifiedTestScenarioIndex).id;
+        JSONObject fieldTruth = buildGate1FieldEffectiveJson();
+        boolean blocked = unifiedFieldStatus != null
+            && unifiedFieldStatus.startsWith("BLOCKED_RESIDENCY_OWNER_");
+        String statusText = blocked
+            ? "FIELD BLOCKED\nReason: " + buildFieldStructuralMappingJson()
+                .optString("reason", unifiedFieldStatus)
+                + "\nClass: " + buildFieldStructuralMappingJson()
+                    .optString("classification", "UNKNOWN")
+                + "\nSOURCE clean: " + (modelViewer == null
+                    || modelViewer.getUnifiedFieldResidentCount() == 0)
+                + "\nLatest debug: Download/SOLUMCreative/diagnostics/latest/"
+                    + RENDER_DEBUG_ZIP_NAME
+            : unifiedFieldStatus;
+        unifiedFieldTestStatusView.setText(
+            "Requested: " + unifiedFieldRequestedMode.name()
+                + "\nStatus: " + statusText
+                + "\nDiagnostic: " + performanceProbePackStatus
+                + "\nScenario: " + selected + " · active="
+                + unifiedTestScenarioRunner.isActive()
+                + "\nFIELD requested/create/resident="
+                + fieldTruth.optBoolean("FIELD_REQUESTED", false) + "/"
+                + fieldTruth.optBoolean("FIELD_CREATE_ACTUAL", false) + "/"
+                + fieldTruth.optBoolean("FIELD_RESIDENCY_ACTUAL", false)
+                + " · actual=" + fieldTruth.optString("FIELD_ACTUAL_MODE", "UNKNOWN")
+                + " · effective=" + fieldTruth.optBoolean("FIELD_EFFECTIVE", false)
+                + "\neligible/selected/executed/fallback="
+                + fieldTruth.optLong("fieldEligible", 0L) + "/"
+                + fieldTruth.optLong("fieldSelected", 0L) + "/"
+                + fieldTruth.optLong("fieldExecuted", 0L) + "/"
+                + fieldTruth.optLong("sourceFallback", 0L)
+                + " · commands S/F=" + fieldTruth.optLong("sourceCommands", 0L)
+                + "/" + fieldTruth.optLong("fieldCommands", 0L)
+                + " · duplicate=" + fieldTruth.optLong("duplicateExecution", 0L)
+                + "\nCrash isolation=" + gate1CrashSequence + "/"
+                + gate1CrashIsolationPhase + " · forensic=" + gate1CrashStage);
+        refreshGate0SourceForensicsStatus();
+    }
+
+    private void observeUnifiedFieldTessera() {
+        if (unifiedFieldRuntime == null || !unifiedFieldTesseraTestActive) return;
+        try {
+            unifiedFieldRuntime.observeTesseraFrame();
+        } catch (Throwable error) {
+            unifiedFieldStatus = "TESSERA_STRUCTURE_READBACK_FAILED_"
+                + shortMessage(error);
+        }
+    }
+
+    private void startUnifiedTestScenario(SolumTestScenarioV1 scenario) {
+        if (scenario == null || modelViewer == null) return;
+        if (unifiedTestScenarioRunner.isActive()) stopUnifiedTestScenario("restart");
+        unifiedTestScenarioSavedPlayMode = p63PlayModeActive;
+        unifiedTestScenarioSavedInputX = p63PlayInputX;
+        unifiedTestScenarioSavedInputY = p63PlayInputY;
+        unifiedTestScenarioSavedCharacterX = p63PlayCharacterX;
+        unifiedTestScenarioSavedCharacterY = p63PlayCharacterY;
+        unifiedTestScenarioSavedCharacterZ = p63PlayCharacterZ;
+        unifiedTestScenarioSavedCharacterYaw = p63PlayCharacterYawDegrees;
+        unifiedTestScenarioSavedCameraYaw = p63CameraYawDegrees;
+        unifiedTestScenarioSavedCameraPitch = p63CameraPitchDegrees;
+        unifiedTestScenarioPhaseIndex = -1;
+        unifiedTestScenarioPhaseStartYaw = p63CameraYawDegrees;
+        unifiedTestScenarioSavedTime = p63EnvironmentController == null
+            ? Float.NaN : p63EnvironmentController.getTimeSystem().getTime();
+        unifiedTestScenarioStateSaved = true;
+        if (!p63PlayModeActive) enterP63PlayMode();
+        unifiedTestScenarioRunner.start(scenario, System.nanoTime());
+        unifiedFieldStatus = "SCENARIO_ACTIVE_" + scenario.id;
+        refreshUnifiedFieldTestStatus();
+    }
+
+    private void updateUnifiedTestScenario(long nowNs) {
+        if (!unifiedTestScenarioRunner.isActive()) return;
+        SolumTestScenarioRunnerV1.State state = unifiedTestScenarioRunner.state(nowNs);
+        if (state.complete) {
+            stopUnifiedTestScenario("complete");
+            return;
+        }
+        if (state.step == null) return;
+        if (state.stepIndex != unifiedTestScenarioPhaseIndex) {
+            unifiedTestScenarioPhaseIndex = state.stepIndex;
+            unifiedTestScenarioPhaseStartYaw = p63CameraYawDegrees;
+        }
+        switch (state.step.actor) {
+            case GENERIC_ACTOR_WALK:
+                p63PlayInputX = 0.0f; p63PlayInputY = 0.55f; p63PlaySprintHeld = false;
+                break;
+            case GENERIC_ACTOR_RUN:
+            case GENERIC_ANIMATED_ACTOR:
+                p63PlayInputX = 0.15f; p63PlayInputY = 1.0f; p63PlaySprintHeld = true;
+                break;
+            default:
+                p63PlayInputX = 0.0f; p63PlayInputY = 0.0f; p63PlaySprintHeld = false;
+                break;
+        }
+        if (state.step.camera == SolumTestScenarioV1.CameraAction.ROTATE_SLOW) {
+            p63CameraYawDegrees = unifiedTestScenarioPhaseStartYaw
+                + 45.0f * state.phaseProgress;
+        } else if (state.step.camera == SolumTestScenarioV1.CameraAction.ROTATE_FAST) {
+            p63CameraYawDegrees = unifiedTestScenarioPhaseStartYaw
+                + 180.0f * state.phaseProgress;
+        } else if (state.step.camera == SolumTestScenarioV1.CameraAction.CUT) {
+            p63CameraYawDegrees = unifiedTestScenarioPhaseStartYaw + 45.0f;
+        }
+        if (p63EnvironmentController != null) {
+            switch (state.step.time) {
+                case DAY: p63EnvironmentController.setTime(5000.0f); break;
+                case SUNSET: p63EnvironmentController.setTime(7500.0f); break;
+                case NIGHT: p63EnvironmentController.setTime(0.0f); break;
+                default: break;
+            }
+        }
+    }
+
+    private void stopUnifiedTestScenario(String reason) {
+        unifiedTestScenarioRunner.stop();
+        if (unifiedTestScenarioStateSaved) {
+            p63PlayInputX = unifiedTestScenarioSavedInputX;
+            p63PlayInputY = unifiedTestScenarioSavedInputY;
+            p63PlaySprintHeld = false;
+            p63PlayCharacterX = unifiedTestScenarioSavedCharacterX;
+            p63PlayCharacterY = unifiedTestScenarioSavedCharacterY;
+            p63PlayCharacterZ = unifiedTestScenarioSavedCharacterZ;
+            p63PlayCharacterYawDegrees = unifiedTestScenarioSavedCharacterYaw;
+            p63PlayCurrentSpeed = 0.0f;
+            p63PlayHorizontalVelocityX = 0.0f;
+            p63PlayHorizontalVelocityZ = 0.0f;
+            p63PlayVerticalVelocity = 0.0f;
+            p63CameraYawDegrees = unifiedTestScenarioSavedCameraYaw;
+            p63CameraPitchDegrees = unifiedTestScenarioSavedCameraPitch;
+            if (p63EnvironmentController != null
+                    && Float.isFinite(unifiedTestScenarioSavedTime)) {
+                p63EnvironmentController.setTime(unifiedTestScenarioSavedTime);
+            }
+            if (!unifiedTestScenarioSavedPlayMode && p63PlayModeActive) exitP63PlayMode();
+        }
+        unifiedTestScenarioStateSaved = false;
+        unifiedTestScenarioPhaseIndex = -1;
+        unifiedFieldStatus = "SCENARIO_STOPPED_" + safeText(reason);
+        refreshUnifiedFieldTestStatus();
+    }
+
+    private void cancelPendingPerformanceProbePackStart(String reason) {
+        if (!performanceProbePackStartPending) return;
+        performanceProbePackStartPending = false;
+        performanceProbePackStartRequestedPresentedFrame = -1L;
+        boolean source = applyGate0SourceMode(
+            Gate0SourceMode.SOURCE_CLEAN, "diagnostic_pending_cancel_" + safeText(reason));
+        performanceProbePackStatus = source
+            ? "DIAGNOSTIC_START_CANCELLED_SOURCE_CLEAN_" + safeText(reason)
+            : "DIAGNOSTIC_START_CANCELLED_SOURCE_RESTORE_FAILED_" + safeText(reason);
+        setLastAction(performanceProbePackStatus);
+        updatePerformanceProbePackButton();
+        refreshUnifiedFieldTestStatus();
+        performanceProbePackFieldSanityRequested = false;
+    }
+
+    private void requestPerformanceProbePack(boolean fieldSanity) {
+        if (!performanceProbePackStartPending
+                && !performanceProbePack.isActive()
+                && !performanceProbePackScreenshotPending) {
+            performanceProbePackFieldSanityRequested = fieldSanity;
+        }
+        togglePerformanceProbePack();
+    }
+
+    private void togglePerformanceProbePack() {
+        if (performanceProbePackStartPending) {
+            cancelPendingPerformanceProbePackStart("start_button_second_press");
+            return;
+        }
+        if (performanceProbePack.isActive() || performanceProbePackScreenshotPending) {
+            abortPerformanceProbePack("user_requested");
+            return;
+        }
+        performanceProbePackStateSaved = false;
+        if (oneTapPerformanceCapture.isActive() || r1AutoProfiler.isActive()
+                || optimizationAutoProfile.isActive()
+                || materionFormaMainColorProfile.isActive()
+                || shadowHistoryProfile.isActive()
+                || cosmoforgeVisibilityProfile.isActive()
+                || caelionCloudWorldStateProfile.isActive()
+                || renderOptimizationBenchmark.isActive()
+                || optimizationVisualBenchmark.isActive()
+                || tesseraDeviceProofBenchmark.isActive()
+                || optimizationBenchmarkIsolationActive) {
+            performanceProbePackStatus = "BLOCKED_ANOTHER_PROFILE_ACTIVE";
+            updatePerformanceProbePackButton();
+            Toast.makeText(this, "Сначала завершите текущий замер",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (modelViewer == null || modelViewer.getAsset() == null
+                || premiumGrassRenderer == null || !premiumGrassRenderer.isReady()
+                || p63EnvironmentController == null || p63EnvironmentAdapter == null) {
+            performanceProbePackStatus = "BLOCKED_SCENE_OR_RENDERER_NOT_READY";
+            updatePerformanceProbePackButton();
+            Toast.makeText(this, "Нужна полностью загруженная Meadow-сцена",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!prepareGate0OptimizationResidency("diagnostic_start")) {
+            performanceProbePackStatus =
+                "BLOCKED_UNIFIED_FIELD_PREPARE_OWNER_" + gate0SourceStatus;
+            updatePerformanceProbePackButton();
+            refreshUnifiedFieldTestStatus();
+            Toast.makeText(this, performanceProbePackStatus,
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!ensureUnifiedFieldRuntimeReady()) {
+            performanceProbePackStartPending = true;
+            performanceProbePackStartRequestedPresentedFrame = presentedFrameCounter;
+            String owner = modelViewer == null ? "MODEL_VIEWER_MISSING"
+                : modelViewer.getUnifiedFieldLifecycleStatus();
+            performanceProbePackStatus =
+                "PREPARING_UNIFIED_FIELD_WAIT_PRESENTED_FRAMES_OWNER_" + owner;
+            setLastAction(performanceProbePackStatus);
+            updatePerformanceProbePackButton();
+            refreshUnifiedFieldTestStatus();
+            Toast.makeText(this,
+                "Подготовка FIELD началась. Диагностика стартует автоматически.",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        performanceProbePackSavedTimePaused =
+            p63EnvironmentController.getTimeSystem().isPaused();
+        performanceProbePackSavedTime =
+            p63EnvironmentController.getTimeSystem().getTime();
+        performanceProbePackSavedShadows = shadowsEnabled;
+        performanceProbePackSavedSensus = premiumGrassRenderer.isSensusRequested();
+        performanceProbePackSavedCosmoforge =
+            premiumGrassRenderer.isCosmoforgeVisibilityRequested();
+        performanceProbePackSavedSelectorFrozen =
+            premiumGrassRenderer.isMeadowProjectedErrorSelectorFrozen();
+        SolumCelestialControlState oracleControls = celestialState();
+        performanceProbePackSavedClouds = oracleControls.cloudsEnabled;
+        performanceProbePackSavedBloomLike = oracleControls.bloomLikeEnabled;
+        performanceProbePackSavedLightShafts = oracleControls.lightShaftsEnabled;
+        performanceProbePackSavedLensFlare = oracleControls.lensFlareEnabled;
+        performanceProbePackSavedPrecipitation =
+            oracleControls.precipitationEnabled;
+        performanceProbePackSavedLightning = oracleControls.lightningEnabled;
+        performanceProbePackStateSaved = true;
+        performanceProbePackCameraHash = r1CameraHash();
+        performanceProbePackControlMembershipCaptured = false;
+        performanceProbePackControlMembershipHash = 0L;
+        performanceProbePackControlMembershipSnapshot = "{}";
+        performanceProbePackLastApplyFailure = "NONE";
+        performanceProbePackScreenshots.clear();
+        performanceProbePackPendingRawJson = "";
+        performanceProbePackPendingTruth = new JSONObject();
+        performanceProbePackReportPath = "pending";
+        try {
+            if (performanceProbePackManualMode != 0
+                    || performanceProbePackManualAether
+                    || performanceProbePackManualCompactResolve
+                    || premiumGrassRenderer.isAetherValueProofActual()
+                    || premiumGrassRenderer.isFieldFoliageCompactResolveActual()) {
+                if (!premiumGrassRenderer
+                        .setFieldFoliageCompactResolveEnabled(false)) {
+                    performanceProbePackStatus =
+                        "BLOCKED_FIELD_COMPACT_PREVIEW_F0_RESTORE_FAILED";
+                    updatePerformanceProbePackButton();
+                    return;
+                }
+                if (!premiumGrassRenderer.setAetherValueProofEnabled(false)) {
+                    performanceProbePackStatus =
+                        "BLOCKED_AETHER_PREVIEW_SOURCE_RESTORE_FAILED";
+                    updatePerformanceProbePackButton();
+                    return;
+                }
+                performanceProbePackManualAether = false;
+                performanceProbePackManualCompactResolve = false;
+                performanceProbePackManualMode = 0;
+            }
+            modelViewer.getView().getLastDynamicResolutionScale(
+                oneTapActualDynamicScale);
+            float scaleX = oneTapActualDynamicScale[0];
+            float scaleY = oneTapActualDynamicScale[1];
+            if (!Float.isFinite(scaleX) || !Float.isFinite(scaleY)
+                    || scaleX < 0.5f || scaleX > 1.0f
+                    || Math.abs(scaleX - scaleY) > 0.001f) {
+                performanceProbePackStatus =
+                    "BLOCKED_EFFECTIVE_RENDER_SCALE_UNAVAILABLE_OR_NONUNIFORM_"
+                        + scaleX + "x" + scaleY;
+                performanceProbePackStateSaved = false;
+                updatePerformanceProbePackButton();
+                return;
+            }
+            performanceProbePackFixedScale = scaleX;
+            performanceProbePackSourceRequestedScale = renderScale;
+        } catch (Throwable error) {
+            performanceProbePackStatus =
+                "BLOCKED_EFFECTIVE_RENDER_SCALE_READBACK_" + shortMessage(error);
+            performanceProbePackStateSaved = false;
+            updatePerformanceProbePackButton();
+            return;
+        }
+        if (!beginCeilingOracleBenchmarkIsolation(performanceProbePackFixedScale)) {
+            performanceProbePackStatus = "FAILED_FIXED_BENCHMARK_ISOLATION";
+            performanceProbePackStateSaved = false;
+            updatePerformanceProbePackButton();
+            return;
+        }
+        try {
+            p63EnvironmentController.setTimePaused(true);
+            if (performanceProbePackFieldSanityRequested) {
+                performanceProbePack.startFieldSanity(reportTimestamp());
+            } else {
+                performanceProbePack.start(reportTimestamp());
+            }
+            if (!applyPerformanceProbePackStage(performanceProbePack.currentStage())) {
+                abortPerformanceProbePack("first_stage_apply_failed_"
+                    + performanceProbePackLastApplyFailure);
+                return;
+            }
+            performanceProbePackStatus = performanceProbePack.progressText();
+            updatePerformanceProbePackButton();
+            setLastAction(performanceProbePackFieldSanityRequested
+                ? "c1b_source_real_field_started"
+                : "universal_field_sensus_tessera_ladder_v1_started");
+            Toast.makeText(this,
+                performanceProbePackFieldSanityRequested
+                    ? "C1B SOURCE/FIELD/SOURCE запущен · не трогайте до COMPLETE"
+                    : "SOURCE/F/FS/FST/SOURCE запущен · не трогайте до COMPLETE",
+                Toast.LENGTH_LONG).show();
+        } catch (Throwable error) {
+            abortPerformanceProbePack("start_" + shortMessage(error));
+        }
+    }
+
+    private boolean applyPerformanceProbePackStage(
+            SolumPerformanceProbePackV1.Stage stage) {
+        performanceProbePackLastApplyFailure = "NONE";
+        if (stage == null || modelViewer == null || premiumGrassRenderer == null
+                || p63EnvironmentAdapter == null) {
+            performanceProbePackLastApplyFailure = "MAIN_PASS_OWNER_MISSING";
+            return false;
+        }
+        try {
+            // Every stage first closes all production optimization owners to true SOURCE. The
+            // oracle then changes only its explicitly named destructive owner matrix.
+            if (!forceAetherValueProofSourceOwners("automatic_stage")) return false;
+
+            modelViewer.setProbeAssetGeometryVisible(stage.assetGeometryVisible);
+            premiumGrassRenderer.setDiagnosticVisibility(
+                stage.grassVisible, stage.flowersVisible);
+            SolumUnifiedFieldRuntimeV1.Mode unifiedMode = stage.source
+                ? SolumUnifiedFieldRuntimeV1.Mode.SOURCE
+                : stage.tesseraRequested
+                    ? SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS_TESSERA
+                    : stage.sensusRequested
+                        ? SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS
+                        : SolumUnifiedFieldRuntimeV1.Mode.FIELD;
+            if (!applyUnifiedFieldMode(unifiedMode,
+                    "diagnostic_" + stage.id.toLowerCase(Locale.US))) {
+                performanceProbePackLastApplyFailure =
+                    "UNIFIED_MODE_APPLY_FAILED_" + unifiedFieldStatus;
+                return false;
+            }
+            boolean shadowRequested = stage.shadowsEnabled
+                && performanceProbePackSavedShadows;
+            modelViewer.getView().setShadowingEnabled(shadowRequested);
+            optimizationDiagnosticShadowsRequested = shadowRequested;
+            optimizationDiagnosticShadowsApplyStatus =
+                "ORACLE_PUBLIC_SETTER_EFFECT_VERIFIED_BY_GPU_PASS";
+
+            SolumCelestialControlState controls = celestialState();
+            controls.cloudsEnabled = stage.cloudEnabled
+                && performanceProbePackSavedClouds;
+            controls.bloomLikeEnabled = stage.optionalOwnersEnabled
+                && performanceProbePackSavedBloomLike;
+            controls.lightShaftsEnabled = stage.optionalOwnersEnabled
+                && performanceProbePackSavedLightShafts;
+            controls.lensFlareEnabled = stage.optionalOwnersEnabled
+                && performanceProbePackSavedLensFlare;
+            controls.precipitationEnabled = stage.optionalOwnersEnabled
+                && performanceProbePackSavedPrecipitation;
+            controls.lightningEnabled = stage.optionalOwnersEnabled
+                && performanceProbePackSavedLightning;
+            controls.sanitize();
+            applyCelestialPostProcess();
+
+            // Environment cadence is held at SOURCE: only the canonical Field/Sensus/Tessera
+            // main-pass stack changes between matched diagnostic stages.
+            p63EnvironmentAdapter.setSensusWorldOptimizationEnabled(false);
+            p63EnvironmentAdapter.setCaelionCloudWorldStateEnabled(false);
+            JSONObject cardinal = new JSONObject(
+                unifiedFieldRuntime.snapshot().toJson());
+            performanceProbePackStageCardinalCandidateCommands =
+                cardinal.optLong("cardinalCandidateCommands", -1L);
+            performanceProbePackStageCardinalEmittedCommands =
+                cardinal.optLong("cardinalEmittedCommands", -1L);
+            performanceProbePackStageCardinalCandidatePrimitives =
+                cardinal.optLong("primitivesConsidered", -1L);
+            performanceProbePackStageCardinalEmittedPrimitives =
+                cardinal.optLong("primitivesExecuted", -1L);
+            performanceProbePackCapturePending = true;
+            performanceProbePackSettlePresentedFrames = 0;
+            performanceProbePackStatus = "SETTLING_" + stage.id;
+            updatePerformanceProbePackButton();
+            return true;
+        } catch (Throwable error) {
+            performanceProbePackLastApplyFailure = shortMessage(error);
+            performanceProbePackStatus = "STAGE_APPLY_FAILED_" + stage.id + "_"
+                + shortMessage(error);
+            return false;
+        }
+    }
+
+    /** Makes SOURCE a transaction owned by the Aether probe, never a user prerequisite. */
+    private boolean forceAetherValueProofSourceOwners(String caller) {
+        performanceProbePackLastApplyFailure = "NONE";
+        if (premiumGrassRenderer == null || !premiumGrassRenderer.isReady()
+                || p63EnvironmentAdapter == null) {
+            performanceProbePackLastApplyFailure = "SOURCE_OWNER_NOT_READY";
+            return false;
+        }
+        try {
+            if (!premiumGrassRenderer.setMaterionTournamentMode("SOURCE")
+                    || !premiumGrassRenderer.setMaterionFormaExactEnabled(false)) {
+                performanceProbePackLastApplyFailure = "MATERION_SOURCE_RESTORE_FAILED";
+                return false;
+            }
+            shadowHistoryMode = ShadowHistoryMode.SOURCE;
+            applySolumShadowHistory(null);
+            p63EnvironmentAdapter.setSensusWorldOptimizationEnabled(false);
+            p63EnvironmentAdapter.setCaelionCloudWorldStateEnabled(false);
+            premiumGrassRenderer.unfreezeMeadowProjectedErrorSelector();
+            premiumGrassRenderer.setCosmoforgeVisibilityEnabled(false);
+            premiumGrassRenderer.setCardinalStructureReuseEnabled(false);
+            setSensusRenderEnabled(false,
+                "aether_value_proof_internal_source_" + caller);
+            if (!premiumGrassRenderer.setFieldFoliageCompactResolveEnabled(false)) {
+                performanceProbePackLastApplyFailure =
+                    "FIELD_COMPACT_F0_RESTORE_FAILED";
+                return false;
+            }
+            boolean sourceApplied = premiumGrassRenderer
+                .setMainPassFirstStrikeEnabled(false)
+                && premiumGrassRenderer.setR25MainPassOrderingEnabled(false);
+            if (!sourceApplied) {
+                performanceProbePackLastApplyFailure = "NATIVE_SOURCE_RESTORE_FAILED";
+                return false;
+            }
+            return true;
+        } catch (Throwable error) {
+            performanceProbePackLastApplyFailure =
+                "SOURCE_PREPARE_" + shortMessage(error);
+            return false;
+        }
+    }
+
+    private void advancePerformanceProbePack(boolean framePresented) {
+        if (!performanceProbePackCapturePending || !performanceProbePack.isActive()
+                || !framePresented || performanceProbePackScreenshotPending) return;
+        performanceProbePackSettlePresentedFrames++;
+        SolumPerformanceProbePackV1.Stage stage = performanceProbePack.currentStage();
+        if (stage == null) {
+            abortPerformanceProbePack("settle_stage_missing");
+            return;
+        }
+        boolean ready = performanceProbePackStageReady(stage);
+        if (ready && performanceProbePackSettlePresentedFrames
+                >= SolumPerformanceProbePackV1.SETTLE_PRESENTED_FRAMES) {
+            performanceProbePackCapturePending = false;
+            startPerformanceProbePackCapture(stage);
+        } else if (performanceProbePackSettlePresentedFrames >= 60) {
+            performanceProbePackCapturePending = false;
+            performanceProbePackLastApplyFailure =
+                "STATE_SETTLE_TIMEOUT_" + stage.id;
+            abortPerformanceProbePack(performanceProbePackLastApplyFailure);
+        }
+    }
+
+    private boolean performanceProbePackStageReady(
+            SolumPerformanceProbePackV1.Stage stage) {
+        try {
+            if (stage == null) return false;
+            SolumCelestialControlState controls = celestialState();
+            boolean expectedCloud = stage.cloudEnabled
+                && performanceProbePackSavedClouds;
+            boolean expectedShadows = stage.shadowsEnabled
+                && performanceProbePackSavedShadows;
+            boolean expectedBloom = stage.optionalOwnersEnabled
+                && performanceProbePackSavedBloomLike;
+            boolean expectedShafts = stage.optionalOwnersEnabled
+                && performanceProbePackSavedLightShafts;
+            boolean expectedFlare = stage.optionalOwnersEnabled
+                && performanceProbePackSavedLensFlare;
+            boolean expectedPrecipitation = stage.optionalOwnersEnabled
+                && performanceProbePackSavedPrecipitation;
+            boolean expectedLightning = stage.optionalOwnersEnabled
+                && performanceProbePackSavedLightning;
+            boolean bloomActual = modelViewer.getView().getBloomOptions().enabled;
+            boolean bloomExpectedActual = (expectedBloom
+                && controls.bloomLikeResponse > 0.0f) || expectedFlare;
+            int visibleGrassInstances = premiumGrassRenderer
+                .getVisibleGrassInstanceCount();
+            int visibleFlowerInstances = premiumGrassRenderer
+                .getVisibleFlowerInstanceCount();
+            boolean vegetationMembershipReady =
+                (stage.grassVisible ? visibleGrassInstances > 0
+                    : visibleGrassInstances == 0)
+                && (stage.flowersVisible ? visibleFlowerInstances > 0
+                    : visibleFlowerInstances == 0);
+            boolean common = r1CameraHash().equals(performanceProbePackCameraHash)
+                && modelViewer.isProbeAssetGeometryVisible()
+                    == stage.assetGeometryVisible
+                && premiumGrassRenderer.isDiagnosticGrassVisible()
+                    == stage.grassVisible
+                && premiumGrassRenderer.isDiagnosticFlowersVisible()
+                    == stage.flowersVisible
+                && vegetationMembershipReady
+                && controls.cloudsEnabled == expectedCloud
+                && p63EnvironmentController.getState().analyticSky.analyticClouds
+                    == expectedCloud
+                && optimizationDiagnosticShadowsRequested == expectedShadows
+                && controls.bloomLikeEnabled == expectedBloom
+                && controls.lightShaftsEnabled == expectedShafts
+                && controls.lensFlareEnabled == expectedFlare
+                && controls.precipitationEnabled == expectedPrecipitation
+                && controls.lightningEnabled == expectedLightning
+                && bloomActual == bloomExpectedActual
+                && shadowHistoryMode == ShadowHistoryMode.SOURCE
+                && !p63EnvironmentAdapter.isSensusWorldOptimizationEnabled()
+                && !p63EnvironmentAdapter.isCaelionCloudWorldStateRequested();
+            if (!common) return false;
+            if (unifiedFieldRuntime == null || !unifiedFieldRuntime.prepared()) return false;
+            JSONObject unified = new JSONObject(unifiedFieldRuntime.snapshot().toJson());
+            SolumUnifiedFieldRuntimeV1.Mode expectedMode = stage.source
+                ? SolumUnifiedFieldRuntimeV1.Mode.SOURCE
+                : stage.tesseraRequested
+                    ? SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS_TESSERA
+                    : stage.sensusRequested
+                        ? SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS
+                        : SolumUnifiedFieldRuntimeV1.Mode.FIELD;
+            boolean unifiedTruth = expectedMode.name().equals(
+                    unified.optString("requestedMode", ""))
+                && expectedMode.name().equals(unified.optString("actualMode", ""))
+                && unified.optBoolean("prepared", false)
+                && unified.optBoolean("healthy", false)
+                && unified.optLong("duplicateRepresentationExecutions", -1L) == 0L
+                && (stage.source || unified.optLong("fieldEligible", 0L) > 0L);
+            boolean tesseraTruth = !stage.tesseraRequested
+                || unified.optBoolean("cardinalStructureReuseRequested", false)
+                    && unified.optInt("cardinalActualMode", -1)
+                        == CardinalManager.MODE_CARDINAL_FULL_V1
+                    && unified.optInt("cardinalPresentedMode", -1)
+                        == CardinalManager.MODE_CARDINAL_FULL_V1;
+            if (!unifiedTruth || !tesseraTruth) return false;
+            long currentMembershipHash = premiumGrassRenderer
+                .getMeadowProjectedErrorMembershipHash();
+            if (stage.source && "SOURCE_A0".equals(stage.id)
+                    && !performanceProbePackControlMembershipCaptured) {
+                performanceProbePackControlMembershipHash = currentMembershipHash;
+                performanceProbePackControlMembershipSnapshot = premiumGrassRenderer
+                    .getMeadowProjectedErrorTelemetryJson();
+                performanceProbePackControlMembershipCaptured = true;
+            }
+            return !stage.source || "SOURCE_A0".equals(stage.id)
+                || performanceProbePackControlMembershipCaptured
+                    && currentMembershipHash == performanceProbePackControlMembershipHash;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void startPerformanceProbePackCapture(
+            SolumPerformanceProbePackV1.Stage stage) {
+        if (stage == null || modelViewer == null
+                || oneTapPerformanceCapture.isActive()) {
+            abortPerformanceProbePack("capture_start_state_invalid");
+            return;
+        }
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.setPerformanceMarkersEnabled(true);
+        }
+        oneTapNamedTraceMarkersEnabled = true;
+        long nowNs = System.nanoTime();
+        startUnifiedTestScenario(SolumTestScenarioV1.QUICK_STACK);
+        oneTapPerformanceCapture.start(
+            performanceProbePack.sessionId() + "_" + stage.id,
+            nowNs,
+            buildOneTapContextSnapshot(),
+            buildOneTapCounterSnapshot(),
+            buildOneTapSystemSnapshot(),
+            SolumOneTapPerformanceCapture.SENSUS_L0_CAPTURE_MODE,
+            SolumPerformanceProbePackV1.WARMUP_NANOS,
+            SolumPerformanceProbePackV1.MEASUREMENT_NANOS);
+        oneTapLastSystemSampleNs = nowNs;
+        oneTapFilamentGpuProfilerStarted = false;
+        oneTapFilamentGpuProfilerAttempted = false;
+        oneTapPerformanceStatus = oneTapPerformanceCapture.progressText(nowNs);
+        performanceProbePackStatus = "MEASURING_" + stage.id;
+        updateOneTapPerformanceButton();
+        updatePerformanceProbePackButton();
+        setLastAction("universal_field_stack_capture_" + stage.id);
+    }
+
+    private String appendPerformanceProbePackTruth(String raw) {
+        try {
+            JSONObject root = new JSONObject(raw);
+            root.put("probePack", buildPerformanceProbePackTruth(root));
+            return root.toString();
+        } catch (Throwable error) {
+            return raw;
+        }
+    }
+
+    private JSONObject buildPerformanceProbePackTruth(JSONObject root) {
+        if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()) {
+            return buildUnifiedPerformanceProbePackTruth(root);
+        }
+        JSONObject truth = new JSONObject();
+        SolumPerformanceProbePackV1.Stage stage = performanceProbePack.currentStage();
+        try {
+            String stageId = stage == null ? "UNKNOWN" : stage.id;
+            JSONObject cardinal = new JSONObject(
+                premiumGrassRenderer.getCardinalNativeReadbackJson());
+            JSONObject visibility = new JSONObject(
+                premiumGrassRenderer.getCosmoforgeVisibilityReadbackJson());
+            JSONObject conductor = new JSONObject(
+                premiumGrassRenderer.getSensusConductorReadbackJson());
+            JSONObject scenexus = conductor.optJSONObject("scenexus");
+            JSONObject veritas = conductor.optJSONObject("veritas");
+            JSONObject materion = new JSONObject(
+                premiumGrassRenderer.getMaterionFormaReadbackJson());
+            JSONObject materionTournament = new JSONObject(
+                premiumGrassRenderer.getMaterionTournamentReadbackJson());
+            JSONObject r25 = new JSONObject(
+                premiumGrassRenderer.getR25MainPassOrderingReadbackJson());
+            JSONObject aether = new JSONObject(
+                premiumGrassRenderer.getAetherValueProofReadbackJson());
+            JSONObject caelion = new JSONObject(
+                p63EnvironmentAdapter.getCaelionCloudWorldStateReadbackJson());
+            JSONObject tesseraRuntime = tesseraRuntimeJson();
+            JSONObject resolution = root.optJSONObject("renderResolution");
+            JSONObject scaleX = resolution == null ? null
+                : resolution.optJSONObject("actualScaleX");
+            JSONObject scaleY = resolution == null ? null
+                : resolution.optJSONObject("actualScaleY");
+            JSONObject internalWidth = resolution == null ? null
+                : resolution.optJSONObject("internalWidth");
+            JSONObject internalHeight = resolution == null ? null
+                : resolution.optJSONObject("internalHeight");
+            JSONObject viewportWidth = resolution == null ? null
+                : resolution.optJSONObject("viewportWidth");
+            JSONObject viewportHeight = resolution == null ? null
+                : resolution.optJSONObject("viewportHeight");
+            JSONObject representationCounts =
+                conductor.optJSONObject("activeRepresentationCounts");
+            JSONObject ledger = conductor.optJSONObject("workLedger");
+            String requestedNativeMode = cardinal.optString(
+                "requestedModeName", "UNKNOWN");
+            String actualNativeMode = cardinal.optString(
+                "actualModeName", "UNKNOWN");
+            String presentedNativeMode = cardinal.optString(
+                "presentedModeName", "UNKNOWN");
+            long nativeModeRevision = cardinal.optLong("modeRevision", -1L);
+            long presentedNativeModeRevision = cardinal.optLong(
+                "presentedModeRevision", -1L);
+            boolean nativeModeEffective = nativeModeRevision >= 0L
+                && presentedNativeModeRevision >= nativeModeRevision
+                && requestedNativeMode.equals(actualNativeMode)
+                && requestedNativeMode.equals(presentedNativeMode)
+                && cardinal.optInt("fallbackReason", -1) == 0;
+            truth.put("schema",
+                "solum.universal_field_sensus_tessera.execution/v1");
+            truth.put("stageId", stageId);
+            truth.put("stageKind", stage == null ? "UNKNOWN" : stage.kind());
+            truth.put("ORACLE_ONLY", stage != null && stage.destructive());
+            truth.put("PRODUCTION_ACCEPTABLE", false);
+            truth.put("REQUESTED_MODE", requestedNativeMode);
+            truth.put("ACTUAL_MODE", actualNativeMode);
+            truth.put("PRESENTED_MODE", presentedNativeMode);
+            truth.put("EFFECTIVE_MODE", nativeModeEffective
+                ? presentedNativeMode : "INVALID_NATIVE_MODE_MISMATCH");
+            truth.put("HEALTHY", false);
+            truth.put("PRESENTED_GENERATION",
+                cardinal.optLong("presentedModeRevision", -1L));
+            truth.put("cameraHashExpected", performanceProbePackCameraHash);
+            truth.put("cameraHashActual", r1CameraHash());
+            truth.put("cameraFixed", performanceProbePackCameraHash.equals(r1CameraHash()));
+            truth.put("RENDER_SCALE_REQUESTED",
+                performanceProbePackSourceRequestedScale);
+            truth.put("RENDER_SCALE_FROZEN_EFFECTIVE",
+                performanceProbePackFixedScale);
+            truth.put("RENDER_SCALE_EFFECTIVE", new JSONObject()
+                .put("xP50", scaleX == null ? JSONObject.NULL
+                    : scaleX.opt("p50"))
+                .put("yP50", scaleY == null ? JSONObject.NULL
+                    : scaleY.opt("p50")));
+            truth.put("INTERNAL_RESOLUTION", new JSONObject()
+                .put("widthP50", internalWidth == null ? JSONObject.NULL
+                    : internalWidth.opt("p50"))
+                .put("heightP50", internalHeight == null ? JSONObject.NULL
+                    : internalHeight.opt("p50")));
+            truth.put("VIEWPORT", new JSONObject()
+                .put("widthP50", viewportWidth == null ? JSONObject.NULL
+                    : viewportWidth.opt("p50"))
+                .put("heightP50", viewportHeight == null ? JSONObject.NULL
+                    : viewportHeight.opt("p50")));
+            truth.put("grassVisibleActual",
+                premiumGrassRenderer.isDiagnosticGrassVisible());
+            truth.put("flowersVisibleActual",
+                premiumGrassRenderer.isDiagnosticFlowersVisible());
+            truth.put("vegetationVisibleActual",
+                premiumGrassRenderer.isDiagnosticGrassVisible()
+                    && premiumGrassRenderer.isDiagnosticFlowersVisible());
+            int visibleGrassInstances = premiumGrassRenderer
+                .getVisibleGrassInstanceCount();
+            int visibleFlowerInstances = premiumGrassRenderer
+                .getVisibleFlowerInstanceCount();
+            truth.put("visibleGrassInstanceCount", visibleGrassInstances);
+            truth.put("visibleFlowerInstanceCount", visibleFlowerInstances);
+            boolean vegetationMembershipProven = stage != null
+                && (stage.grassVisible ? visibleGrassInstances > 0
+                    : visibleGrassInstances == 0)
+                && (stage.flowersVisible ? visibleFlowerInstances > 0
+                    : visibleFlowerInstances == 0);
+            truth.put("vegetationMembershipProven", vegetationMembershipProven);
+            truth.put("assetGeometryVisibleActual",
+                modelViewer.isProbeAssetGeometryVisible());
+            truth.put("assetGeometryEntityCount",
+                modelViewer.getProbeAssetGeometryEntityCount());
+            truth.put("assetGeometryStatus",
+                modelViewer.getProbeAssetGeometryStatus());
+            SolumCelestialControlState oracleControls = celestialState();
+            boolean expectedCloud = stage != null && stage.cloudEnabled
+                && performanceProbePackSavedClouds;
+            boolean expectedShadows = stage != null && stage.shadowsEnabled
+                && performanceProbePackSavedShadows;
+            boolean expectedBloom = stage != null && stage.optionalOwnersEnabled
+                && performanceProbePackSavedBloomLike;
+            boolean expectedShafts = stage != null && stage.optionalOwnersEnabled
+                && performanceProbePackSavedLightShafts;
+            boolean expectedFlare = stage != null && stage.optionalOwnersEnabled
+                && performanceProbePackSavedLensFlare;
+            boolean expectedPrecipitation = stage != null
+                && stage.optionalOwnersEnabled
+                && performanceProbePackSavedPrecipitation;
+            boolean expectedLightning = stage != null
+                && stage.optionalOwnersEnabled
+                && performanceProbePackSavedLightning;
+            boolean cloudActual = oracleControls.cloudsEnabled
+                && p63EnvironmentController.getState().analyticSky.analyticClouds;
+            boolean optionalOwnersMatchRequested =
+                oracleControls.bloomLikeEnabled == expectedBloom
+                && oracleControls.lightShaftsEnabled == expectedShafts
+                && oracleControls.lensFlareEnabled == expectedFlare
+                && oracleControls.precipitationEnabled == expectedPrecipitation
+                && oracleControls.lightningEnabled == expectedLightning;
+            boolean optionalOwnersAnyEnabledActual =
+                oracleControls.bloomLikeEnabled
+                || modelViewer.getView().getBloomOptions().enabled
+                || oracleControls.lightShaftsEnabled
+                || oracleControls.lensFlareEnabled
+                || oracleControls.precipitationEnabled
+                || oracleControls.lightningEnabled;
+            truth.put("FEATURE_REQUESTED", new JSONObject()
+                .put("aether", stage != null && stage.aether)
+                .put("fieldCompactResolve",
+                    stage != null && stage.compactResolve)
+                .put("sensus", stage != null && stage.sensusRequested)
+                .put("tessera", stage != null && stage.tesseraRequested)
+                .put("grass", stage != null && stage.grassVisible)
+                .put("flowers", stage != null && stage.flowersVisible)
+                .put("cloud", expectedCloud)
+                .put("shadow", expectedShadows)
+                .put("optionalEnvVfxPost", stage != null
+                    && stage.optionalOwnersEnabled)
+                .put("assetGeometry", stage != null
+                    && stage.assetGeometryVisible));
+            truth.put("cloudActual", cloudActual);
+            truth.put("shadowRequestedActual", optimizationDiagnosticShadowsRequested);
+            truth.put("shadowVerification",
+                "PUBLIC_SETTER_PLUS_CAPTURE_LOCAL_GPU_PASS_COUNT");
+            truth.put("optionalOwnersActual", optionalOwnersAnyEnabledActual);
+            truth.put("optionalOwnersMatchRequested", optionalOwnersMatchRequested);
+            truth.put("optionalOwnerValues", new JSONObject()
+                .put("bloomLikeEnabled", oracleControls.bloomLikeEnabled)
+                .put("bloomViewEnabled", modelViewer.getView()
+                    .getBloomOptions().enabled)
+                .put("lightShaftsEnabled", oracleControls.lightShaftsEnabled)
+                .put("lensFlareEnabled", oracleControls.lensFlareEnabled)
+                .put("precipitationEnabled", oracleControls.precipitationEnabled)
+                .put("lightningEnabled", oracleControls.lightningEnabled));
+            boolean sensusRequested = stage != null && stage.sensusRequested;
+            boolean sensusActual = premiumGrassRenderer.isSensusActual();
+            // Current Cardinal residents are the 164 SOURCE/MID proof chunks. FIELD uses 698
+            // different renderables, so native removals cannot be attributed to FIELD work.
+            boolean sensusFieldEffective = sensusActual
+                && aether.optInt("fieldCardinalResidentCount", 0) > 0
+                && cardinal.optLong("commandsRemoved", 0L) > 0L;
+            boolean tesseraRequested = stage != null && stage.tesseraRequested;
+            boolean tesseraActual = !tesseraRuntime.optBoolean(
+                    "external_test_override", true)
+                && tesseraRuntime.optBoolean("reuse_effective", false)
+                && tesseraRuntime.optBoolean("tessera_enabled", false);
+            boolean tesseraFieldEffective = false;
+            truth.put("sensusRequested", sensusRequested);
+            truth.put("sensusRuntimeRequested",
+                premiumGrassRenderer.isSensusRequested());
+            truth.put("sensusActual", sensusActual);
+            truth.put("sensusEffective", sensusFieldEffective);
+            truth.put("sensusFieldEffective", sensusFieldEffective);
+            truth.put("sensusFieldFallbackReason",
+                sensusRequested
+                    ? "FIELD_RESIDENT_SET_INCOMPATIBLE_SELECTED_SOURCE_MID_WOULD_DOUBLE_RENDER"
+                    : "NOT_REQUESTED");
+            truth.put("tesseraRequested", tesseraRequested);
+            truth.put("tesseraActual", tesseraActual);
+            truth.put("tesseraEffective", tesseraFieldEffective);
+            truth.put("tesseraFieldEffective", tesseraFieldEffective);
+            truth.put("tesseraFallbackReason", tesseraRequested
+                ? "NO_WORLD_VALID_FIELD_REUSE_ADAPTER_OLD_MODES_CHANGE_RENDER_SCALE"
+                : "NOT_REQUESTED");
+            truth.put("tesseraCurrentWorkRequired", true);
+            truth.put("tesseraFinalScreenHistoryUsed", false);
+            truth.put("tesseraRuntime", tesseraRuntime);
+            truth.put("sensusConductor", conductor);
+            truth.put("scenexus", scenexus == null ? JSONObject.NULL : scenexus);
+            truth.put("veritas", veritas == null ? JSONObject.NULL : veritas);
+            truth.put("selectorFrozen",
+                premiumGrassRenderer.isMeadowProjectedErrorSelectorFrozen());
+            truth.put("REPRESENTATION_MEMBERSHIP_HASH", String.format(
+                Locale.US, "%016x",
+                premiumGrassRenderer.getMeadowProjectedErrorMembershipHash()));
+            truth.put("CONTROL_MEMBERSHIP_HASH", String.format(
+                Locale.US, "%016x", performanceProbePackControlMembershipHash));
+            truth.put("CONTROL_MEMBERSHIP_SNAPSHOT",
+                performanceProbePackControlMembershipSnapshot);
+            truth.put("cosmoforge", visibility);
+            truth.put("cardinalNative", cardinal);
+            truth.put("materionForma", materion);
+            truth.put("materionTournament", materionTournament);
+            truth.put("r25Ordering", r25);
+            truth.put("aether", aether);
+            truth.put("fieldAssetEligibility",
+                new JSONObject(fieldAssetEligibilityJson));
+            truth.put("fieldDynamicLightingContract",
+                "CURRENT_FILAMENT_DIRECT_INDIRECT_FOG_SHADOW_NO_SCREEN_HISTORY");
+            truth.put("fieldUserFacingName", "SOLUM_UNIVERSAL_FIELD_B_V1");
+            truth.put("shadowHistoryMode", shadowHistoryMode.name());
+            truth.put("shadowHistory", new JSONObject(refreshShadowHistoryReadback()));
+            truth.put("caelion", caelion);
+            truth.put("cloudFrequencyOptimizationRequested",
+                p63EnvironmentAdapter.isSensusWorldOptimizationEnabled());
+            truth.put("SOURCE", representationCounts == null ? -1L
+                : representationCounts.optLong("SOURCE", -1L));
+            truth.put("MID_HQ", representationCounts == null ? -1L
+                : representationCounts.optLong("MID_HQ", -1L));
+            truth.put("MID", representationCounts == null ? -1L
+                : representationCounts.optLong("MID", -1L));
+            truth.put("FAR", representationCounts == null ? -1L
+                : representationCounts.optLong("FAR", -1L));
+            truth.put("SKIP", conductor.optLong("activeVisibilitySkip", -1L));
+            truth.put("candidateCommands", cardinal.optLong("candidateCommands", -1L));
+            truth.put("emittedCommands", cardinal.optLong("emittedCommands", -1L));
+            truth.put("commandsRemoved", cardinal.optLong("commandsRemoved", -1L));
+            truth.put("candidatePrimitives", cardinal.optLong("candidatePrimitives", -1L));
+            truth.put("emittedPrimitives", cardinal.optLong("emittedPrimitives", -1L));
+            truth.put("primitivesRemoved", cardinal.optLong("primitivesRemoved", -1L));
+            truth.put("frustumRemoved", visibility.optLong(
+                "frustumHiddenClusters", 0L));
+            truth.put("occlusionRemoved", visibility.optLong(
+                "occlusionHiddenClusters", 0L));
+            truth.put("passNotNeededRemoved", 0L);
+            truth.put("uncertainRendered", visibility.optLong(
+                "uncertainClusters", 0L));
+            truth.put("representationRemoved", ledger == null ? -1L
+                : ledger.optLong("representationRemoved", -1L));
+            long fallback = Math.max(0L, cardinal.optLong("fallbackClusters", 0L))
+                + Math.max(0L, visibility.optLong("fallbackClusters", 0L))
+                + (scenexus == null ? 0L
+                    : Math.max(0L, scenexus.optLong("localFallbackRecords", 0L)));
+            truth.put("fallbackCount", fallback);
+            String firstRemovalOwner = visibility.optLong(
+                    "frustumHiddenClusters", 0L) > 0L ? "FRUSTUM"
+                : visibility.optLong("occlusionHiddenClusters", 0L) > 0L
+                    ? "OCCLUSION"
+                : ledger != null && ledger.optLong("representationRemoved", 0L) > 0L
+                    ? "REPRESENTATION" : "NONE";
+            truth.put("firstRemovalOwner", firstRemovalOwner);
+            truth.put("occlusionProof", visibility.optString(
+                "depthHzbStatus", "UNAVAILABLE_UNCERTAIN_RENDER"));
+            truth.put("qualityContract",
+                "FIXED_CAMERA_SCALE_CONTENT_MATERIAL_LIGHTING_WEATHER");
+            truth.put("GPU_FRAME_STATS",
+                performanceProbePassStats(root, "GPU_FRAME"));
+            truth.put("MAINSCENE_VIEW_STATS",
+                performanceProbePassStats(root, "MAINSCENE_VIEW"));
+            truth.put("MAIN_COLOR_STATS",
+                performanceProbePassStats(root, "MAIN_COLOR"));
+            truth.put("STRUCTURE_STATS",
+                performanceProbePassStats(root, "STRUCTURE"));
+            truth.put("STRUCTURE_MIPMAP_STATS",
+                performanceProbePassStats(root, "STRUCTURE_MIPMAP"));
+            truth.put("SHADOW_STATS",
+                performanceProbePassStats(root, "SHADOW"));
+            truth.put("CLOUD_DENSITY_VIEW_STATS",
+                performanceProbePassStats(root, "CLOUD_DENSITY_VIEW"));
+            truth.put("CLOUD_COMPOSITE_VIEW_STATS",
+                performanceProbePassStats(root, "CLOUD_COMPOSITE_VIEW"));
+            truth.put("CLOUD_RECONSTRUCT_VIEW_STATS",
+                performanceProbePassStats(root, "CLOUD_RECONSTRUCT_VIEW"));
+            truth.put("UPSCALE_STATS",
+                performanceProbePassStats(root, "UPSCALE"));
+            truth.put("COLOR_GRADING_STATS",
+                performanceProbePassStats(root, "COLOR_GRADING"));
+            truth.put("FXAA_STATS",
+                performanceProbePassStats(root, "FXAA"));
+            truth.put("scopeNote",
+                "UNIVERSAL_FIELD_STACK_PROBE_REQUESTED_ACTUAL_EFFECTIVE_SEPARATE");
+
+            boolean active = performanceProbePackStageReady(stage);
+            long currentMembershipHash = premiumGrassRenderer
+                .getMeadowProjectedErrorMembershipHash();
+            boolean membershipParity = performanceProbePackControlMembershipCaptured
+                && (stage == null || !stage.source
+                    || currentMembershipHash == performanceProbePackControlMembershipHash);
+            boolean sourceOwners = "SOURCE".equals(shadowHistoryMode.name())
+                && !p63EnvironmentAdapter.isCaelionCloudWorldStateRequested()
+                && !p63EnvironmentAdapter.isSensusWorldOptimizationEnabled()
+                && !materion.optBoolean("requested", false)
+                && !materion.optBoolean("actual", false)
+                && "SOURCE".equals(materionTournament.optString("actualMode", ""));
+            boolean r25SourceTruth = stage != null
+                && !r25.optBoolean("requested", true)
+                && !r25.optBoolean("actual", true)
+                && !r25.optBoolean("effective", true)
+                && r25.optBoolean("healthy", false)
+                && r25.optLong("fallbackWorkCount", -1L) == 0L;
+            int cloudSamples = performanceProbePassStats(root,
+                    "CLOUD_DENSITY_VIEW").optInt("sampleCount", 0)
+                + performanceProbePassStats(root,
+                    "CLOUD_COMPOSITE_VIEW").optInt("sampleCount", 0)
+                + performanceProbePassStats(root,
+                    "CLOUD_RECONSTRUCT_VIEW").optInt("sampleCount", 0);
+            int shadowSamples = performanceProbePassStats(root,
+                "SHADOW").optInt("sampleCount", 0);
+            boolean cloudGpuProof = expectedCloud ? cloudSamples > 0
+                : cloudSamples == 0;
+            boolean shadowGpuProof = expectedShadows ? shadowSamples > 0
+                : shadowSamples == 0;
+            boolean aetherTruth = stage != null
+                && aether.optBoolean("prepared", false)
+                && aether.optBoolean("requested", false) == stage.aether
+                && aether.optBoolean("actual", false) == stage.aether
+                && aether.optBoolean("currentView", false)
+                && !aether.optBoolean("screenHistoryUsed", true)
+                && aether.optLong("sourcePopulation", -1L)
+                    == aether.optLong("representedPopulation", -2L)
+                && (!stage.aether
+                    || aether.optLong("aetherPrimitiveCount", 0L) > 0L);
+            boolean fieldAppearanceTruth = stage != null
+                && aether.optBoolean("fieldAppearancePrepared", false)
+                && aether.optString("fieldAppearanceRequested", "").equals(
+                    stage.compactResolve
+                        ? "FIELD_FOLIAGE_COMPACT_RESOLVE_V1"
+                        : "FIELD_F0_STANDARD_LIT")
+                && aether.optString("fieldAppearanceActual", "").equals(
+                    stage.compactResolve
+                        ? "FIELD_FOLIAGE_COMPACT_RESOLVE_V1"
+                        : "FIELD_F0_STANDARD_LIT")
+                && aether.optLong("fieldActualPopulation", -1L) == 26_719L
+                && aether.optLong("fieldActualPrimitives", -1L) == 224_776L
+                && aether.optLong("fieldRenderGroupCount", -1L) == 698L
+                && !aether.optBoolean("tesseraActual", true);
+            boolean featureTruth = stage != null
+                && aetherTruth
+                && fieldAppearanceTruth
+                && premiumGrassRenderer.isDiagnosticGrassVisible()
+                    == stage.grassVisible
+                && premiumGrassRenderer.isDiagnosticFlowersVisible()
+                    == stage.flowersVisible
+                && vegetationMembershipProven
+                && modelViewer.isProbeAssetGeometryVisible()
+                    == stage.assetGeometryVisible
+                && cloudActual == expectedCloud
+                && optimizationDiagnosticShadowsRequested == expectedShadows
+                && optionalOwnersMatchRequested
+                && cloudGpuProof
+                && shadowGpuProof;
+            boolean valid = active && membershipParity && sourceOwners
+                && r25SourceTruth && featureTruth;
+            String reason = !active ? "STATE_OR_PRESENTED_READBACK_MISMATCH"
+                : !membershipParity ? "SOURCE_MEMBERSHIP_RESTORE_MISMATCH"
+                : !sourceOwners ? "UNACCEPTED_OWNER_NOT_SOURCE"
+                : !r25SourceTruth ? "R25_NOT_TRUE_SOURCE"
+                : !aetherTruth ? "FIELD_REQUEST_ACTUAL_OR_CURRENT_VIEW_MISMATCH"
+                : !fieldAppearanceTruth
+                    ? "FIELD_APPEARANCE_OR_FIXED_GEOMETRY_MISMATCH"
+                : !featureTruth ? "ORACLE_FEATURE_EFFECT_NOT_PROVEN"
+                : "EXACT_ORACLE_STATE_AND_GPU_PASS_READBACK";
+            truth.put("cloudGpuSampleCount", cloudSamples);
+            truth.put("shadowGpuSampleCount", shadowSamples);
+            truth.put("featureEffectProven", featureTruth);
+            truth.put("ORACLE_ACTIVE", active ? "YES" : "NO");
+            truth.put("ORACLE_VALID", valid ? "YES" : "NO");
+            truth.put("HEALTHY", valid);
+            truth.put("REASON_CODE", reason);
+            truth.put("stageSettlePresentedFrames",
+                performanceProbePackSettlePresentedFrames);
+            truth.put("baselineCardinalCandidateCommands",
+                performanceProbePackStageCardinalCandidateCommands);
+            truth.put("baselineCardinalEmittedCommands",
+                performanceProbePackStageCardinalEmittedCommands);
+            truth.put("baselineCardinalCandidatePrimitives",
+                performanceProbePackStageCardinalCandidatePrimitives);
+            truth.put("baselineCardinalEmittedPrimitives",
+                performanceProbePackStageCardinalEmittedPrimitives);
+            truth.put("applyFailure", performanceProbePackLastApplyFailure);
+        } catch (Throwable error) {
+            try {
+                truth.put("ORACLE_ACTIVE", "NO");
+                truth.put("ORACLE_VALID", "NO");
+                truth.put("HEALTHY", false);
+                truth.put("REASON_CODE", "TRUTH_BUILD_" + shortMessage(error));
+            } catch (Throwable ignored) { }
+        }
+        return truth;
+    }
+
+    private JSONObject buildUnifiedPerformanceProbePackTruth(JSONObject root) {
+        JSONObject truth = new JSONObject();
+        SolumPerformanceProbePackV1.Stage stage = performanceProbePack.currentStage();
+        try {
+            JSONObject unified = new JSONObject(unifiedFieldRuntime.snapshot().toJson());
+            JSONObject fieldEffective = new JSONObject(
+                unifiedFieldRuntime.fieldEffectiveReadbackJson());
+            SolumUnifiedFieldRuntimeV1.Mode expected = stage == null || stage.source
+                ? SolumUnifiedFieldRuntimeV1.Mode.SOURCE
+                : stage.tesseraRequested
+                    ? SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS_TESSERA
+                    : stage.sensusRequested
+                        ? SolumUnifiedFieldRuntimeV1.Mode.FIELD_SENSUS
+                        : SolumUnifiedFieldRuntimeV1.Mode.FIELD;
+            boolean modeMatch = expected.name().equals(
+                    unified.optString("requestedMode", ""))
+                && expected.name().equals(unified.optString("actualMode", ""));
+            boolean tesseraStructureActual = expected.tessera
+                && unified.optBoolean("cardinalStructureReuseRequested", false)
+                    && unified.optInt("cardinalActualMode", -1)
+                        == CardinalManager.MODE_CARDINAL_FULL_V1
+                    && unified.optInt("cardinalPresentedMode", -1)
+                        == CardinalManager.MODE_CARDINAL_FULL_V1;
+            boolean tesseraMainColorActual = expected.tessera
+                && unified.optBoolean("tesseraMainColorActual", false);
+            boolean fieldExecutionEffective = !expected.field
+                || fieldEffective.optBoolean("FIELD_EFFECTIVE", false);
+            boolean valid = stage != null && modeMatch
+                && fieldExecutionEffective
+                && (!expected.tessera || tesseraStructureActual)
+                && (!expected.tessera || tesseraMainColorActual)
+                && unified.optBoolean("healthy", false)
+                && unified.optLong("duplicateRepresentationExecutions", -1L) == 0L
+                && performanceProbePackStageReady(stage);
+            JSONObject vegetationField = new JSONObject(
+                premiumGrassRenderer.getAetherValueProofReadbackJson());
+            JSONObject fieldCompat = new JSONObject()
+                .put("prepared", unified.optBoolean("prepared", false)
+                    && vegetationField.optBoolean("prepared", false))
+                .put("requested", expected.field)
+                .put("actual", expected.field && modeMatch)
+                .put("currentView", true)
+                .put("screenHistoryUsed", false)
+                .put("fieldActualPopulation", vegetationField.optLong(
+                    "fieldActualPopulation", -1L))
+                .put("fieldActualPrimitives", vegetationField.optLong(
+                    "fieldActualPrimitives", -1L))
+                .put("fieldRenderGroupCount", vegetationField.optLong(
+                    "fieldRenderGroupCount", -1L))
+                .put("fieldGeometryFingerprint", vegetationField.optString(
+                    "fieldGeometryFingerprint", "INVALID"))
+                .put("fieldMembershipFingerprint",
+                    unified.optString("workUnitIdentityFingerprint", "INVALID"));
+            truth.put("schema", "solum.unified_field_runtime.execution/v1");
+            truth.put("stageId", stage == null ? "UNKNOWN" : stage.id);
+            truth.put("stageKind", stage == null ? "UNKNOWN" : stage.kind());
+            truth.put("REQUESTED_MODE", expected.name());
+            truth.put("ACTUAL_MODE", unified.optString("actualMode", "UNKNOWN"));
+            truth.put("EFFECTIVE_MODE", modeMatch ? expected.name() : "MISMATCH");
+            truth.put("PRESENTED_MODE", unified.optInt("cardinalPresentedMode", -1));
+            truth.put("PRESENTED_GENERATION", presentedFrameCounter);
+            truth.put("ORACLE_ACTIVE", modeMatch ? "YES" : "NO");
+            truth.put("ORACLE_VALID", valid ? "YES" : "NO");
+            truth.put("HEALTHY", valid);
+            truth.put("REASON_CODE", valid
+                ? "UNIFIED_OWNER_REQUESTED_ACTUAL_EFFECTIVE_MATCH"
+                : !modeMatch ? "UNIFIED_MODE_MISMATCH"
+                : !fieldExecutionEffective
+                    ? "FIELD_EXECUTION_NOT_EFFECTIVE_"
+                        + fieldEffective.optString("fallbackReason", "UNKNOWN")
+                : !tesseraStructureActual ? "CARDINAL_STRUCTURE_HISTORY_NOT_PRESENTED"
+                : !tesseraMainColorActual
+                    ? unified.optString("tesseraMainColorFallbackReason",
+                        "MAIN_COLOR_TESSERA_NOT_ACTUAL")
+                : unified.optString("fallbackReason", "STATE_NOT_READY"));
+            truth.put("unifiedRuntime", unified);
+            truth.put("fieldEffective", fieldEffective);
+            truth.put("cardinalNative", unified);
+            truth.put("aether", fieldCompat);
+            truth.put("fieldAssetEligibility", new JSONObject(fieldAssetEligibilityJson));
+            truth.put("sensusRequested", expected.sensus);
+            truth.put("sensusActual", expected.sensus && modeMatch);
+            // App-requested SKIP is not itself GPU effectiveness. The pack compares native
+            // Cardinal removal against the matched FIELD stage before assigning effectiveness.
+            truth.put("sensusSkipRequestedToCardinal", expected.sensus
+                && unified.optLong("commandsRemoved", 0L) > 0L);
+            truth.put("sensusEffective", false);
+            truth.put("sensusFieldEffective", false);
+            truth.put("sensusEffectivenessClassification",
+                expected.sensus ? "PENDING_MATCHED_FIELD_NATIVE_DELTA"
+                    : "NOT_REQUESTED");
+            truth.put("sensusFieldFallbackReason", expected.sensus
+                && unified.optLong("commandsRemoved", 0L) == 0L
+                    ? "NO_CURRENT_VIEW_HIDDEN_WORK_PROVEN"
+                    : expected.sensus
+                        ? "MATCHED_NATIVE_DELTA_REQUIRED" : "NONE");
+            truth.put("tesseraRequested", expected.tessera);
+            truth.put("tesseraActual", tesseraMainColorActual);
+            truth.put("tesseraStructureActual", tesseraStructureActual);
+            truth.put("tesseraMainColorRequested", expected.tessera);
+            truth.put("tesseraMainColorActual", tesseraMainColorActual);
+            truth.put("tesseraMainColorEffective",
+                unified.optBoolean("tesseraMainColorEffective", false));
+            boolean tesseraEffective = expected.tessera && tesseraMainColorActual
+                && unified.optBoolean("tesseraMainColorEffective", false)
+                && unified.optLong("tesseraWorldStableReuse", 0L) > 0L
+                && unified.optLong("tesseraStructureReusedCommandsTotal", 0L) > 0L
+                && unified.optLong("tesseraStructureAvoidedPrimitivesTotal", 0L) > 0L;
+            truth.put("tesseraEffective", tesseraEffective);
+            truth.put("tesseraFieldEffective", tesseraEffective);
+            truth.put("tesseraFallbackReason", expected.tessera
+                    && !tesseraStructureActual
+                ? "CARDINAL_STRUCTURE_HISTORY_NOT_ACTIVE"
+                : expected.tessera && !tesseraMainColorActual
+                    ? unified.optString("tesseraMainColorFallbackReason",
+                        "MAIN_COLOR_TESSERA_NOT_ACTUAL")
+                : expected.tessera && !tesseraEffective
+                    ? unified.optString("tesseraLastReason",
+                        "NO_WORLD_VALID_REUSE_OBSERVED") : "NONE");
+            truth.put("tesseraCurrentWorkRequired",
+                unified.optLong("tesseraCurrent", 0L) > 0L);
+            truth.put("tesseraFinalScreenHistoryUsed", false);
+            truth.put("candidateCommands",
+                unified.optLong("cardinalCandidateCommands", -1L));
+            truth.put("emittedCommands",
+                unified.optLong("cardinalEmittedCommands", -1L));
+            truth.put("commandsRemoved", unified.optLong("commandsRemoved", -1L));
+            truth.put("primitivesRemoved", unified.optLong("primitivesRemoved", -1L));
+            truth.put("cardinalCommandsRemoved",
+                unified.optLong("cardinalCommandsRemoved", -1L));
+            truth.put("cardinalPrimitivesRemoved",
+                unified.optLong("cardinalPrimitivesRemoved", -1L));
+            truth.put("decisionExecutionParity",
+                unified.optBoolean("cardinalDecisionExecutionParity", false));
+            truth.put("uncertainRendered", unified.optLong("uncertain", -1L));
+            truth.put("firstRemovalOwner", unified.optLong("commandsRemoved", 0L) > 0L
+                ? "SENSUS_REQUEST_TO_CARDINAL_NATIVE_DELTA_PENDING" : "NONE");
+            truth.put("GPU_FRAME_STATS", performanceProbePassStats(root, "GPU_FRAME"));
+            truth.put("MAINSCENE_VIEW_STATS",
+                performanceProbePassStats(root, "MAINSCENE_VIEW"));
+            truth.put("MAIN_COLOR_STATS", performanceProbePassStats(root, "MAIN_COLOR"));
+            truth.put("STRUCTURE_STATS", performanceProbePassStats(root, "STRUCTURE"));
+            truth.put("SHADOW_STATS", performanceProbePassStats(root, "SHADOW"));
+            truth.put("CLOUD_DENSITY_VIEW_STATS",
+                performanceProbePassStats(root, "CLOUD_DENSITY_VIEW"));
+            truth.put("CLOUD_COMPOSITE_VIEW_STATS",
+                performanceProbePassStats(root, "CLOUD_COMPOSITE_VIEW"));
+            truth.put("UPSCALE_STATS", performanceProbePassStats(root, "UPSCALE"));
+            truth.put("guardian", new JSONObject()
+                .put("fallbackActive", !"none".equals(
+                    unified.optString("fallbackReason", "none")))
+                .put("fallbackReason", unified.optString("fallbackReason", "none")));
+            truth.put("cameraHashExpected", performanceProbePackCameraHash);
+            truth.put("cameraHashActual", r1CameraHash());
+            truth.put("cameraFixed", performanceProbePackCameraHash.equals(r1CameraHash()));
+            truth.put("applyFailure", performanceProbePackLastApplyFailure);
+        } catch (Throwable error) {
+            try {
+                truth.put("ORACLE_ACTIVE", "NO");
+                truth.put("ORACLE_VALID", "NO");
+                truth.put("HEALTHY", false);
+                truth.put("REASON_CODE", "UNIFIED_TRUTH_BUILD_" + shortMessage(error));
+            } catch (Throwable ignored) { }
+        }
+        return truth;
+    }
+
+    private JSONObject performanceProbePassStats(JSONObject root, String target) {
+        return SolumPerformanceProbePackV1.passStats(root, target);
+    }
+
+    private void finishPerformanceProbePackCapture() {
+        SolumPerformanceProbePackV1.Stage stage = performanceProbePack.currentStage();
+        if (stage == null || modelViewer == null) {
+            abortPerformanceProbePack("finish_stage_or_renderer_missing");
+            return;
+        }
+        if (unifiedTestScenarioRunner.isActive()) {
+            stopUnifiedTestScenario("diagnostic_capture_complete");
+        }
+        performanceProbePackPendingRawJson = oneTapPerformanceLatestJson;
+        try {
+            performanceProbePackPendingTruth = new JSONObject(
+                oneTapPerformanceLatestJson).optJSONObject("probePack");
+            if (performanceProbePackPendingTruth == null) {
+                performanceProbePackPendingTruth = new JSONObject()
+                    .put("PROBE_VALID", "NO")
+                    .put("REASON_CODE", "EXECUTION_TRUTH_MISSING");
+            }
+        } catch (Throwable error) {
+            performanceProbePackPendingTruth = new JSONObject();
+            try {
+                performanceProbePackPendingTruth.put("PROBE_VALID", "NO");
+                performanceProbePackPendingTruth.put(
+                    "REASON_CODE", "EXECUTION_TRUTH_PARSE_FAILED");
+            } catch (Throwable ignored) { }
+        }
+        performanceProbePackPendingScreenshotEntry =
+            "screenshots/" + stage.id + ".png";
+        performanceProbePackScreenshotPending = true;
+        if (!stage.screenshot) {
+            completePerformanceProbePackScreenshot(
+                stage.id, null, "NOT_REQUIRED");
+            return;
+        }
+        final String expectedStageId = stage.id;
+        performanceProbePackScreenshotTimeout = () -> {
+            if (!performanceProbePackScreenshotPending
+                    || performanceProbePack.currentStage() == null
+                    || !expectedStageId.equals(
+                        performanceProbePack.currentStage().id)) return;
+            completePerformanceProbePackScreenshot(
+                expectedStageId, null, "SCREENSHOT_TIMEOUT");
+        };
+        optimizationAutoHandler.postDelayed(
+            performanceProbePackScreenshotTimeout, 8_000L);
+        try {
+            modelViewer.debugGetNextFrameCallback(bitmap -> {
+                completePerformanceProbePackScreenshot(
+                    expectedStageId, bitmap, "PNG_CAPTURED");
+                return kotlin.Unit.INSTANCE;
+            });
+            performanceProbePackStatus = "SCREENSHOT_PENDING_" + stage.id;
+            updatePerformanceProbePackButton();
+        } catch (Throwable error) {
+            completePerformanceProbePackScreenshot(
+                expectedStageId, null, "SCREENSHOT_REQUEST_" + shortMessage(error));
+        }
+    }
+
+    private void completePerformanceProbePackScreenshot(
+            String stageId, Bitmap bitmap, String requestedStatus) {
+        if (!performanceProbePackScreenshotPending) return;
+        SolumPerformanceProbePackV1.Stage current = performanceProbePack.currentStage();
+        if (current == null || !current.id.equals(stageId)) return;
+        performanceProbePackScreenshotPending = false;
+        if (performanceProbePackScreenshotTimeout != null) {
+            optimizationAutoHandler.removeCallbacks(
+                performanceProbePackScreenshotTimeout);
+            performanceProbePackScreenshotTimeout = null;
+        }
+        String screenshotStatus = requestedStatus;
+        if (bitmap != null) {
+            try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                    throw new IllegalStateException("png_encode_failed");
+                }
+                performanceProbePackScreenshots.put(
+                    performanceProbePackPendingScreenshotEntry,
+                    output.toByteArray());
+            } catch (Throwable error) {
+                screenshotStatus = "PNG_ENCODE_" + shortMessage(error);
+            }
+        }
+        boolean finalStage = performanceProbePack.record(
+            performanceProbePackPendingRawJson,
+            performanceProbePackPendingTruth,
+            performanceProbePackPendingScreenshotEntry,
+            screenshotStatus);
+        performanceProbePackPendingRawJson = "";
+        performanceProbePackPendingTruth = new JSONObject();
+        if (!finalStage) {
+            if (!applyPerformanceProbePackStage(performanceProbePack.currentStage())) {
+                abortPerformanceProbePack("next_stage_apply_failed_"
+                    + performanceProbePackLastApplyFailure);
+            }
+            return;
+        }
+        finishPerformanceProbePack();
+    }
+
+    private boolean restorePerformanceProbePackSource() {
+        performanceProbePackCapturePending = false;
+        performanceProbePackScreenshotPending = false;
+        if (performanceProbePackScreenshotTimeout != null) {
+            optimizationAutoHandler.removeCallbacks(
+                performanceProbePackScreenshotTimeout);
+            performanceProbePackScreenshotTimeout = null;
+        }
+        boolean source = true;
+        try {
+            if (modelViewer != null) {
+                modelViewer.setProbeAssetGeometryVisible(true);
+                modelViewer.getView().setShadowingEnabled(
+                    performanceProbePackSavedShadows);
+                optimizationDiagnosticShadowsRequested =
+                    performanceProbePackSavedShadows;
+            }
+            if (premiumGrassRenderer != null && premiumGrassRenderer.isReady()) {
+                source &= premiumGrassRenderer
+                    .setFieldFoliageCompactResolveEnabled(false);
+                source &= premiumGrassRenderer.setAetherValueProofEnabled(false);
+                performanceProbePackManualAether = false;
+                performanceProbePackManualCompactResolve = false;
+                performanceProbePackManualMode = 0;
+                premiumGrassRenderer.setDiagnosticVisibility(true, true);
+                premiumGrassRenderer.unfreezeMeadowProjectedErrorSelector();
+                premiumGrassRenderer.setCosmoforgeVisibilityEnabled(false);
+                premiumGrassRenderer.setCardinalStructureReuseEnabled(false);
+                source &= premiumGrassRenderer.setR25MainPassOrderingEnabled(false);
+                source &= premiumGrassRenderer.setMainPassFirstStrikeEnabled(false);
+                source &= premiumGrassRenderer.setMaterionTournamentMode("SOURCE");
+                source &= premiumGrassRenderer.setMaterionFormaExactEnabled(false);
+                setSensusRenderEnabled(false, "sensus_main_pass_final_source");
+            }
+            source &= applyUnifiedFieldMode(
+                SolumUnifiedFieldRuntimeV1.Mode.SOURCE,
+                "diagnostic_final_source_restore");
+            shadowHistoryMode = ShadowHistoryMode.SOURCE;
+            applySolumShadowHistory(null);
+            if (p63EnvironmentAdapter != null) {
+                p63EnvironmentAdapter.setSensusWorldOptimizationEnabled(false);
+                p63EnvironmentAdapter.setCaelionCloudWorldStateEnabled(false);
+            }
+            if (p63EnvironmentController != null && performanceProbePackStateSaved) {
+                SolumCelestialControlState controls = celestialState();
+                controls.cloudsEnabled = performanceProbePackSavedClouds;
+                controls.bloomLikeEnabled = performanceProbePackSavedBloomLike;
+                controls.lightShaftsEnabled = performanceProbePackSavedLightShafts;
+                controls.lensFlareEnabled = performanceProbePackSavedLensFlare;
+                controls.precipitationEnabled =
+                    performanceProbePackSavedPrecipitation;
+                controls.lightningEnabled = performanceProbePackSavedLightning;
+                controls.sanitize();
+                applyCelestialPostProcess();
+                p63EnvironmentController.setTime(performanceProbePackSavedTime);
+                p63EnvironmentController.setTimePaused(
+                    performanceProbePackSavedTimePaused);
+            }
+        } catch (Throwable ignored) {
+            source = false;
+        }
+        boolean cardinalSource = false;
+        boolean r25Source = false;
+        try {
+            cardinalSource = unifiedFieldRuntime != null
+                && "SOURCE".equals(new JSONObject(
+                    unifiedFieldRuntime.snapshot().toJson())
+                        .optString("actualMode", ""));
+            JSONObject r25 = new JSONObject(
+                premiumGrassRenderer.getR25MainPassOrderingReadbackJson());
+            r25Source = !r25.optBoolean("requested", true)
+                && !r25.optBoolean("actual", true)
+                && !r25.optBoolean("effective", true)
+                && r25.optBoolean("healthy", false)
+                && r25.optLong("fallbackWorkCount", -1L) == 0L;
+        } catch (Throwable ignored) { }
+        boolean isolation = restoreOptimizationBenchmarkIsolation();
+        source &= isolation && modelViewer != null
+            && modelViewer.isProbeAssetGeometryVisible()
+            && premiumGrassRenderer != null
+            && premiumGrassRenderer.isDiagnosticGrassVisible()
+            && premiumGrassRenderer.isDiagnosticFlowersVisible()
+            && !premiumGrassRenderer.isAetherValueProofRequested()
+            && !premiumGrassRenderer.isAetherValueProofActual()
+            && !premiumGrassRenderer.isFieldFoliageCompactResolveRequested()
+            && !premiumGrassRenderer.isFieldFoliageCompactResolveActual()
+            && !premiumGrassRenderer.isSensusActual()
+            && !premiumGrassRenderer.isCosmoforgeVisibilityRequested()
+            && unifiedFieldRuntime != null
+            && unifiedFieldRuntime.actualMode()
+                == SolumUnifiedFieldRuntimeV1.Mode.SOURCE
+            && cardinalSource
+            && r25Source
+            && shadowHistoryMode == ShadowHistoryMode.SOURCE
+            && optimizationDiagnosticShadowsRequested
+                == performanceProbePackSavedShadows
+            && celestialState().cloudsEnabled == performanceProbePackSavedClouds
+            && celestialState().bloomLikeEnabled
+                == performanceProbePackSavedBloomLike
+            && celestialState().lightShaftsEnabled
+                == performanceProbePackSavedLightShafts
+            && celestialState().lensFlareEnabled
+                == performanceProbePackSavedLensFlare
+            && celestialState().precipitationEnabled
+                == performanceProbePackSavedPrecipitation
+            && celestialState().lightningEnabled
+                == performanceProbePackSavedLightning
+            && p63EnvironmentAdapter != null
+            && !p63EnvironmentAdapter.isSensusWorldOptimizationEnabled()
+            && !p63EnvironmentAdapter.isCaelionCloudWorldStateRequested();
+        // A0/A1 use dormant residency only to keep the measured bracket free from asynchronous
+        // construction. Once the receipt is captured, leave the user in the real SOURCE_CLEAN
+        // state that existed before any FIELD request.
+        boolean sourceClean = applyGate0SourceMode(
+            Gate0SourceMode.SOURCE_CLEAN, "performance_probe_exit_source_clean");
+        source &= sourceClean && sourceCleanContractReady();
+        performanceProbePackStateSaved = false;
+        return source;
+    }
+
+    private void finishPerformanceProbePack() {
+        boolean restored = restorePerformanceProbePackSource();
+        performanceProbePack.markRestore(restored,
+            restored ? "EXACT_SOURCE_AND_ISOLATION" : "STATE_MISMATCH");
+        boolean exported = exportPerformanceProbePackZip(false);
+        performanceProbePack.markExport(exported,
+            exported ? "VERIFIED_DOWNLOAD_ARTIFACT" : "WRITE_FAILED");
+        performanceProbePackStatus = performanceProbePack.status()
+            + (restored ? "_SOURCE_RESTORED" : "_SOURCE_RESTORE_FAILED")
+            + (exported ? "_ZIP_EXPORTED" : "_ZIP_EXPORT_FAILED");
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.setPerformanceMarkersEnabled(false);
+        }
+        updateOneTapPerformanceButton();
+        updatePerformanceProbePackButton();
+        setLastAction(performanceProbePackStatus);
+        Toast.makeText(this,
+            exported
+                ? "FIELD STACK COMPLETE · ZIP: " + performanceProbePackReportPath
+                : "FIELD stack proof завершён, но ZIP не сохранился",
+            Toast.LENGTH_LONG).show();
+        performanceProbePackFieldSanityRequested = false;
+    }
+
+    private void abortPerformanceProbePack(String reason) {
+        performanceProbePackCapturePending = false;
+        if (oneTapPerformanceCapture.isActive()) {
+            oneTapPerformanceCapture.cancel(reason);
+        }
+        if (modelViewer != null && oneTapFilamentGpuProfilerStarted) {
+            try { modelViewer.stopFilamentGpuProfiler(); } catch (Throwable ignored) { }
+        }
+        oneTapFilamentGpuProfilerStarted = false;
+        if (performanceProbePack.isActive()) performanceProbePack.cancel(reason);
+        boolean restored = restorePerformanceProbePackSource();
+        performanceProbePack.markRestore(restored,
+            restored ? "PARTIAL_SOURCE_RESTORED" : "PARTIAL_RESTORE_FAILED");
+        boolean exported = exportPerformanceProbePackZip(true);
+        performanceProbePack.markExport(exported,
+            exported ? "PARTIAL_ZIP" : "PARTIAL_WRITE_FAILED");
+        performanceProbePackStatus = "FAILED_" + reason
+            + (restored ? "_SOURCE_RESTORED" : "_SOURCE_RESTORE_FAILED")
+            + (exported ? "_PARTIAL_ZIP_EXPORTED" : "_ZIP_EXPORT_FAILED");
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.setPerformanceMarkersEnabled(false);
+        }
+        updateOneTapPerformanceButton();
+        updatePerformanceProbePackButton();
+        setLastAction(performanceProbePackStatus);
+        Toast.makeText(this, "FIELD proof остановлен: " + reason,
+            Toast.LENGTH_LONG).show();
+        performanceProbePackFieldSanityRequested = false;
+    }
+
+    private boolean exportPerformanceProbePackZip(boolean partial) {
+        try {
+            String displayName = PROBE_PACK_LATEST_ZIP_NAME;
+            // Mark the payload truth before serialization. MediaStore byte verification below
+            // is the final authority; on failure the in-memory status is corrected by caller.
+            performanceProbePack.markExport(true,
+                partial ? "PARTIAL_ATTEMPT" : "COMPLETE_ATTEMPT");
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(2 * 1024 * 1024);
+            try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+                writeZipText(zip, "00_SUMMARY.txt", performanceProbePack.summaryText());
+                writeZipText(zip, "01_TEST_TRUTH.txt",
+                    "PARTIAL=" + partial + "\n"
+                        + "Main Color=SOLUM_MainScene/Color Pass (nested; never summed)\n"
+                        + "Structure=Structure/Depth scopes when present\n"
+                        + "Shadow=Shadow scopes when present\n"
+                        + "sourceRequestedScale="
+                        + performanceProbePackSourceRequestedScale
+                        + "; frozenEffectiveScale=" + performanceProbePackFixedScale
+                        + "; frozen from the current presented scale; identical in every oracle state; effective scale is per-presented-frame readback\n"
+                        + "quality=UNIVERSAL_FIELD_STACK_USER_VISUAL_GATE_NOT_PRODUCTION\n\n"
+                        + performanceProbePack.testTruthText());
+                writeZipText(zip, "02_FEATURE_MATRIX.txt",
+                    performanceProbePack.featureMatrixText());
+                writeZipText(zip, "03_CEILING_DECISION.txt",
+                    performanceProbePack.ceilingDecisionText());
+                JSONObject build = solumBuildIdentity().toJson(true);
+                writeZipText(zip, "04_BUILD_TRUTH.txt",
+                    "Build ID=" + build.optString("buildId", "UNKNOWN") + "\n"
+                        + "APK SHA256="
+                        + build.optString("installedApkSha256", "UNKNOWN") + "\n"
+                        + "branch=" + build.optString("branch", "UNKNOWN") + "\n"
+                        + "commit=" + build.optString("commit", "UNKNOWN") + "\n"
+                        + "worktreeFingerprint="
+                        + build.optString("worktreeFingerprint", "UNKNOWN") + "\n"
+                        + "Filament=" + CARDINAL_FILAMENT_VERSION + "\n"
+                        + "Filament build performed=NO\n"
+                        + "Oracle owner=" + performanceProbePack.ownerClosureText()
+                        + "Integration=" + performanceProbePack.integrationPathText());
+                writeZipText(zip, "05_FIELD_OWNER_VIEW.txt", fieldOwnerViewText());
+                writeZipText(zip, FIELD_EFFECTIVE_SUMMARY_FILE,
+                    buildFieldEffectiveSummaryText());
+                writeZipText(zip, FIELD_MATERIAL_BINDING_FILE,
+                    buildFieldMaterialBindingJson().toString(2));
+                writeZipText(zip, FIELD_EXECUTION_TRUTH_FILE,
+                    buildFieldExecutionTruthJson().toString(2));
+                for (String stage : performanceProbePack.stageIds()) {
+                    writeZipText(zip, "metrics/" + stage + ".json",
+                        new JSONObject(performanceProbePack.rawFor(stage)).toString(2));
+                }
+                for (Map.Entry<String, byte[]> screenshot
+                        : performanceProbePackScreenshots.entrySet()) {
+                    writeZipBytes(zip, screenshot.getKey(), screenshot.getValue());
+                }
+                writeZipText(zip, "raw/gpu_passes.csv",
+                    performanceProbePack.gpuPassesCsv());
+                writeZipText(zip, "raw/presented_frames.csv",
+                    performanceProbePack.presentedFramesCsv());
+                writeZipText(zip, "raw/owner_matrix.csv",
+                    performanceProbePack.ownerMatrixCsv());
+                writeZipText(zip, "raw/diagnostic_self_cost.csv",
+                    performanceProbePack.diagnosticSelfCostCsv());
+                writeZipText(zip, "raw/execution_truth.txt",
+                    performanceProbePack.executionTruthText());
+            }
+            DiagnosticsZipExport result = writeSharedDownloadArtifact(
+                PROBE_PACK_DOWNLOAD_RELATIVE_DIR,
+                PROBE_PACK_DOWNLOAD_VISIBLE_ROOT,
+                displayName, "application/zip", bytes.toByteArray());
+            performanceProbePackReportPath = result.visiblePath;
+            writeSharedDownloadArtifact(
+                Environment.DIRECTORY_DOWNLOADS + "/",
+                "/storage/emulated/0/Download/",
+                UNIVERSAL_FIELD_STACK_RESULT_NAME, "text/plain",
+                performanceProbePack.summaryText().getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+            return true;
+        } catch (Throwable error) {
+            performanceProbePackReportPath = "export_failed_" + shortMessage(error);
+            return false;
+        }
+    }
+
+    private String fieldOwnerViewText() {
+        String vegetation = premiumGrassRenderer == null
+            ? "{\"actual\":\"SOURCE\",\"reason\":\"RENDERER_NOT_READY\"}"
+            : premiumGrassRenderer.getAetherValueProofReadbackJson();
+        return "SOLUM UNIVERSAL FIELD + SENSUS + TESSERA OWNER VIEW\n"
+            + "UI=SOURCE -> FIELD -> FIELD_OCCLUSION_SENSUS -> "
+            + "FIELD_OCCLUSION_SENSUS_MAIN_COLOR_TESSERA -> SOURCE\n"
+            + "FIELD_OWNER=SolumPremiumGrassRenderer + "
+                + SolumFieldRepresentationPolicyV1.class.getSimpleName() + "\n"
+            + "DECISION_INPUTS=topology,attributes,coverage,currentDeformation,"
+                + "materialPreservation,converterAvailability\n"
+            + "ASSET_NAMES_IN_DECISION=NO\n"
+            + "DYNAMIC_LIGHTING=CURRENT_FILAMENT_DIRECT_INDIRECT_FOG_SHADOW\n"
+            + "FIXED_FIELD_GEOMETRY=26719_INSTANCES_224776_PRIMITIVES\n"
+            + "FIELD_B_APPEARANCE=YES\n"
+            + "FIELD_REPRESENTATION_SCREEN_HISTORY=NONE\n"
+            + "CANONICAL_WORK_UNIT_OWNER=SolumUnifiedFieldRuntimeV1\n"
+            + "SENSUS_FIELD_EXECUTION=ONE_NATIVE_CARDINAL_RESIDENT_UNIVERSE\n"
+            + "TESSERA_FIELD_EXECUTION=V1_CACHE_ACTUAL_AND_EFFECTIVE_REPORTED_SEPARATELY\n"
+            + "VEGETATION=FIELD_IF_REQUESTED_AND_HEALTHY\n"
+            + "UNIFIED_RUNTIME_READBACK="
+                + (unifiedFieldRuntime == null ? "NOT_PREPARED"
+                    : unifiedFieldRuntime.snapshot().toJson()) + "\n"
+            + "VEGETATION_READBACK=" + vegetation + "\n"
+            + "PROJECT_ASSET_PROPERTY_DECISIONS=" + fieldAssetEligibilityJson + "\n"
+            + "NOTE=Skinned/morph/blended/unsupported-material entries remain exact SOURCE; "
+                + "the label is presentation-only and never selects the decision.\n";
+    }
+
+    private void updatePerformanceProbePackButton() {
+        if (performanceProbePackButton == null) return;
+        performanceProbePackButton.setText(
+            performanceProbePack.isActive() || performanceProbePackScreenshotPending
+                ? "CANCEL FIELD STACK · " + performanceProbePack.progressText()
+                : performanceProbePackManualMode == 3
+                    ? "RUN FIELD STACK · FST req/current (HOLD=SOURCE)"
+                    : performanceProbePackManualMode == 2
+                        ? "RUN FIELD STACK · FIELD+SENSUS (HOLD=FST)"
+                        : performanceProbePackManualMode == 1
+                            ? "RUN FIELD STACK · FIELD (HOLD=FS)"
+                            : "RUN FIELD STACK · HOLD=FIELD");
     }
 
     private void toggleMaterionFormaMainColorProfile() {
@@ -9485,11 +17040,22 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private boolean beginOptimizationBenchmarkIsolation(float fixedScale) {
-        return beginOptimizationBenchmarkIsolation(fixedScale, false);
+        return beginOptimizationBenchmarkIsolation(fixedScale, false, false);
     }
 
     private boolean beginOptimizationBenchmarkIsolation(
             float fixedScale, boolean sensusCurrentScale) {
+        return beginOptimizationBenchmarkIsolation(
+            fixedScale, sensusCurrentScale, false);
+    }
+
+    private boolean beginCeilingOracleBenchmarkIsolation(float fixedScale) {
+        return beginOptimizationBenchmarkIsolation(fixedScale, false, true);
+    }
+
+    private boolean beginOptimizationBenchmarkIsolation(
+            float fixedScale, boolean sensusCurrentScale,
+            boolean ceilingOraclePreservePipeline) {
         optimizationBenchmarkLastRestoreDynamic = false;
         optimizationBenchmarkLastRestoreTessera = false;
         optimizationBenchmarkLastRestoreCamera = false;
@@ -9538,9 +17104,11 @@ public class FilamentGlbPreviewActivity extends Activity {
             optimizationBenchmarkSuppressHudWork = true;
             if (hudView != null) hudView.setVisibility(View.INVISIBLE);
 
-            boolean overrideReady = sensusCurrentScale
-                ? controller.beginSensusFoliageTestOverrides(fixedScale)
-                : controller.beginV123TestOverrides(fixedScale);
+            boolean overrideReady = ceilingOraclePreservePipeline
+                ? controller.beginCeilingOracleTestOverrides(fixedScale)
+                : sensusCurrentScale
+                    ? controller.beginSensusFoliageTestOverrides(fixedScale)
+                    : controller.beginV123TestOverrides(fixedScale);
             if (!overrideReady) {
                 optimizationAutoStatus = controller.getV123TestOverrideStatus();
                 restoreOptimizationBenchmarkIsolation();
@@ -9824,6 +17392,9 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void finishOneTapPerformanceCapture() {
+        boolean backendOracleCapture = backendOracleCaptureActive;
+        boolean performanceProbeCapture = performanceProbePack.isActive();
+        boolean gate0SourceForensicsCapture = gate0SourceForensics.isActive();
         boolean optimizationCapture = optimizationAutoProfile.isActive();
         boolean materionFormaCapture = materionFormaMainColorProfile.isActive();
         boolean shadowHistoryCapture = shadowHistoryProfile.isActive();
@@ -9852,7 +17423,11 @@ public class FilamentGlbPreviewActivity extends Activity {
             p63EnvironmentAdapter.setPerformanceMarkersEnabled(false);
         }
         oneTapPerformanceLatestJson = oneTapPerformanceCapture.toJson();
-        if (caelionCloudWorldStateCapture) {
+        if (performanceProbeCapture) {
+            oneTapPerformanceLatestJson = appendPerformanceProbePackTruth(
+                oneTapPerformanceLatestJson);
+            updateRenderOptimizationGpuTelemetry(oneTapPerformanceLatestJson);
+        } else if (caelionCloudWorldStateCapture) {
             oneTapPerformanceLatestJson = appendCaelionCloudWorldStateTruth(
                 oneTapPerformanceLatestJson);
             updateRenderOptimizationGpuTelemetry(oneTapPerformanceLatestJson);
@@ -9896,6 +17471,18 @@ public class FilamentGlbPreviewActivity extends Activity {
         oneTapPerformanceStatus = oneTapPerformanceCapture.getStatus();
         // Storage publication is deliberately outside the completed profiler interval.
         flushDeferredPremiumGrassRuntimeReceipt();
+        if (backendOracleCapture) {
+            finishBackendOracleCapture();
+            return;
+        }
+        if (gate0SourceForensicsCapture) {
+            finishGate0SourceForensicsCapture();
+            return;
+        }
+        if (performanceProbeCapture) {
+            finishPerformanceProbePackCapture();
+            return;
+        }
         if (tesseraDeviceCapture) {
             finishTesseraDeviceProofCapture();
             return;
@@ -17737,9 +25324,10 @@ public class FilamentGlbPreviewActivity extends Activity {
             com.google.android.filament.View view = modelViewer.getView();
             com.google.android.filament.Viewport viewport = view.getViewport();
             SolumEnvironmentState state = p63AcceptedFrameState;
-            boolean productionTessera = tesseraRuntimeFeatureOwnerActive
-                && (!optimizationBenchmarkIsolationActive
-                    || tesseraDeviceProofRuntimeOwnerActive);
+            boolean productionTessera = unifiedFieldTesseraTestActive
+                || tesseraRuntimeFeatureOwnerActive
+                    && (!optimizationBenchmarkIsolationActive
+                        || tesseraDeviceProofRuntimeOwnerActive);
             boolean timeStable = p63EnvironmentController != null
                 && !p63EnvironmentController.getTimeSystem().isTransitioning()
                 && (productionTessera
@@ -19446,6 +27034,35 @@ public class FilamentGlbPreviewActivity extends Activity {
         snapshot.dreamIndirectSetCount = dreamIndirectSetCount;
         snapshot.dreamIndirectDestroyCount = dreamIndirectDestroyCount;
         snapshot.dreamIndirectCpuNanos = dreamIndirectCpuNanos;
+        snapshot.gate0SourceCleanFrames = gate0SourceCleanFrames;
+        snapshot.gate0FieldInitCalls = gate0FieldInitCalls;
+        snapshot.gate0FieldCloneCreateCount = modelViewer == null ? 0L
+            : modelViewer.getUnifiedFieldCloneCreateCount();
+        snapshot.gate0FieldSyncCalls = gate0ReleasedFieldSyncCalls
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.transformSyncCalls());
+        snapshot.gate0FieldTransformWrites = gate0ReleasedFieldTransformWrites
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.transformSyncWrites());
+        snapshot.gate0FieldBoneUpdateCalls = gate0ReleasedFieldBoneUpdateCalls
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.boneUpdateCalls());
+        snapshot.gate0FieldSelectorCalls = gate0ReleasedFieldSelectorCalls
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.selectorCalls());
+        snapshot.gate0SensusWorkUnitsVisited = gate0ReleasedWorkUnitsVisited
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.workUnitsVisitedTotal());
+        snapshot.gate0SensusOcclusionCalls = gate0ReleasedOcclusionCalls
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.occlusionClassificationsTotal());
+        snapshot.gate0TesseraCalls = gate0ReleasedTesseraCalls
+            + (unifiedFieldRuntime == null ? 0L
+                : unifiedFieldRuntime.tesseraObserveCalls());
+        snapshot.gate0CandidateJniCalls = gate0CandidateJniCalls;
+        snapshot.gate0CandidateSceneAdds = gate0CandidateSceneAdds;
+        snapshot.gate0CandidateSceneRemoves = gate0CandidateSceneRemoves;
+        snapshot.gate0DiagnosticHeavyOps = gate0DiagnosticHeavyOpsDuringBracket;
         if (p63EnvironmentAudio != null) {
             snapshot.audioWrites = p63EnvironmentAudio.getVolumeWrites();
             snapshot.audioSkips = p63EnvironmentAudio.getVolumeSkips();
@@ -19996,7 +27613,12 @@ public class FilamentGlbPreviewActivity extends Activity {
     private void updateMaterialInspector() {
         materialCount = 0;
         materialInspectorStatus = "not_loaded";
-        if (modelViewer == null || modelViewer.getAsset() == null) return;
+        if (modelViewer == null || modelViewer.getAsset() == null) {
+            if (materialSummaryView != null) materialSummaryView.setText(
+                "Активная модель ещё не загружена. Когда она появится, "
+                    + "здесь можно посмотреть её реальные Filament material slots.");
+            return;
+        }
         try {
             FilamentAsset asset = modelViewer.getAsset();
             RenderableManager renderables = modelViewer.getEngine().getRenderableManager();
@@ -20028,14 +27650,22 @@ public class FilamentGlbPreviewActivity extends Activity {
             }
             materialInspectorStatus = materialCount > 0 ? "ok_read_only_filament_material_instances" : "limited_by_gltfio_api_no_material_instances";
             if (materialSummaryView != null) {
-                materialSummaryView.setText("materialInspectorStatus=" + materialInspectorStatus
-                    + "\nmaterialCount=" + materialCount
-                    + "\nselectedMaterialIndex=" + selectedMaterialIndex
-                    + "\nbaseColor/metallic/roughness/texture flags=limited_by_gltfio_java_api"
-                    + "\n" + detail);
+                materialSummaryView.setText(materialCount > 0
+                    ? "Найдено material slots: " + materialCount
+                        + "\nВыбранный индекс: " + selectedMaterialIndex
+                        + "\nРежим: только просмотр. Параметры base color, metallic, roughness "
+                        + "и texture flags пока не открыты через текущий gltfio Java API."
+                        + "\n\nМатериалы и primitive slots:\n" + detail
+                    : "Материалы активной модели не обнаружены через текущий Filament API. "
+                        + "Проверьте, что модель загружена. Редактирование здесь недоступно.");
             }
         } catch (Throwable t) {
             materialInspectorStatus = "limited_by_gltfio_api: " + shortMessage(t);
+            if (materialSummaryView != null) {
+                materialSummaryView.setText("Не удалось прочитать материалы активной модели. "
+                    + "Сцена не изменена. OWNER=MaterialInspector REASON=GLTFIO_READBACK_FAILED "
+                    + "ACTUAL=" + shortMessage(t));
+            }
         }
     }
 
@@ -20613,6 +28243,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void updateEnvironmentClock() {
+        if (deviceTwinCaptureActive) return;
         if (optimizationBenchmarkIsolationActive
                 && !optimizationHumanReviewActive) return;
         if (environmentApi == null || lastFrameWallNs == 0L || rollingFrameMs <= 0.0f) return;
@@ -21287,11 +28918,15 @@ public class FilamentGlbPreviewActivity extends Activity {
      */
     private void configurePrimarySunShadowOwner(boolean udsStage) {
         if (modelViewer == null) return;
-        if (primarySunUsesUdsShadowOptions == udsStage) {
+        boolean coliseumProfile = !udsStage && gameplayLabActive;
+        if (primarySunUsesUdsShadowOptions == udsStage
+                && primarySunUsesColiseumShadowOptions == coliseumProfile) {
             primarySunShadowOptionsStatus = udsStage
                 ? "P63_UDS_STAGE mapSize=2048 cascades=3 stable=true"
                     + " contact=false_filament_default"
-                : "FILAMENT_MODELVIEWER_DEFAULT_UNMODIFIED";
+                : coliseumProfile
+                    ? "COLISEUM_V2 mapSize=2048 cascades=3 bias=0.12 normal=2.5 farHint=160"
+                    : "FILAMENT_MODELVIEWER_DEFAULT_UNMODIFIED";
             return;
         }
         Engine engine = modelViewer.getEngine();
@@ -21327,6 +28962,9 @@ public class FilamentGlbPreviewActivity extends Activity {
                     "P63_UDS_STAGE mapSize=2048 cascades=3 stable=true"
                         + " contact=false_filament_default";
             } else {
+                if (coliseumProfile) {
+                    builder.shadowOptions(SolumSceneRuntimeCore.createGameplayLabShadowOptions());
+                }
                 float[] sunDirection = sunDirectionFromAngles();
                 float[] sunColor =
                     sunColorFromKelvin(sunColorTemperatureKelvin);
@@ -21336,13 +28974,23 @@ public class FilamentGlbPreviewActivity extends Activity {
                     .direction(
                         sunDirection[0], sunDirection[1], sunDirection[2]);
                 primarySunShadowOptionsStatus =
-                    "FILAMENT_MODELVIEWER_DEFAULT_RESTORED";
+                    coliseumProfile
+                        ? "COLISEUM_V2 mapSize=2048 cascades=3 bias=0.12 normal=2.5 farHint=160"
+                        : "FILAMENT_MODELVIEWER_DEFAULT_RESTORED";
             }
             builder.build(engine, lightEntity);
             primarySunUsesUdsShadowOptions = udsStage;
+            primarySunUsesColiseumShadowOptions = coliseumProfile;
         } catch (Throwable error) {
             primarySunShadowOptionsStatus =
                 "shadow_owner_switch_failed_" + shortMessage(error);
+            if (coliseumProfile) {
+                recordRuntimeCausalEvent("COLISEUM_SHADOW_PROFILE_APPLY_FAILED",
+                    "FilamentGlbPreviewActivity.configurePrimarySunShadowOwner",
+                    error.getClass().getName(), "uds=false;coliseum=true;light=" + lightEntity,
+                    "COLISEUM_V2_2048_C3_PROFILE", shortMessage(error),
+                    "RESTORE_DEFAULT_LIGHT_WITH_REQUESTED_SHADOW_MODE");
+            }
             try {
                 if (!engine.getLightManager().hasComponent(lightEntity)) {
                     new LightManager.Builder(LightManager.Type.SUN)
@@ -21353,6 +29001,7 @@ public class FilamentGlbPreviewActivity extends Activity {
                 }
             } catch (Throwable ignored) { }
             primarySunUsesUdsShadowOptions = false;
+            primarySunUsesColiseumShadowOptions = false;
         }
     }
 
@@ -21552,6 +29201,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void releaseFilamentResources() {
+        stopQtGraphPreview("RELEASE_SCENE");
         if (destroyed || destroying) return;
         destroying = true;
         lifecycleStatus = "destroyed";
@@ -21589,6 +29239,9 @@ public class FilamentGlbPreviewActivity extends Activity {
                 caelionCloudWorldStateProfile.cancel("activity_destroyed");
                 restoreCaelionCloudWorldStateProfileState();
             }
+            if (gate0SourceForensics.isActive()) {
+                gate0SourceForensics.cancel("activity_destroyed");
+            }
             if (oneTapPerformanceCapture.isActive()) {
                 oneTapPerformanceCapture.cancel("activity_destroyed");
             }
@@ -21608,7 +29261,21 @@ public class FilamentGlbPreviewActivity extends Activity {
             }
             tesseraRuntimeController.release();
             renderOptimizationController.release();
+            detachHeroVfxAttachmentOwners("activity_destroy");
             if (p63EnvironmentAdapter != null) {
+                p63EnvironmentAdapter.setVfxWorldEffectSink(null);
+            }
+            heroVfxWorldEffectInbox.detach("activity_destroy");
+            releaseColiseumRuntime();
+            if (sceneRuntimeCore != null) {
+                if (p63EnvironmentAdapter != null) {
+                    p63EnvironmentAdapter.setPerformanceMarkersEnabled(false);
+                }
+                sceneRuntimeCore.release();
+                sceneRuntimeCore = null;
+                p63EnvironmentAdapter = null;
+                premiumGrassRenderer = null;
+            } else if (p63EnvironmentAdapter != null) {
                 p63EnvironmentAdapter.setPerformanceMarkersEnabled(false);
                 p63EnvironmentAdapter.release();
                 p63EnvironmentAdapter = null;
@@ -21618,31 +29285,8 @@ public class FilamentGlbPreviewActivity extends Activity {
                 p63EnvironmentAudio = null;
             }
             releaseP63LocomotionAudio();
-            if (modelViewer != null) {
-                releasePremiumGrass();
-                Engine engine = modelViewer.getEngine();
-                if (modelViewer.getScene() != null) {
-                    if (fillLightEntity != 0) modelViewer.getScene().removeEntity(fillLightEntity);
-                }
-                if (colorGrading != null) {
-                    modelViewer.getView().setColorGrading(null);
-                    engine.destroyColorGrading(colorGrading);
-                    colorGrading = null;
-                    colorGradingRequestKey = "";
-                }
-                if (fillLightEntity != 0) {
-                    engine.getLightManager().destroy(fillLightEntity);
-                    EntityManager.get().destroy(fillLightEntity);
-                    fillLightEntity = 0;
-                    fillLightInScene = false;
-                }
-                destroyAdditionalLights(engine);
-                destroyEnvironmentResources(engine);
-                modelViewer.destroyModel();
-                modelViewer.destroy();
-                modelViewer = null;
-                canonicalCameraExposureCached = false;
-            }
+            heroVfxWorldEffectInbox.release();
+            destroyViewerResources();
         } catch (Throwable t) {
             lastLifecycleError = shortMessage(t);
             lifecycleStatus = "destroy_error";
@@ -21691,6 +29335,10 @@ public class FilamentGlbPreviewActivity extends Activity {
         lightingPreset = enumPref(prefs, PREF_FILAMENT_LIGHTING_PRESET, LightingPreset.SAFE_STUDIO);
         activeTab = enumPref(prefs, PREF_FILAMENT_ACTIVE_TAB, WorkspaceTab.ASSETS);
         activeTab = migratedRenderControlCenterTab(activeTab);
+        workbenchScenePane = enumPref(prefs, PREF_WORKBENCH_SCENE_PANE,
+            SolumAdaptiveWorkbenchV1.ScenePane.PROPERTIES);
+        workbenchAdvancedTabsVisible = prefs.getBoolean(
+            PREF_WORKBENCH_ADVANCED_TABS, false);
         aoMode = enumPref(prefs, PREF_FILAMENT_AO_MODE, AoMode.OFF);
         aoResolutionTier = enumPref(
             prefs,
@@ -21784,6 +29432,9 @@ public class FilamentGlbPreviewActivity extends Activity {
                 premiumGrassTextureTier.name())
             .putString(PREF_FILAMENT_LIGHTING_PRESET, lightingPreset.name())
             .putString(PREF_FILAMENT_ACTIVE_TAB, activeTab.name())
+            .putString(PREF_WORKBENCH_SCENE_PANE, workbenchScenePane.name())
+            .putBoolean(PREF_WORKBENCH_ADVANCED_TABS,
+                workbenchAdvancedTabsVisible)
             .putString(PREF_FILAMENT_AO_MODE, aoMode.name())
             .putString(PREF_FILAMENT_AO_RESOLUTION_TIER, aoResolutionTier.name())
             .putString(PREF_FILAMENT_AO_PIPELINE_TIER, aoPipelineTier.name())
@@ -22838,8 +30489,12 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     private void restorePersistedIbl() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        activeIblAssetId = prefs.getString(PREF_ACTIVE_IBL_ASSET_ID, "NONE");
+        File registered = resolveRegisteredAsset(
+            activeIblAssetId, SolumAssetRegistryV1.AssetType.IBL);
         String path = prefs.getString(PREF_ACTIVE_IBL_PATH, "");
-        File preferred = path == null || path.isEmpty() ? findPreferredIbl() : new File(path);
+        File preferred = registered != null ? registered
+            : path == null || path.isEmpty() ? findPreferredIbl() : new File(path);
         if (preferred != null && preferred.isFile()) loadIblFile(preferred, "startup_restore");
         else updateIblButton();
     }
@@ -22893,6 +30548,21 @@ public class FilamentGlbPreviewActivity extends Activity {
     private List<File> listIblFiles() {
         List<File> files = new ArrayList<>();
         collectAssetFiles(iblDir(), files, false, true);
+        try {
+            SolumAssetRegistryV1 registry = requireAssetRegistryV1();
+            for (SolumAssetRegistryV1.Entry entry : registry.entries()) {
+                if (entry.type != SolumAssetRegistryV1.AssetType.IBL
+                        || registry.validate(entry.assetId, false).state
+                            != SolumAssetRegistryV1.ValidationState.VALID) continue;
+                File candidate = new File(entry.derivedPath);
+                boolean duplicate = false;
+                for (File existing : files) if (sameFile(existing, candidate)) duplicate = true;
+                if (!duplicate) files.add(candidate);
+            }
+        } catch (Throwable error) {
+            assetRegistryStatus = "LIST_IBL_FAILED reason=" + shortMessage(error)
+                + " action=LEGACY_IBL_LIST_RETAINED";
+        }
         return files;
     }
 
@@ -22939,19 +30609,65 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
     }
 
-    private void persistActiveModel(File file) {
+    private SolumAssetRegistryV1 requireAssetRegistryV1() throws Exception {
+        if (assetRegistryV1 != null) return assetRegistryV1;
+        File registryRoot = new File(getFilesDir(), "solum/assets/registry-content-v1");
+        File registryFile = new File(getFilesDir(), "solum/assets/asset_registry_v1.properties");
+        assetRegistryV1 = SolumAssetRegistryV1.openAndroid(registryFile, registryRoot);
+        assetRegistryStatus = "OPEN_V1 generation=" + assetRegistryV1.generation()
+            + " assets=" + assetRegistryV1.size();
+        return assetRegistryV1;
+    }
+
+    private File resolveRegisteredAsset(String assetId, SolumAssetRegistryV1.AssetType type) {
+        if (assetId == null || assetId.isEmpty() || "NONE".equals(assetId)) return null;
+        try {
+            SolumAssetRegistryV1 registry = requireAssetRegistryV1();
+            SolumAssetRegistryV1.Entry entry = registry.find(assetId);
+            if (entry == null || entry.type != type
+                    || registry.validate(assetId, false).state
+                        != SolumAssetRegistryV1.ValidationState.VALID) {
+                assetRegistryStatus = "RESOLVE_REJECTED assetId=" + assetId
+                    + " expected=" + type + " action=SOURCE_FALLBACK";
+                return null;
+            }
+            assetRegistryStatus = "RESOLVED assetId=" + assetId
+                + " generation=" + registry.generation();
+            return new File(entry.derivedPath);
+        } catch (Throwable error) {
+            assetRegistryStatus = "RESOLVE_FAILED assetId=" + assetId
+                + " reason=" + shortMessage(error) + " action=SOURCE_FALLBACK";
+            return null;
+        }
+    }
+
+    private void persistActiveModel(SolumAssetRegistryV1.Entry entry) {
+        File file = new File(entry.derivedPath);
+        activeModelAssetId = entry.assetId;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PREF_ACTIVE_MODEL_ASSET_ID, entry.assetId)
             .putString(PREF_ACTIVE_MODEL_PATH, file.getAbsolutePath())
             .putString(PREF_ACTIVE_MODEL_LOCAL_PATH, file.getAbsolutePath())
-            .putString(PREF_ACTIVE_MODEL_NAME, file.getName())
+            .putString(PREF_ACTIVE_MODEL_NAME, entry.displayName)
             .apply();
     }
 
     private void persistActiveIbl(File file) {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+        SolumAssetRegistryV1.Entry registered = assetRegistryV1 == null
+            ? null : assetRegistryV1.find(activeIblAssetId);
+        if (registered == null && assetRegistryV1 != null) {
+            registered = assetRegistryV1.findByDerivedPath(file.getAbsolutePath());
+            if (registered != null) activeIblAssetId = registered.assetId;
+        }
+        boolean sameRegistered = registered != null
+            && sameFile(file, new File(registered.derivedPath));
+        if (!sameRegistered) activeIblAssetId = "NONE";
+        SharedPreferences.Editor edit = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
             .putString(PREF_ACTIVE_IBL_PATH, file.getAbsolutePath())
-            .putString(PREF_ACTIVE_IBL_NAME, file.getName())
-            .apply();
+            .putString(PREF_ACTIVE_IBL_NAME, file.getName());
+        if (sameRegistered) edit.putString(PREF_ACTIVE_IBL_ASSET_ID, activeIblAssetId);
+        else edit.remove(PREF_ACTIVE_IBL_ASSET_ID);
+        edit.apply();
     }
 
     private File modelsDir() {
@@ -23003,6 +30719,12 @@ public class FilamentGlbPreviewActivity extends Activity {
     private static boolean isIblName(String name) {
         String lower = name == null ? "" : name.toLowerCase(Locale.US);
         return lower.endsWith(".hdr") || lower.endsWith(".ktx") || lower.endsWith(".ktx1") || lower.endsWith(".exr");
+    }
+
+    private static String extensionForAssetName(String name) {
+        String safe = safeFileName(name);
+        int dot = safe.lastIndexOf('.');
+        return dot > 0 ? safe.substring(dot) : ".bin";
     }
 
     private static String safeFileName(String name) {
@@ -24639,6 +32361,8 @@ public class FilamentGlbPreviewActivity extends Activity {
             "EXACT_ABP_ACTION_MELEE_ATTACK_SWORD_A_B_C_HOST_DEVICE_PENDING");
         json.put("playEquipmentSelection", p63PlayEquipmentSelection);
         json.put("playAdditionalEquipmentStatus", p63PlayAdditionalEquipmentStatus);
+        json.put("playEquipmentRenderStatus", p63PlayEquipmentRenderStatus);
+        json.put("playVisibleEquipmentRenderables", p63PlayVisibleEquipmentRenderables);
         json.put("playMountState", p63PlayMount.state().name());
         json.put("playMountSide", p63PlayMount.side().name());
         json.put("playMountStatus", p63PlayMountStatus);
@@ -25716,6 +33440,826 @@ public class FilamentGlbPreviewActivity extends Activity {
         reset.setTag("p63.postfx.reset"); parent.addView(reset);
     }
 
+    private void buildP3PhysicsLabPanel(LinearLayout physicsLab) {
+        physicsLab.addView(studioHeader("Physics Lab", "Отдельный test island для Matter + Jolt. "
+            + "Meadow и персонаж не заменяются."));
+        physicsLab.addView(studioSection("Эксперимент"));
+        TextView explanation = overlayText(13.0f, 4);
+        explanation.setBackgroundColor(Color.TRANSPARENT);
+        explanation.setText("Spawn создаёт тестовую площадку и наводит камеру. "
+            + "Run запускает или ставит физику на паузу; Focus возвращает взгляд к площадке.");
+        physicsLab.addView(explanation);
+        Button waterLab=button("Вода: дерево / сталь / пустая / заполненная",view->runP3PhysicsAction("water"));
+        waterLab.setTag("p63.physics_lab.water");physicsLab.addView(waterLab);
+        Button deformLab=button("Удар: упругость / вмятина / разлом",view->runP3PhysicsAction("deformation"));
+        deformLab.setTag("p63.physics_lab.deformation");physicsLab.addView(deformLab);
+        Button fractureLab=button("Разрушение: удар по хрупкой пластине",view->runP3PhysicsAction("fracture"));
+        fractureLab.setTag("p63.physics_lab.fracture");physicsLab.addView(fractureLab);
+        LinearLayout physicsPrimaryRow = row();
+        p3PhysicsSpawnButton = button("Spawn", view -> runP3PhysicsAction("spawn"));
+        p3PhysicsSpawnButton.setTag("p63.physics_lab.spawn");
+        p3PhysicsRunButton = button("Run", view -> runP3PhysicsAction("run_pause"));
+        p3PhysicsRunButton.setTag("p63.physics_lab.run_pause");
+        p3PhysicsFocusButton = button("Focus", view -> runP3PhysicsAction("focus"));
+        p3PhysicsFocusButton.setTag("p63.physics_lab.focus");
+        physicsPrimaryRow.addView(p3PhysicsSpawnButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsPrimaryRow.addView(p3PhysicsRunButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsPrimaryRow.addView(p3PhysicsFocusButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsLab.addView(physicsPrimaryRow);
+        physicsLab.addView(studioSection("Управление тестом"));
+        LinearLayout physicsLifecycleRow = row();
+        p3PhysicsResetButton = button("Reset", view -> runP3PhysicsAction("reset"));
+        p3PhysicsResetButton.setTag("p63.physics_lab.reset");
+        p3PhysicsRemoveButton = button("Remove", view -> runP3PhysicsAction("remove"));
+        p3PhysicsRemoveButton.setTag("p63.physics_lab.remove");
+        physicsLifecycleRow.addView(p3PhysicsResetButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsLifecycleRow.addView(p3PhysicsRemoveButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsLab.addView(physicsLifecycleRow);
+        physicsLab.addView(studioSection("Материя и коллизии"));
+        LinearLayout physicsTruthRow = row();
+        p3PhysicsMatterButton = button("Matter: Stone",
+            view -> runP3PhysicsAction("matter"));
+        p3PhysicsMatterButton.setTag("p63.physics_lab.matter_profile");
+        p3PhysicsDebugButton = button("Collider/contact: OFF",
+            view -> runP3PhysicsAction("debug"));
+        p3PhysicsDebugButton.setTag("p63.physics_lab.collider_contact_debug");
+        physicsTruthRow.addView(p3PhysicsMatterButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsTruthRow.addView(p3PhysicsDebugButton, new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+        physicsLab.addView(physicsTruthRow);
+        p3PhysicsStatusView = overlayText(12.0f, 8);
+        p3PhysicsStatusView.setBackgroundColor(Color.TRANSPARENT);
+        physicsLab.addView(p3PhysicsStatusView);
+        decorateStudioPanel(physicsLab);
+        styleStudioButton(p3PhysicsSpawnButton, true);
+        styleStudioButton(p3PhysicsRunButton, true);
+        updateP3PhysicsLabUi();
+    }
+
+    private void buildColiseumEditorPanel(LinearLayout parent) {
+        parent.addView(sectionHeader("Scene · Systems Coliseum"));
+        coliseumPropertiesPane = new LinearLayout(this);
+        coliseumPropertiesPane.setOrientation(LinearLayout.VERTICAL);
+        coliseumPropertiesPane.setTag(
+            SolumAdaptiveWorkbenchV1.SemanticId.SCENE_PROPERTIES_PANE);
+        coliseumObjectsPane = new LinearLayout(this);
+        coliseumObjectsPane.setOrientation(LinearLayout.VERTICAL);
+        coliseumObjectsPane.setTag(
+            SolumAdaptiveWorkbenchV1.SemanticId.SCENE_OBJECTS_PANE);
+        parent.addView(coliseumPropertiesPane);
+        parent.addView(coliseumObjectsPane);
+        TextView explanation = overlayText(12.0f, 3);
+        explanation.setBackgroundColor(Color.TRANSPARENT);
+        explanation.setText("Select an object below, use Move / Rotate / Scale above, "
+            + "or open Properties to edit exact values. Current scene: Coliseum fixtures.");
+        coliseumObjectsPane.addView(explanation);
+
+        // M06: one existing Transform command surface, placed before the long room/outliner
+        // list so it remains discoverable on a phone. No second inspector or authoring owner.
+        LinearLayout transformSurface = new LinearLayout(this);
+        transformSurface.setOrientation(LinearLayout.VERTICAL);
+        transformSurface.setPadding(dp(12), dp(10), dp(12), dp(12));
+        GradientDrawable transformBackground = new GradientDrawable();
+        transformBackground.setColor(
+            SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_SURFACE);
+        transformBackground.setCornerRadius(dp(16));
+        transformBackground.setStroke(dp(1),
+            SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_BORDER);
+        transformSurface.setBackground(transformBackground);
+        LinearLayout.LayoutParams transformParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        transformParams.setMargins(0, dp(8), 0, dp(10));
+        coliseumPropertiesPane.addView(transformSurface, transformParams);
+
+        LinearLayout roomA = row();
+        addColiseumRoomButton(roomA, "Hub", "LAB_HUB");
+        addColiseumRoomButton(roomA, "VFX", "LAB_VFX");
+        addColiseumRoomButton(roomA, "Physics", "LAB_PHYSICS");
+        coliseumObjectsPane.addView(roomA);
+        LinearLayout roomB = row();
+        addColiseumRoomButton(roomB, "Impact", "LAB_IMPACT");
+        addColiseumRoomButton(roomB, "Parkour", "LAB_PARKOUR");
+        addColiseumRoomButton(roomB, "Water (dry)", "LAB_WATER");
+        coliseumObjectsPane.addView(roomB);
+        TextView preparedLabs = overlayText(12.0f, 2);
+        preparedLabs.setBackgroundColor(Color.TRANSPARENT);
+        preparedLabs.setText("Built future rooms · prepared only (no subsystem demo yet)");
+        coliseumObjectsPane.addView(preparedLabs);
+        LinearLayout roomC = row();
+        addColiseumRoomButton(roomC, "Matter", "LAB_MATERIAL");
+        addColiseumRoomButton(roomC, "Environment", "LAB_ENVIRONMENT");
+        addColiseumRoomButton(roomC, "Animation", "LAB_ANIMATION");
+        coliseumObjectsPane.addView(roomC);
+        LinearLayout roomD = row();
+        addColiseumRoomButton(roomD, "NPC", "LAB_NPC");
+        addColiseumRoomButton(roomD, "Audio", "LAB_AUDIO");
+        addColiseumRoomButton(roomD, "Worldgen", "LAB_WORLDGEN");
+        coliseumObjectsPane.addView(roomD);
+        LinearLayout roomE = row();
+        addColiseumRoomButton(roomE, "Editor", "LAB_EDITOR");
+        coliseumObjectsPane.addView(roomE);
+
+        LinearLayout editorNavigationRow = row();
+        Button assetsEntry = button("Assets", view -> {
+            activeTab = WorkspaceTab.ASSETS;
+            panelCollapsed = false;
+            persistWorkspaceSettings();
+            syncWorkspaceUi();
+        });
+        assetsEntry.setTag(SolumAdaptiveWorkbenchV1.SemanticId.ASSETS_ENTRY);
+        editorNavigationRow.addView(assetsEntry, weightedButtonParams());
+        editorNavigationRow.addView(button("Frame room", view -> {
+            if (coliseumController != null) focusColiseumTarget(
+                coliseumController.focusRoom(coliseumController.activeRoomId()));
+        }), weightedButtonParams());
+        coliseumObjectsPane.addView(editorNavigationRow);
+        TextView outlinerHeader = sectionHeader("Outliner · active room");
+        outlinerHeader.setTag(SolumAdaptiveWorkbenchV1.SemanticId.OUTLINER);
+        coliseumObjectsPane.addView(outlinerHeader);
+        coliseumOutlinerList = new LinearLayout(this);
+        coliseumOutlinerList.setOrientation(LinearLayout.VERTICAL);
+        coliseumOutlinerList.setTag(SolumAdaptiveWorkbenchV1.SemanticId.OUTLINER);
+        coliseumObjectsPane.addView(coliseumOutlinerList);
+
+        coliseumInspectorHeader = sectionHeader("Inspector · Transform");
+        coliseumInspectorHeader.setTag(SolumAdaptiveWorkbenchV1.SemanticId.INSPECTOR);
+        coliseumInspectorHeader.setBackgroundColor(
+            SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_SURFACE);
+        coliseumInspectorHeader.setTextColor(
+            SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT);
+        transformSurface.addView(coliseumInspectorHeader);
+
+        LinearLayout axisRow = row();
+        SolumColiseumController.Axis[] gizmoAxes = {
+            SolumColiseumController.Axis.X,
+            SolumColiseumController.Axis.Y,
+            SolumColiseumController.Axis.Z
+        };
+        for (int index = 0; index < gizmoAxes.length; index++) {
+            final SolumColiseumController.Axis axis = gizmoAxes[index];
+            Button axisButton = button(axis.name(), view -> setColiseumGizmoAxis(axis));
+            axisButton.setTag("solum.editor.gizmo.axis." + axis.name().toLowerCase(Locale.US));
+            coliseumAxisButtons[index] = axisButton;
+            axisRow.addView(axisButton, weightedButtonParams());
+        }
+        coliseumSpaceButton = button("Space: World", view -> cycleColiseumSpace());
+        axisRow.addView(coliseumSpaceButton, weightedButtonParams());
+        transformSurface.addView(axisRow);
+        LinearLayout snapRow = row();
+        coliseumSnapButton = button("Snap: 0.25", view -> cycleColiseumSnap());
+        snapRow.addView(coliseumSnapButton, weightedButtonParams());
+        transformSurface.addView(snapRow);
+
+        SolumAdaptiveWorkbenchV1.TransformFieldDescriptor[] fields =
+            SolumAdaptiveWorkbenchV1.TRANSFORM_FIELDS;
+        for (int group = 0; group < 3; group++) {
+            SolumAdaptiveWorkbenchV1.TransformFieldDescriptor first = fields[group * 3];
+            TextView groupHeader = sectionHeader(first.groupLabel + " · " + first.unit);
+            groupHeader.setBackgroundColor(Color.TRANSPARENT);
+            groupHeader.setTextColor(
+                SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT_MUTED);
+            groupHeader.setTextSize(12.0f);
+            transformSurface.addView(groupHeader);
+            for (int axis = 0; axis < 3; axis++) {
+                int index = group * 3 + axis;
+                SolumAdaptiveWorkbenchV1.TransformFieldDescriptor descriptor = fields[index];
+                LinearLayout fieldRow = row();
+                TextView axisLabel = new TextView(this);
+                axisLabel.setText(descriptor.axisLabel);
+                axisLabel.setTextColor(
+                    SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT);
+                axisLabel.setTextSize(14.0f);
+                axisLabel.setGravity(Gravity.CENTER_VERTICAL);
+                axisLabel.setMinHeight(dp(48));
+                fieldRow.addView(axisLabel, new LinearLayout.LayoutParams(
+                    dp(48), LinearLayout.LayoutParams.WRAP_CONTENT));
+                EditText field = new EditText(this);
+                field.setSingleLine(true);
+                field.setHint("0.00");
+                field.setTextColor(SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT);
+                field.setHintTextColor(
+                    SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT_MUTED);
+                field.setTextSize(16.0f);
+                field.setMinHeight(dp(48));
+                field.setSelectAllOnFocus(true);
+                field.setInputType(InputType.TYPE_CLASS_NUMBER
+                    | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+                styleColiseumInspectorField(field, false);
+                field.setTag(descriptor.stableId);
+                field.setContentDescription(descriptor.accessibilityLabel()
+                    + ". " + descriptor.validationHint);
+                field.setImeOptions(index == fields.length - 1
+                    ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
+                field.setOnFocusChangeListener((view, focused) -> {
+                    styleColiseumInspectorField(field, focused);
+                    if (focused && coliseumInspectorDraftFixtureId == null
+                            && coliseumController != null
+                            && coliseumController.selectedFixture() != null) {
+                        coliseumInspectorDraftFixtureId =
+                            coliseumController.selectedFixture().id;
+                        coliseumInspectorDraftDocumentRevision =
+                            coliseumController.readback().documentRevision;
+                        updateColiseumEditorUi();
+                    }
+                });
+                field.setOnEditorActionListener((view, actionId, keyEvent) -> {
+                    boolean done = actionId == EditorInfo.IME_ACTION_DONE
+                        || keyEvent != null && keyEvent.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && keyEvent.getAction() == KeyEvent.ACTION_UP;
+                    if (done) applyColiseumNumericTransform();
+                    return done;
+                });
+                coliseumTransformFields[index] = field;
+                fieldRow.addView(field, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
+                transformSurface.addView(fieldRow);
+            }
+        }
+        coliseumInspectorDraftStatus = overlayText(12.0f, 2);
+        coliseumInspectorDraftStatus.setBackgroundColor(Color.TRANSPARENT);
+        coliseumInspectorDraftStatus.setTextColor(
+            SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT_MUTED);
+        transformSurface.addView(coliseumInspectorDraftStatus);
+        LinearLayout numericRow = row();
+        coliseumApplyValuesButton = button("Apply transform",
+            view -> applyColiseumNumericTransform());
+        coliseumApplyValuesButton.setTag(
+            SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_APPLY_VALUES);
+        numericRow.addView(coliseumApplyValuesButton, weightedButtonParams());
+        coliseumDiscardDraftButton = button("Discard draft",
+            view -> discardColiseumInspectorDraft());
+        numericRow.addView(coliseumDiscardDraftButton, weightedButtonParams());
+        transformSurface.addView(numericRow);
+        LinearLayout transformUtilityRow = row();
+        transformUtilityRow.addView(button("Reset object",
+            view -> runColiseumEdit("reset_object")), weightedButtonParams());
+        transformUtilityRow.addView(button("Focus",
+            view -> runColiseumEdit("focus_fixture")), weightedButtonParams());
+        transformSurface.addView(transformUtilityRow);
+        LinearLayout selectionPolicyRow = row();
+        coliseumLockButton = button("Lock", view -> runColiseumEdit("lock"));
+        coliseumHideButton = button("Hide", view -> runColiseumEdit("hide"));
+        selectionPolicyRow.addView(coliseumLockButton, weightedButtonParams());
+        selectionPolicyRow.addView(coliseumHideButton, weightedButtonParams());
+        coliseumPropertiesPane.addView(selectionPolicyRow);
+        LinearLayout persistRow = row();
+        persistRow.addView(button("Save layout", view -> runColiseumEdit("save")),
+            weightedButtonParams());
+        persistRow.addView(button("Reload", view -> runColiseumEdit("reload")),
+            weightedButtonParams());
+        persistRow.addView(button("Trigger", view -> runColiseumEdit("trigger")),
+            weightedButtonParams());
+        coliseumObjectsPane.addView(persistRow);
+        coliseumDeveloperPane = new LinearLayout(this);
+        coliseumDeveloperPane.setOrientation(LinearLayout.VERTICAL);
+        coliseumDeveloperPane.addView(sectionHeader("Developer checks · current scene"));
+        coliseumObjectsPane.addView(coliseumDeveloperPane);
+        coliseumQaButton = button("Run Editor QA", view -> runColiseumEditorQa());
+        coliseumQaButton.setTag(SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_QA_RUN);
+        coliseumDeveloperPane.addView(coliseumQaButton);
+        coliseumQaStatusView = overlayText(9.0f, 4);
+        coliseumQaStatusView.setBackgroundColor(Color.TRANSPARENT);
+        coliseumQaStatusView.setTag(
+            SolumAdaptiveWorkbenchV1.SemanticId.EDITOR_QA_STATUS);
+        coliseumQaStatusView.setText("Editor QA: IDLE · bounded sandbox, no auto-run");
+        coliseumDeveloperPane.addView(coliseumQaStatusView);
+        coliseumEditorStatusView = overlayText(9.0f, 10);
+        coliseumEditorStatusView.setBackgroundColor(Color.TRANSPARENT);
+        coliseumDeveloperPane.addView(coliseumEditorStatusView);
+        updateColiseumEditorUi();
+    }
+
+    private void runColiseumEditorQa() {
+        if (coliseumEditorQa.isActive()) {
+            setLastAction("node06_editor_qa_already_running");
+            return;
+        }
+        if (coliseumController == null || coliseumPresenter == null || modelViewer == null) {
+            String actual = "controller_" + (coliseumController != null)
+                + "_presenter_" + (coliseumPresenter != null)
+                + "_renderer_" + (modelViewer != null);
+            coliseumQaStatusView.setText("Editor QA: BLOCKED\n"
+                + "OWNER=FilamentGlbPreviewActivity.runColiseumEditorQa "
+                + "REASON_CODE=CANONICAL_SCENE_NOT_READY EXPECTED=controller+presenter+renderer "
+                + "ACTUAL=" + actual + " ACTION_TAKEN=NO_MUTATION");
+            return;
+        }
+        coliseumQaButton.setEnabled(false);
+        coliseumQaStatusView.setText("Editor QA: RUNNING · SOURCE_BEFORE");
+        boolean started = coliseumEditorQa.start(coliseumController,
+            new SolumColiseumEditorActivityQaV1.Host() {
+                @Override public boolean hasSemanticView(String semanticId) {
+                    return getWindow().getDecorView().findViewWithTag(semanticId) != null;
+                }
+
+                @Override public void captureScene(String stage,
+                        SolumColiseumEditorActivityQaV1.CaptureCallback callback) {
+                    captureColiseumEditorQaScene(stage, callback);
+                }
+            }, result -> {
+                String resultPath = "NOT_WRITTEN";
+                String writeStatus = "PASS";
+                try {
+                    File directory = new File(P63_VISUAL_QA_DIR, "node06_editor");
+                    File resultFile = new File(directory, "latest.json");
+                    writeAtomicText(resultFile, result.toJson().toString(2) + "\n");
+                    resultPath = resultFile.getAbsolutePath();
+                } catch (Throwable error) {
+                    writeStatus = "FAIL_" + shortMessage(error);
+                }
+                coliseumQaButton.setEnabled(true);
+                coliseumQaStatusView.setText("Editor QA: "
+                    + (result.passed && "PASS".equals(writeStatus) ? "PASS" : "FAIL")
+                    + "\nfirstGate=" + result.firstFailedGate
+                    + " target=" + result.targetFixtureId
+                    + " journeyReceipts=" + result.journeyReceiptCount
+                    + " screenshots=" + result.screenshotCount
+                    + " exactRestore=" + result.exactStateRestored
+                    + "\nresultWrite=" + writeStatus + " path=" + resultPath);
+                refreshColiseumCollisionTruth();
+                updateColiseumEditorUi();
+                setLastAction("node06_editor_qa_"
+                    + (result.passed ? "pass" : "fail_" + result.firstFailedGate));
+            });
+        if (!started) {
+            coliseumQaButton.setEnabled(true);
+            coliseumQaStatusView.setText("Editor QA: BLOCKED\n"
+                + "OWNER=SolumColiseumEditorActivityQaV1 REASON_CODE=START_REJECTED "
+                + "EXPECTED=idle+canonical_owners ACTUAL=adapter_rejected "
+                + "ACTION_TAKEN=NO_MUTATION");
+        }
+    }
+
+    private void captureColiseumEditorQaScene(String stage,
+            SolumColiseumEditorActivityQaV1.CaptureCallback callback) {
+        if (modelViewer == null || destroyed || destroying) {
+            callback.complete(new SolumColiseumEditorActivityQaV1.ScreenshotReceipt(
+                stage, false, "RENDERER_NOT_AVAILABLE", 0, 0, 0L, ""));
+            return;
+        }
+        final java.util.concurrent.atomic.AtomicBoolean completed =
+            new java.util.concurrent.atomic.AtomicBoolean();
+        final Runnable timeout = () -> {
+            if (!completed.compareAndSet(false, true)) return;
+            callback.complete(new SolumColiseumEditorActivityQaV1.ScreenshotReceipt(
+                stage, false, "SCREENSHOT_TIMEOUT", 0, 0, 0L, ""));
+        };
+        optimizationAutoHandler.postDelayed(timeout, 8_000L);
+        try {
+            modelViewer.debugGetNextFrameCallback(bitmap -> {
+                if (bitmap == null) {
+                    runOnUiThread(() -> {
+                        if (!completed.compareAndSet(false, true)) return;
+                        optimizationAutoHandler.removeCallbacks(timeout);
+                        callback.complete(
+                            new SolumColiseumEditorActivityQaV1.ScreenshotReceipt(
+                                stage, false, "NULL_BITMAP", 0, 0, 0L, ""));
+                    });
+                    return kotlin.Unit.INSTANCE;
+                }
+                new Thread(() -> {
+                    SolumColiseumEditorActivityQaV1.ScreenshotReceipt receipt;
+                    try (ByteArrayOutputStream bytes = new ByteArrayOutputStream(512 * 1024)) {
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) {
+                            throw new IllegalStateException("png_encode_failed");
+                        }
+                        byte[] png = bytes.toByteArray();
+                        File directory = new File(P63_VISUAL_QA_DIR, "node06_editor");
+                        if (!directory.isDirectory() && !directory.mkdirs()) {
+                            throw new IllegalStateException("qa_directory_unavailable");
+                        }
+                        String safeStage = stage.toLowerCase(Locale.US)
+                            .replaceAll("[^a-z0-9_-]", "_");
+                        File image = new File(directory, safeStage + ".png");
+                        try (OutputStream output = new FileOutputStream(image, false)) {
+                            output.write(png);
+                        }
+                        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+                        crc.update(png);
+                        receipt = new SolumColiseumEditorActivityQaV1.ScreenshotReceipt(
+                            stage, true, "PNG_CAPTURED", bitmap.getWidth(), bitmap.getHeight(),
+                            crc.getValue(), image.getAbsolutePath());
+                    } catch (Throwable error) {
+                        receipt = new SolumColiseumEditorActivityQaV1.ScreenshotReceipt(
+                            stage, false, "SCREENSHOT_WRITE_" + shortMessage(error),
+                            0, 0, 0L, "");
+                    }
+                    final SolumColiseumEditorActivityQaV1.ScreenshotReceipt finalReceipt = receipt;
+                    runOnUiThread(() -> {
+                        if (!completed.compareAndSet(false, true)) return;
+                        optimizationAutoHandler.removeCallbacks(timeout);
+                        callback.complete(finalReceipt);
+                    });
+                }, "solum-node06-qa-screenshot").start();
+                return kotlin.Unit.INSTANCE;
+            });
+        } catch (Throwable error) {
+            if (completed.compareAndSet(false, true)) {
+                optimizationAutoHandler.removeCallbacks(timeout);
+                callback.complete(new SolumColiseumEditorActivityQaV1.ScreenshotReceipt(
+                    stage, false, "SCREENSHOT_REQUEST_" + shortMessage(error),
+                    0, 0, 0L, ""));
+            }
+        }
+    }
+
+    private LinearLayout.LayoutParams weightedButtonParams() {
+        return new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+    }
+
+    private void addColiseumRoomButton(LinearLayout row, String label, String roomId) {
+        Button button = button(label, view -> activateAndFocusColiseumRoom(roomId));
+        button.setTag("coliseum.room." + roomId);
+        row.addView(button, weightedButtonParams());
+    }
+
+    private void setColiseumGizmoMode(SolumColiseumController.GizmoMode mode) {
+        if (coliseumController == null) {
+            setLastAction("Scene tool unavailable: Coliseum scene not resident");
+            recordRuntimeCausalEvent("WORKBENCH_SCENE_TOOL_NOT_READY",
+                "SolumColiseumController", "COLISEUM_NOT_RESIDENT",
+                "requestedMode=" + mode.name(), "RESIDENT_SCENE_CONTROLLER",
+                "NULL_CONTROLLER", "KEEP_CURRENT_SCENE_SHOW_PREREQUISITE");
+            return;
+        }
+        coliseumController.setGizmoMode(mode);
+        recordRuntimeCausalEvent("GIZMO_MODE_SELECTED", "SolumColiseumController",
+            "USER_EXPLICIT_MODE", "requested=" + mode.name(), mode.name(),
+            coliseumController.gizmoMode().name(), "KEEP_EXPLICIT_MODE");
+        updateColiseumEditorUi();
+    }
+
+    private void cycleColiseumSpace() {
+        if (coliseumController == null) return;
+        coliseumController.setTransformSpace(
+            coliseumController.transformSpace() == SolumColiseumController.TransformSpace.WORLD
+                ? SolumColiseumController.TransformSpace.LOCAL
+                : SolumColiseumController.TransformSpace.WORLD);
+        updateColiseumEditorUi();
+    }
+
+    private void setColiseumGizmoAxis(SolumColiseumController.Axis axis) {
+        if (coliseumController == null) return;
+        coliseumController.setAxis(axis);
+        recordRuntimeCausalEvent("GIZMO_AXIS_SELECTED", "SolumColiseumController",
+            "USER_EXPLICIT_AXIS", "requested=" + axis.name(), axis.name(),
+            coliseumController.axis().name(), "KEEP_EXPLICIT_AXIS");
+        updateColiseumEditorUi();
+    }
+
+    private void cycleColiseumSnap() {
+        if (coliseumController == null) return;
+        float current = coliseumController.snap();
+        float next = current < 0.01f ? 0.10f : current < 0.11f ? 0.25f
+            : current < 0.26f ? 0.50f : current < 0.51f ? 1.0f : 0.0f;
+        coliseumController.setSnap(next);
+        updateColiseumEditorUi();
+    }
+
+    private boolean runColiseumEdit(String action) {
+        if (coliseumController == null) {
+            setLastAction("Scene action unavailable: Coliseum scene not resident");
+            updateColiseumEditorUi();
+            return false;
+        }
+        boolean accepted;
+        if ("undo".equals(action)) accepted = coliseumController.undo();
+        else if ("redo".equals(action)) accepted = coliseumController.redo();
+        else if ("reset_object".equals(action)) accepted = coliseumController.resetSelectedTransform();
+        else if ("lock".equals(action)) {
+            SolumColiseumController.Fixture selected = coliseumController.selectedFixture();
+            accepted = selected != null && coliseumController.setFixtureLocked(
+                selected.id, !selected.locked());
+        } else if ("hide".equals(action)) {
+            SolumColiseumController.Fixture selected = coliseumController.selectedFixture();
+            accepted = selected != null && coliseumController.setFixtureHidden(
+                selected.id, !selected.hidden());
+        }
+        else if ("focus_fixture".equals(action)) {
+            accepted = focusColiseumTarget(coliseumController.focusFixture(
+                coliseumController.readback().selectedFixtureId));
+        } else if ("save".equals(action) || "reload".equals(action))
+            accepted = runColiseumDocumentOperation(action);
+        else if ("trigger".equals(action)) accepted = coliseumController.triggerFixture(
+            coliseumController.readback().selectedFixtureId);
+        else accepted = false;
+        refreshColiseumCollisionTruth();
+        setLastAction("coliseum_" + action + "_" + (accepted ? "accepted" : "rejected"));
+        updateColiseumEditorUi();
+        return accepted;
+    }
+
+    private boolean runColiseumDocumentOperation(String action) {
+        if (coliseumController == null || coliseumAuthoringDispatcher == null) return false;
+        SolumColiseumController.Readback before = coliseumController.readback();
+        boolean reload = "reload".equals(action);
+        LinkedHashMap<String, SolumAuthoringOperationV1.Value> arguments = new LinkedHashMap<>();
+        arguments.put("documentId", SolumAuthoringOperationV1.Value.string(before.documentId));
+        // Preserve the existing explicit Reload button's discard semantics. Future Project Home
+        // confirmation can supply false; the shared operation then rejects dirty documents.
+        if (reload) arguments.put("discardChanges", SolumAuthoringOperationV1.Value.bool(true));
+        SolumAuthoringOperationV1.Receipt receipt = coliseumAuthoringDispatcher.execute(
+            new SolumAuthoringOperationV1.Request(nextColiseumTransformRequestId("document-" + action),
+                reload ? SolumAuthoringAdaptersV1.DOCUMENT_RELOAD : SolumAuthoringAdaptersV1.DOCUMENT_SAVE,
+                before.revision, coliseumEditorAuthority, arguments));
+        if (!receipt.accepted) {
+            recordRuntimeCausalEvent("SCENE_DOCUMENT_OPERATION_REJECTED",
+                "FilamentGlbPreviewActivity.runColiseumDocumentOperation", receipt.reasonCode,
+                "documentId=" + before.documentId + ";expectedOwnerRevision=" + before.revision,
+                "SAME_DOCUMENT_AND_OWNER_ACCEPTANCE",
+                "before=" + receipt.revisionBefore + ";after=" + receipt.revisionAfter,
+                "NO_AUTOMATIC_RETRY_REINSPECT_OWNER");
+        }
+        return receipt.accepted;
+    }
+
+    private void applyColiseumNumericTransform() {
+        if (coliseumController == null || coliseumController.selectedFixture() == null) return;
+        SolumColiseumController.Readback before = coliseumController.readback();
+        if (!SolumAdaptiveWorkbenchV1.canApplyInspectorDraft(
+                coliseumInspectorDraftFixtureId, before.selectedFixtureId,
+                coliseumInspectorDraftDocumentRevision, before.documentRevision)) {
+            String reason = !before.selectedFixtureId.equals(coliseumInspectorDraftFixtureId)
+                ? "DRAFT_TARGET_CHANGED" : "DRAFT_DOCUMENT_REVISION_CHANGED";
+            recordRuntimeCausalEvent("INSPECTOR_APPLY_REJECTED",
+                "FilamentGlbPreviewActivity.applyColiseumNumericTransform", reason,
+                "draftFixture=" + coliseumInspectorDraftFixtureId
+                    + ";selected=" + before.selectedFixtureId
+                    + ";draftDocumentRevision=" + coliseumInspectorDraftDocumentRevision
+                    + ";currentDocumentRevision=" + before.documentRevision,
+                "SAME_STABLE_TARGET_AND_DOCUMENT_REVISION", "MISMATCH",
+                "KEEP_DRAFT_NO_MUTATION_RESELECT_OR_DISCARD");
+            setLastAction("coliseum_inspector_" + reason.toLowerCase(Locale.US));
+            updateColiseumEditorUi();
+            return;
+        }
+        try {
+            float[] value = new float[9];
+            for (int index = 0; index < value.length; index++) {
+                String raw = coliseumTransformFields[index].getText().toString().trim();
+                value[index] = Float.parseFloat(raw);
+            }
+            SolumColiseumController.Fixture selected = coliseumController.selectedFixture();
+            if (coliseumAuthoringDispatcher == null) {
+                throw new IllegalStateException("authoring_dispatcher_not_bound");
+            }
+            LinkedHashMap<String, SolumAuthoringOperationV1.Value> arguments =
+                new LinkedHashMap<>();
+            arguments.put("entityId", SolumAuthoringOperationV1.Value.entityId(selected.id));
+            arguments.put("position", SolumAuthoringOperationV1.Value.float3(
+                value[0], value[1], value[2]));
+            arguments.put("rotation", SolumAuthoringOperationV1.Value.float3(
+                value[3], value[4], value[5]));
+            arguments.put("scale", SolumAuthoringOperationV1.Value.float3(
+                value[6], value[7], value[8]));
+            SolumAuthoringOperationV1.Receipt receipt = coliseumAuthoringDispatcher.execute(
+                new SolumAuthoringOperationV1.Request(
+                    nextColiseumTransformRequestId("numeric"),
+                    SolumAuthoringAdaptersV1.TRANSFORM_SET,
+                    coliseumController.readback().revision,
+                    coliseumEditorAuthority, arguments));
+            refreshColiseumCollisionTruth();
+            if (receipt.accepted) {
+                coliseumInspectorDraftFixtureId = null;
+                coliseumInspectorDraftDocumentRevision = -1L;
+                for (EditText field : coliseumTransformFields) {
+                    if (field != null) field.clearFocus();
+                }
+            }
+            setLastAction(receipt.accepted ? "coliseum_numeric_applied_" + receipt.requestId
+                : "coliseum_numeric_rejected_" + receipt.reasonCode);
+        } catch (Throwable error) {
+            setLastAction("coliseum_numeric_invalid_" + shortMessage(error));
+        }
+        updateColiseumEditorUi();
+    }
+
+    private void discardColiseumInspectorDraft() {
+        if (coliseumInspectorDraftFixtureId == null) return;
+        String discardedTarget = coliseumInspectorDraftFixtureId;
+        coliseumInspectorDraftFixtureId = null;
+        coliseumInspectorDraftDocumentRevision = -1L;
+        for (EditText field : coliseumTransformFields) {
+            if (field != null) field.clearFocus();
+        }
+        setLastAction("coliseum_inspector_draft_discarded_" + discardedTarget);
+        updateColiseumEditorUi();
+    }
+
+    private File coliseumLayoutFile() {
+        return new File(getFilesDir(), "solum_coliseum_layout_v1.json");
+    }
+
+    private String nextColiseumTransformRequestId(String source) {
+        return "android-" + source + "-" + (++coliseumTransformRequestSequence);
+    }
+
+    private void activateAndFocusColiseumRoom(String roomId) {
+        if (coliseumController == null) return;
+        boolean active = coliseumController.activateRoom(roomId);
+        boolean focused = focusColiseumTarget(coliseumController.focusRoom(roomId));
+        setLastAction("coliseum_room_" + roomId + "_active_" + active
+            + "_focus_" + focused);
+        updateColiseumEditorUi();
+    }
+
+    private boolean focusColiseumTarget(SolumColiseumController.FocusTarget target) {
+        if (target == null || modelViewer == null || surfaceView == null) return false;
+        installP63CameraManipulator("Coliseum",
+            target.eyeX, target.eyeY, target.eyeZ,
+            target.targetX, target.targetY, target.targetZ);
+        clearAdaptiveTaaForCameraCut("coliseum_focus");
+        return true;
+    }
+
+    private void updateColiseumEditorUi() {
+        // Viewport selection also reaches this owner; publish before legacy-widget guards.
+        refreshQtEditor();
+        if (coliseumEditorStatusView == null) return;
+        if (coliseumController == null) {
+            coliseumEditorStatusView.setText("Coliseum Editor: WAITING\n"
+                + "OWNER=SolumColiseumController REASON=COLISEUM_NOT_RESIDENT");
+            return;
+        }
+        SolumColiseumController.Readback readback = coliseumController.readback();
+        updateColiseumOutlinerUi();
+        SolumColiseumController.GizmoMode actualMode = coliseumController.gizmoMode();
+        String[] modeLabels = {"Move", "Rotate", "Scale"};
+        for (int index = 0; index < coliseumModeButtons.length; index++) {
+            Button button = coliseumModeButtons[index];
+            if (button != null) {
+                boolean active = actualMode.ordinal() == index;
+                button.setText(modeLabels[index]);
+                styleColiseumInspectorChoice(button, active);
+            }
+        }
+        if (coliseumSpaceButton != null) coliseumSpaceButton.setText("Space: " + readback.space);
+        SolumColiseumController.Axis actualAxis = coliseumController.axis();
+        for (int index = 0; index < coliseumAxisButtons.length; index++) {
+            Button button = coliseumAxisButtons[index];
+            if (button != null) {
+                boolean active = actualAxis.ordinal() == index;
+                button.setText((active ? "● " : "")
+                    + SolumColiseumController.Axis.values()[index].name());
+                styleColiseumInspectorChoice(button, active);
+            }
+        }
+        if (coliseumSnapButton != null) coliseumSnapButton.setText(
+            "Snap: " + compactValue(readback.snap));
+        SolumColiseumController.Fixture selected = coliseumController.selectedFixture();
+        if (coliseumInspectorHeader != null) coliseumInspectorHeader.setText(
+            selected == null ? "Transform · select an object"
+                : "Transform · " + selected.displayName());
+        boolean canEdit = selected != null && selected.editable && !selected.locked()
+            && !selected.hidden()
+            && coliseumController.editorMode() == SolumColiseumController.EditorMode.EDIT;
+        String propertyReadOnlyReason = selected == null ? "select an object"
+            : coliseumController.editorMode() != SolumColiseumController.EditorMode.EDIT
+                ? "return to Edit mode"
+                : selected.locked() ? "unlock the selected object"
+                : selected.hidden() ? "show the selected object"
+                : !selected.editable ? "object has no editable Transform capability"
+                : "none";
+        for (int index = 0; index < coliseumTransformFields.length; index++) {
+            EditText field = coliseumTransformFields[index];
+            if (field == null) continue;
+            SolumAdaptiveWorkbenchV1.TransformFieldDescriptor descriptor =
+                SolumAdaptiveWorkbenchV1.TRANSFORM_FIELDS[index];
+            field.setContentDescription(descriptor.accessibilityLabel() + ". "
+                + descriptor.validationHint + (canEdit ? ""
+                    : ". Read-only: " + propertyReadOnlyReason));
+        }
+        boolean draftValid = SolumAdaptiveWorkbenchV1.canApplyInspectorDraft(
+            coliseumInspectorDraftFixtureId,
+            selected == null ? null : selected.id,
+            coliseumInspectorDraftDocumentRevision, readback.documentRevision);
+        if (coliseumApplyValuesButton != null) {
+            boolean applyAvailable = canEdit && draftValid;
+            coliseumApplyValuesButton.setEnabled(applyAvailable);
+            coliseumApplyValuesButton.setAlpha(applyAvailable ? 1.0f : .52f);
+            coliseumApplyValuesButton.setContentDescription(
+                canEdit && draftValid ? "Apply transform, one Undo operation"
+                    : "Apply unavailable: " + (selected == null ? "no selection"
+                        : !draftValid ? "draft target or document changed"
+                        : propertyReadOnlyReason));
+        }
+        if (coliseumDiscardDraftButton != null) {
+            boolean discardAvailable = coliseumInspectorDraftFixtureId != null;
+            coliseumDiscardDraftButton.setEnabled(discardAvailable);
+            coliseumDiscardDraftButton.setAlpha(discardAvailable ? 1.0f : .52f);
+        }
+        if (coliseumInspectorDraftStatus != null) {
+            String draftStatus = selected == null
+                    && coliseumInspectorDraftFixtureId == null
+                ? "Select an object to edit its transform."
+                : coliseumInspectorDraftFixtureId == null
+                ? "Numeric edit: Apply commits once; Undo remains available."
+                : !draftValid
+                    ? "Draft belongs to " + coliseumInspectorDraftFixtureId
+                        + " · reselect that object or Discard; no mutation."
+                    : "Draft for " + coliseumInspectorDraftFixtureId
+                        + " · Apply or Discard.";
+            coliseumInspectorDraftStatus.setText(draftStatus);
+            coliseumInspectorDraftStatus.setTextColor(
+                coliseumInspectorDraftFixtureId != null && !draftValid
+                    ? SolumAdaptiveWorkbenchV1.ThemeTokens.WARNING
+                    : SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT_MUTED);
+        }
+        if (coliseumLockButton != null) coliseumLockButton.setText(
+            selected != null && selected.locked() ? "Unlock" : "Lock");
+        if (coliseumHideButton != null) coliseumHideButton.setText(
+            selected != null && selected.hidden() ? "Show" : "Hide");
+        if (selected != null) {
+            SolumColiseumController.Transform transform = selected.localTransform();
+            float[] values = {transform.x, transform.y, transform.z,
+                transform.rotationX, transform.rotationY, transform.rotationZ,
+                transform.scaleX, transform.scaleY, transform.scaleZ};
+            for (int index = 0; index < values.length; index++) {
+                EditText field = coliseumTransformFields[index];
+                if (field != null) {
+                    field.setEnabled(canEdit || coliseumInspectorDraftFixtureId != null);
+                    if (coliseumInspectorDraftFixtureId == null && !field.hasFocus()) {
+                        String shown = twoDecimal(values[index]);
+                        if (!shown.equals(field.getText().toString())) field.setText(shown);
+                    }
+                }
+            }
+        } else {
+            for (EditText field : coliseumTransformFields) {
+                if (field != null) field.setEnabled(
+                    coliseumInspectorDraftFixtureId != null);
+            }
+        }
+        coliseumEditorStatusView.setText("Coliseum Editor: " + readback.status
+            + "\nworkbench=" + workbenchLayoutStatus
+            + "\neditorMode=" + readback.editorMode + " room=" + readback.activeRoomId
+            + " selected=" + readback.selectedFixtureId
+            + "\nfixtures/bound=" + readback.fixtureCount + "/" + readback.boundCount
+            + " undo/redo=" + readback.undoCount + "/" + readback.redoCount
+            + "\nrevision=" + readback.revision + " saveRevision=" + readback.saveRevision
+            + " document=" + readback.documentRevision + "/"
+                + readback.savedDocumentRevision + " dirty=" + readback.dirty
+            + "\nlastTransform=" + coliseumController.lastTransformReceipt().reasonCode
+            + "\ncollision=" + coliseumCollisionObstacles.length
+            + " reusableModules=architecture+fixture_catalog");
+    }
+
+    private void styleColiseumInspectorChoice(Button button, boolean active) {
+        if (button.isSelected() == active
+                && button.getBackground() instanceof GradientDrawable) return;
+        button.setSelected(active);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(active
+            ? SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_SELECTED
+            : SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_SURFACE);
+        shape.setCornerRadius(dp(10));
+        shape.setStroke(dp(1), active
+            ? SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_ACCENT
+            : SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_BORDER);
+        button.setBackground(shape);
+        button.setTextColor(SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_TEXT);
+    }
+
+    private void styleColiseumInspectorField(EditText field, boolean focused) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_FIELD);
+        shape.setCornerRadius(dp(8));
+        shape.setStroke(dp(focused ? 2 : 1), focused
+            ? SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_ACCENT
+            : SolumAdaptiveWorkbenchV1.ThemeTokens.INSPECTOR_BORDER);
+        field.setBackground(shape);
+        field.setPadding(dp(12), dp(6), dp(12), dp(6));
+    }
+
+    private void updateColiseumOutlinerUi() {
+        if (coliseumOutlinerList == null || coliseumController == null) return;
+        coliseumOutlinerList.removeAllViews();
+        String activeRoomId = coliseumController.activeRoomId();
+        String selectedId = coliseumController.readback().selectedFixtureId;
+        for (SolumColiseumController.Fixture fixture : coliseumController.fixtures()) {
+            if (!activeRoomId.equals(fixture.roomId)) continue;
+            String prefix = fixture.id.equals(selectedId) ? "● " : "○ ";
+            String state = fixture.hidden() ? " [HIDDEN]"
+                : fixture.locked() ? " [LOCKED]" : "";
+            Button row = button(prefix + fixture.displayName() + state, view -> {
+                String fixtureId = String.valueOf(view.getTag());
+                boolean accepted = coliseumController.selectFixture(fixtureId);
+                setLastAction("outliner_select_" + fixtureId + "_" + accepted);
+                updateColiseumEditorUi();
+            });
+            row.setTag(fixture.id);
+            row.setContentDescription("solum.editor.outliner.fixture." + fixture.id);
+            coliseumOutlinerList.addView(row);
+        }
+    }
+
     private void buildP63DebugTab(LinearLayout parent) {
         r1AutoProfilerEnvironmentButton =
             button("Run R1 Auto Diagnosis", view -> toggleR1AutoProfiler());
@@ -26553,6 +35097,1277 @@ public class FilamentGlbPreviewActivity extends Activity {
         modelPanel.addView(modelSummaryView);
     }
 
+    private void buildHeroVfxPanel() {
+        vfxPanel.addView(studioHeader("VFX Studio", "Эффект и его preview используют "
+            + "существующий VfxSystem. Выбранный объект сцены не теряется."));
+        vfxPanel.addView(studioSection("Выберите эффект"));
+        TextView intro = overlayText(13.0f, 3);
+        intro.setBackgroundColor(Color.TRANSPARENT);
+        intro.setText("Начните с готового типа, затем настройте его вид, движение и слои.");
+        vfxPanel.addView(intro);
+
+        LinearLayout archetypesA = row();
+        archetypesA.addView(button("Energy Projectile", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.PROJECTILE)));
+        archetypesA.addView(button("Ground Summon", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.AREA)));
+        vfxPanel.addView(archetypesA);
+        LinearLayout archetypesB = row();
+        archetypesB.addView(button("Reactive Impact", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.SURFACE_REACTION)));
+        archetypesB.addView(button("Reactive Field", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.WEATHER_FIELD)));
+        vfxPanel.addView(archetypesB);
+        LinearLayout archetypesC = row();
+        archetypesC.addView(button("Smoke Plume", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.SMOKE)));
+        archetypesC.addView(button("Layered Fire", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.FIRE)));
+        vfxPanel.addView(archetypesC);
+        LinearLayout archetypesD = row();
+        archetypesD.addView(button("Spark Burst", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.SPARKS)));
+        archetypesD.addView(button("Branched Lightning", v ->
+            selectHeroVfxFromEditor(SolumVfxRecipe.Archetype.LIGHTNING)));
+        vfxPanel.addView(archetypesD);
+
+        vfxPanel.addView(studioSection("Preview"));
+        LinearLayout playback = row();
+        Button previewPlay = button("▶ Play / повтор", v -> {
+            if (!heroVfxEditorPlacementExplicit) {
+                armHeroVfxFixedEditorPreview(HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID);
+            }
+            requestHeroVfxRetrigger("editor_play_button");
+        });
+        playback.addView(previewPlay);
+        playback.addView(button("■ Stop", v -> {
+            heroVfxApi.stop();
+            updateHeroVfxUi();
+        }));
+        vfxPanel.addView(playback);
+
+        vfxPanel.addView(studioSection("Размещение в сцене"));
+        LinearLayout placement = row();
+        placement.addView(button("Добавить к выбранному", v ->
+            startHeroVfxFromEditor(true)));
+        placement.addView(button("Заменить текущий", v ->
+            startHeroVfxFromEditor(false)));
+        vfxPanel.addView(placement);
+        vfxPanel.addView(button("Gizmo: переместить точку VFX", v ->
+            selectHeroVfxPreviewAnchorForGizmo()));
+
+        vfxTargetButton = button("", v -> cycleHeroVfxAttachment());
+        vfxSurfaceButton = button("", v -> cycleHeroVfxSurface());
+        vfxPaletteButton = button("", v -> showHeroVfxColorPicker());
+        vfxPanel.addView(vfxTargetButton);
+        vfxPanel.addView(vfxSurfaceButton);
+        vfxPanel.addView(vfxPaletteButton);
+
+        vfxPanel.addView(studioSection("Параметры эффекта"));
+        addLightingSlider(vfxPanel, "VFX Intensity", 0.20f, 2.50f, 0.05f,
+            heroVfxApi.recipe().intensity,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withIntensity(value)),
+            () -> heroVfxApi.recipe().intensity);
+        addLightingSlider(vfxPanel, "VFX Size", 0.35f, 2.50f, 0.05f,
+            heroVfxApi.recipe().size,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withSize(value)),
+            () -> heroVfxApi.recipe().size);
+        addLightingSlider(vfxPanel, "VFX Speed", 2.0f, 18.0f, 0.5f,
+            heroVfxApi.recipe().speed,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withSpeed(value)),
+            () -> heroVfxApi.recipe().speed);
+
+        vfxAbButton = button("", v -> {
+            heroVfxAbEdited = !heroVfxAbEdited;
+            heroVfxApi.selectAb(heroVfxAbEdited);
+            updateHeroVfxUi();
+        });
+        vfxPanel.addView(vfxAbButton);
+        vfxPanel.addView(button("Сохранить текущий как A", v -> {
+            heroVfxApi.save();
+            heroVfxAbEdited = true;
+            updateHeroVfxUi();
+        }));
+
+        vfxAdvancedButton = button("Расширенные параметры", v -> {
+            heroVfxAdvancedVisible = !heroVfxAdvancedVisible;
+            updateHeroVfxUi();
+        });
+        vfxPanel.addView(vfxAdvancedButton);
+        vfxAdvancedPanel = new LinearLayout(this);
+        vfxAdvancedPanel.setOrientation(LinearLayout.VERTICAL);
+        addLightingSlider(vfxAdvancedPanel, "VFX Duration", 0.7f, 4.0f, 0.1f,
+            heroVfxApi.recipe().durationSeconds,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withDuration(value)),
+            () -> heroVfxApi.recipe().durationSeconds);
+        addLightingSlider(vfxAdvancedPanel, "VFX Trail Width", 0.04f, 0.65f, 0.01f,
+            heroVfxApi.recipe().ribbonWidth,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withRibbonWidth(value)),
+            () -> heroVfxApi.recipe().ribbonWidth);
+        addLightingSlider(vfxAdvancedPanel, "VFX Sparks", 8.0f, 64.0f, 1.0f,
+            heroVfxApi.recipe().sparkBudget,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withSparkBudget(Math.round(value))),
+            () -> heroVfxApi.recipe().sparkBudget);
+        addLightingSlider(vfxAdvancedPanel, "VFX Light", 0.0f, 4000.0f, 50.0f,
+            heroVfxApi.recipe().lightIntensity,
+            value -> applyHeroVfxRecipe(heroVfxApi.recipe().withLightIntensity(value)),
+            () -> heroVfxApi.recipe().lightIntensity);
+
+        vfxAdvancedPanel.addView(sectionHeader("Structure · canonical recipe"));
+        vfxLayerButton = button("", v -> cycleHeroVfxLayer());
+        vfxAdvancedPanel.addView(vfxLayerButton);
+        LinearLayout layerCreateRow = row();
+        layerCreateRow.addView(button("+ Layer", v -> addHeroVfxLayer()));
+        layerCreateRow.addView(button("Duplicate", v -> duplicateHeroVfxLayer()));
+        layerCreateRow.addView(button("Delete", v -> removeHeroVfxLayer()));
+        vfxAdvancedPanel.addView(layerCreateRow);
+        LinearLayout layerOrderRow = row();
+        layerOrderRow.addView(button("Layer ↑", v -> moveHeroVfxLayer(-1)));
+        layerOrderRow.addView(button("Layer ↓", v -> moveHeroVfxLayer(1)));
+        vfxLayerEnabledButton = button("", v -> toggleHeroVfxLayer());
+        layerOrderRow.addView(vfxLayerEnabledButton);
+        vfxAdvancedPanel.addView(layerOrderRow);
+
+        vfxRendererButton = button("", v -> cycleHeroVfxRenderer());
+        vfxSpaceButton = button("", v -> cycleHeroVfxSpace());
+        vfxShapeButton = button("", v -> cycleHeroVfxShape());
+        vfxSourceButton = button("", v -> cycleHeroVfxSizeSource());
+        vfxResourceButton = button("", v -> cycleHeroVfxResource());
+        vfxAdvancedPanel.addView(vfxRendererButton);
+        vfxAdvancedPanel.addView(vfxSpaceButton);
+        vfxAdvancedPanel.addView(vfxShapeButton);
+        vfxAdvancedPanel.addView(vfxSourceButton);
+        vfxAdvancedPanel.addView(vfxResourceButton);
+
+        vfxModuleButton = button("", v -> cycleHeroVfxModule());
+        vfxAdvancedPanel.addView(vfxModuleButton);
+        LinearLayout moduleEditRow = row();
+        moduleEditRow.addView(button("+ Module", v -> addHeroVfxModule()));
+        moduleEditRow.addView(button("Delete module", v -> removeHeroVfxModule()));
+        vfxAdvancedPanel.addView(moduleEditRow);
+        LinearLayout moduleOrderRow = row();
+        moduleOrderRow.addView(button("Module ↑", v -> moveHeroVfxModule(-1)));
+        moduleOrderRow.addView(button("Module ↓", v -> moveHeroVfxModule(1)));
+        moduleOrderRow.addView(button("+ Signal event", v -> addHeroVfxSignalEvent()));
+        vfxAdvancedPanel.addView(moduleOrderRow);
+        vfxAdvancedPanel.addView(button("Module: изменить тип", v -> editHeroVfxModuleType()));
+        vfxAdvancedPanel.addView(button("Ветви: плотность / длина / угол / изгиб", v -> editHeroVfxBranches()));
+        vfxAdvancedPanel.addView(button("Module: источник значения", v -> editHeroVfxSource(null)));
+        vfxAdvancedPanel.addView(button("Material: параметры слоя", v -> {
+            String[] fields = {"opacity", "emissive", "uvScroll", "dissolve", "edgeSoftness"};
+            new AlertDialog.Builder(this).setTitle("Материал выбранного слоя")
+                .setItems(fields, (dialog, which) -> editHeroVfxSource(fields[which])).show();
+        }));
+        vfxAdvancedPanel.addView(button("Clone system", v -> cloneHeroVfxSystem()));
+        vfxAdvancedPanel.addView(button("Копировать canonical VfxRecipe", v -> {
+            ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText(
+                    "SOLUM VfxRecipe", heroVfxApi.canonicalJson()));
+                Toast.makeText(this, "VfxRecipe скопирован", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        vfxPanel.addView(vfxAdvancedPanel);
+        vfxSummaryView = overlayText(10.0f, 8);
+        vfxSummaryView.setBackgroundColor(Color.TRANSPARENT);
+        vfxPanel.addView(vfxSummaryView);
+        decorateStudioPanel(vfxPanel);
+        styleStudioButton(previewPlay, true);
+        updateHeroVfxUi();
+    }
+
+    private void editHeroVfxBranches() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        if (layer == null) return;
+        EditText input = new EditText(this);
+        input.setSingleLine(true); input.setText("0.55, 0.23, 0.65, 0.045");
+        new AlertDialog.Builder(this).setTitle("Доля ствола, длина ветвей, наклон, неровность")
+            .setView(input).setNegativeButton("Отмена", null).setPositiveButton("Применить", (d, w) -> {
+                try {
+                    String[] v = input.getText().toString().split(",");
+                    if (v.length != 4) throw new IllegalArgumentException("NEED_4_VALUES");
+                    float[] p = new float[4];
+                    for (int i = 0; i < 4; i++) {
+                        p[i] = Float.parseFloat(v[i].trim());
+                        if (!Float.isFinite(p[i])) throw new IllegalArgumentException("NONFINITE");
+                    }
+                    SolumVfxSystem.Module old = null;
+                    for (SolumVfxSystem.Module m : layer.modules)
+                        if (m.type == SolumVfxSystem.ModuleType.BRANCH_SHAPE) { old = m; break; }
+                    SolumVfxSystem.Module module = new SolumVfxSystem.Module(
+                        old == null ? "branch_shape" : old.id, SolumVfxSystem.ModuleType.BRANCH_SHAPE,
+                        true, SolumVfxParameterSource.constant(p[0]), SolumVfxParameterSource.constant(p[1]),
+                        SolumVfxParameterSource.constant(p[2]), SolumVfxParameterSource.constant(p[3]), null, null);
+                    finishHeroVfxAuthoring(old == null ? heroVfxApi.addModule(layer.id, module)
+                        : heroVfxApi.setModule(layer.id, old.id, module), "branch_profile");
+                } catch (IllegalArgumentException e) { setLastAction("vfx_branch_input_" + e.getMessage()); }
+            }).show();
+    }
+
+    private void editHeroVfxModuleType() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        if (layer == null || layer.modules.length == 0) return;
+        SolumVfxSystem.Module original = layer.modules[heroVfxSelectedModuleIndex];
+        SolumVfxSystem.ModuleType[] types = {
+            SolumVfxSystem.ModuleType.SCALE_OVER_LIFETIME,
+            SolumVfxSystem.ModuleType.OPACITY_OVER_LIFETIME,
+            SolumVfxSystem.ModuleType.DRAG, SolumVfxSystem.ModuleType.GRAVITY,
+            SolumVfxSystem.ModuleType.TURBULENCE, SolumVfxSystem.ModuleType.COHERENT_ADVECTION,
+            SolumVfxSystem.ModuleType.ORBIT, SolumVfxSystem.ModuleType.ANGULAR_VELOCITY
+        };
+        String[] labels = new String[types.length];
+        for (int i = 0; i < types.length; i++) labels[i] = types[i].name();
+        new AlertDialog.Builder(this).setTitle("Module type").setItems(labels, (d, which) -> {
+            SolumVfxSystem.Module changed = new SolumVfxSystem.Module(original.id, types[which],
+                true, SolumVfxParameterSource.constant(1.2f),
+                SolumVfxParameterSource.constant(0.65f), original.z, original.value,
+                SolumVfxSystem.CollisionMode.NONE, original.collisionResponse);
+            finishHeroVfxAuthoring(heroVfxApi.setModule(layer.id, original.id, changed), "module_type");
+        }).show();
+    }
+
+    private void editHeroVfxSource(String materialField) {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        if (layer == null || materialField == null && layer.modules.length == 0) return;
+        SolumVfxSystem.Module module = layer.modules.length == 0 ? null
+            : layer.modules[heroVfxSelectedModuleIndex];
+        String[] kinds = {"Constant", "Range", "Curve", "Noise", "Event energy",
+            "World ambient", "Formula pulse", "Reference intensity"};
+        new AlertDialog.Builder(this).setTitle("Источник " + (materialField == null ? module.id : materialField))
+            .setItems(kinds, (dialog, which) -> {
+                EditText input = new EditText(this);
+                input.setSingleLine(true); input.setText("0, 1, 1, 0");
+                input.setHint("a,b,c,d: curve samples / range / noise min,max,Hz");
+                new AlertDialog.Builder(this).setTitle(kinds[which] + " — a,b,c,d")
+                    .setView(input).setNegativeButton("Отмена", null)
+                    .setPositiveButton("Применить", (d, w) -> {
+                        try {
+                            String[] parts = input.getText().toString().split(",");
+                            if (parts.length != 4) throw new IllegalArgumentException("NEED_4_VALUES");
+                            float[] p = new float[4];
+                            for (int i = 0; i < 4; i++) {
+                                p[i] = Float.parseFloat(parts[i].trim());
+                                if (!Float.isFinite(p[i])) throw new IllegalArgumentException("NONFINITE");
+                            }
+                            SolumVfxParameterSource source;
+                            switch (which) {
+                                case 1: source = SolumVfxParameterSource.randomRange(p[0], p[1]); break;
+                                case 2: source = SolumVfxParameterSource.curve(p[0], p[1], p[2], p[3]); break;
+                                case 3: source = SolumVfxParameterSource.noise(p[0], p[1], p[2]); break;
+                                case 4: source = SolumVfxParameterSource.eventValue("energy", p[0], p[1]); break;
+                                case 5: source = SolumVfxParameterSource.worldValue("ambient", p[0], p[1]); break;
+                                case 6: source = SolumVfxParameterSource.formula(SolumVfxParameterSource.Formula.PULSE, p[0], p[1], p[2]); break;
+                                case 7: source = SolumVfxParameterSource.parameterReference("intensity", p[0]); break;
+                                default: source = SolumVfxParameterSource.constant(p[0]); break;
+                            }
+                            boolean accepted = materialField != null
+                                ? heroVfxApi.setLayerMaterial(layer.id, layer.material.withSource(materialField, source))
+                                : heroVfxApi.setModule(layer.id, module.id, new SolumVfxSystem.Module(
+                                    module.id, module.stage, module.type, module.enabled, module.x, module.y,
+                                    module.z, source, module.collisionMode, module.collisionResponse));
+                            finishHeroVfxAuthoring(accepted, "source_edit");
+                        } catch (IllegalArgumentException error) {
+                            setLastAction("vfx_source_invalid_" + error.getMessage());
+                        }
+                    }).show();
+            }).show();
+    }
+
+    /** The canonical stand is only the default; an explicit user placement survives presets. */
+    private void selectHeroVfxFromEditor(SolumVfxRecipe.Archetype archetype) {
+        if (!heroVfxEditorPlacementExplicit) {
+            armHeroVfxFixedEditorPreview(HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID);
+        }
+        selectHeroVfxArchetype(archetype);
+    }
+
+    private void armHeroVfxFixedEditorPreview(String fixtureId) {
+        String resolvedFixtureId = fixtureId == null || fixtureId.isEmpty()
+            ? HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID : fixtureId;
+        boolean ownerChanged = !heroVfxEditorFixedPreviewActive
+            || !resolvedFixtureId.equals(heroVfxPreviewFixtureId);
+        heroVfxPreviewFixtureId = resolvedFixtureId;
+        heroVfxEditorFixedPreviewActive = true;
+        if (ownerChanged) {
+            heroVfxEditorPreviewAnchorSignature = Long.MIN_VALUE;
+            heroVfxEditorPreviewAnchorEditSuspended = false;
+        }
+    }
+
+    private void disarmHeroVfxFixedEditorPreview() {
+        heroVfxEditorFixedPreviewActive = false;
+        heroVfxEditorPreviewAnchorSignature = Long.MIN_VALUE;
+        heroVfxEditorPreviewAnchorEditSuspended = false;
+    }
+
+    /** Reuses the canonical Coliseum selection/transform command path, not direct VFX writes. */
+    private void selectHeroVfxPreviewAnchorForGizmo() {
+        if (p63PlayModeActive || !gameplayLabActive || coliseumController == null
+                || editorTabButton == null) {
+            setLastAction("vfx_anchor_gizmo_rejected_editor_unavailable");
+            return;
+        }
+        SolumColiseumController.Fixture anchor =
+            coliseumController.fixture(heroVfxPreviewFixtureId);
+        if (anchor == null || !anchor.editable) {
+            setLastAction("vfx_anchor_gizmo_rejected_fixture_unavailable_"
+                + safeText(heroVfxPreviewFixtureId));
+            return;
+        }
+        if (!coliseumController.activateRoom(anchor.roomId)
+                || !coliseumController.selectFixture(anchor.id)) {
+            setLastAction("vfx_anchor_gizmo_rejected_"
+                + safeText(coliseumController.readback().status));
+            return;
+        }
+        heroVfxEditorPlacementExplicit = true;
+        armHeroVfxFixedEditorPreview(anchor.id);
+        editorTabButton.performClick();
+        updateColiseumEditorUi();
+        updateHeroVfxRuntimeState();
+        setLastAction("vfx_anchor_gizmo_selected_" + anchor.id);
+    }
+
+    private void selectHeroVfxArchetype(SolumVfxRecipe.Archetype archetype) {
+        String input = "archetype=" + (archetype == null ? "null" : archetype.name());
+        recordRuntimeCausalEvent("VFX_REQUEST_BEGIN", "SolumVfxAuthoringApi",
+            "USER_ARCHETYPE_SELECTION", input,
+            "CANONICAL_RECIPE_ACCEPTED_AND_ONE_FILAMENT_DISPATCH",
+            "REQUEST_PENDING", "VALIDATE_RECIPE_THEN_ARM_PRESENTED_FRAME");
+        try {
+            SolumVfxRecipe next = heroVfxApi.recipe().withArchetype(archetype);
+            if (!heroVfxEditorAttachmentExplicit && (archetype == SolumVfxRecipe.Archetype.AREA
+                    || archetype == SolumVfxRecipe.Archetype.SURFACE_REACTION
+                    || archetype == SolumVfxRecipe.Archetype.WEATHER_FIELD
+                    || archetype == SolumVfxRecipe.Archetype.SMOKE
+                    || archetype == SolumVfxRecipe.Archetype.FIRE
+                    || archetype == SolumVfxRecipe.Archetype.SPARKS
+                    || archetype == SolumVfxRecipe.Archetype.LIGHTNING)) {
+                next = next.withAttachment(SolumVfxRecipe.Attachment.WORLD);
+            } else if (!heroVfxEditorAttachmentExplicit
+                    && archetype == SolumVfxRecipe.Archetype.PROJECTILE
+                    && next.attachment == SolumVfxRecipe.Attachment.WORLD) {
+                next = next.withAttachment(SolumVfxRecipe.Attachment.RIGHT_HAND);
+            }
+            if (!heroVfxApi.apply(next)) {
+                recordRuntimeCausalEvent("VFX_REQUEST_REJECTED", "SolumVfxAuthoringApi",
+                    safeText(heroVfxApi.status()), input, "RECIPE_ACCEPTED",
+                    safeText(heroVfxApi.status()), "NO_BACKEND_DISPATCH");
+                setLastAction("vfx_" + archetype.name().toLowerCase(Locale.US)
+                    + "_not_executable_in_hero_mvp");
+            } else if (requestHeroVfxRetrigger("archetype_"
+                    + archetype.name().toLowerCase(Locale.US))) {
+                setLastAction("vfx_archetype_"
+                    + archetype.name().toLowerCase(Locale.US));
+            }
+        } catch (Throwable error) {
+            recordRuntimeCausalEvent("VFX_REQUEST_FAILED", "SolumVfxAuthoringApi",
+                error.getClass().getName(), input,
+                "CANONICAL_RECIPE_ACCEPTED_AND_ONE_FILAMENT_DISPATCH",
+                shortMessage(error), "STOP_VFX_KEEP_SCENE_ALIVE");
+            try { heroVfxApi.stop(); } catch (Throwable ignored) { }
+            setLastAction("vfx_request_failed_" + shortMessage(error));
+            Toast.makeText(this, "VFX: " + shortMessage(error), Toast.LENGTH_LONG).show();
+        }
+        updateHeroVfxUi();
+    }
+
+    private boolean requestHeroVfxRetrigger(String source) {
+        try {
+            heroVfxApi.retrigger();
+            armHeroVfxCausalDispatch(source);
+            updateHeroVfxRuntimeState();
+            updateHeroVfxUi();
+            return true;
+        } catch (Throwable error) {
+            recordRuntimeCausalEvent("VFX_REQUEST_FAILED", "SolumVfxAuthoringApi",
+                error.getClass().getName(), "source=" + safeText(source),
+                "EVENT_REVISION_ADVANCED", shortMessage(error),
+                "STOP_VFX_KEEP_SCENE_ALIVE");
+            try { heroVfxApi.stop(); } catch (Throwable ignored) { }
+            setLastAction("vfx_retrigger_failed_" + shortMessage(error));
+            Toast.makeText(this, "VFX: " + shortMessage(error), Toast.LENGTH_LONG).show();
+            updateHeroVfxUi();
+            return false;
+        }
+    }
+
+    private void armHeroVfxCausalDispatch(String source) {
+        heroVfxCausalDispatchPending = true;
+        heroVfxCausalBoundaryRecorded = false;
+        heroVfxPendingCausalInput = "source=" + safeText(source)
+            + ";system=" + safeText(heroVfxApi.recipe().system.id)
+            + ";eventRevision=" + heroVfxApi.eventRevision();
+        recordRuntimeCausalEvent("VFX_REQUEST_QUEUED", "SolumVfxRuntime",
+            "PRESENTED_FRAME_REQUIRED", heroVfxPendingCausalInput,
+            "ONE_FILAMENT_BACKEND_DISPATCH_OR_EXPLICIT_REJECTION",
+            "QUEUED", "WAIT_FOR_ACCEPTED_PRESENTED_FRAME");
+    }
+
+    private void completeHeroVfxCausalDispatch() {
+        if (!heroVfxCausalDispatchPending) return;
+        if (p63EnvironmentController == null) {
+            recordRuntimeCausalEvent("VFX_DISPATCH_REJECTED", "SolumVfxRuntime",
+                "ENVIRONMENT_CONTROLLER_MISSING", heroVfxPendingCausalInput,
+                "CANONICAL_RUNTIME_OWNER_READY", "CONTROLLER_NULL",
+                "NO_SECOND_OWNER_KEEP_SCENE_ALIVE");
+        } else if (!recordNewVfxRuntimeFailureIfAny()) {
+            SolumVfxRuntimeState truth = p63EnvironmentController.getState().vfx;
+            boolean noVisibleOutput = truth.executionStatus.startsWith(
+                "BACKEND_DISPATCH_NO_VISIBLE_OUTPUT")
+                || truth.executionStatus.startsWith("SIMULATING_NO_VISIBLE_OUTPUT");
+            recordRuntimeCausalEvent(noVisibleOutput
+                    ? "VFX_DISPATCH_NO_VISIBLE_OUTPUT" : "VFX_DISPATCH_RETURNED",
+                "SolumVfxRuntime",
+                noVisibleOutput ? "FIRST_DISPATCH_NO_VISIBLE_OUTPUT" : "BACKEND_RETURNED",
+                heroVfxPendingCausalInput,
+                "ONE_FILAMENT_BACKEND_DISPATCH_OR_EXPLICIT_REJECTION",
+                "execution=" + safeText(truth.executionStatus)
+                    + ";dispatch=" + safeText(truth.lastDispatchStatus)
+                    + ";visibleParticles=" + truth.visibleParticles
+                    + ";drawCalls=" + truth.drawCalls,
+                noVisibleOutput ? "KEEP_APP_ALIVE_EXPOSE_EXACT_STATUS"
+                    : "KEEP_RUNTIME_STATE");
+        }
+        heroVfxCausalDispatchPending = false;
+        heroVfxCausalBoundaryRecorded = false;
+        heroVfxPendingCausalInput = "none";
+    }
+
+    /** Writes only a new VFX failure signature; ordinary frames perform no filesystem work. */
+    private boolean recordNewVfxRuntimeFailureIfAny() {
+        if (p63EnvironmentController == null) return false;
+        SolumVfxRuntimeState truth = p63EnvironmentController.getState().vfx;
+        String execution = safeText(truth.executionStatus);
+        boolean failed = truth.backendFaultLatched
+            || execution.startsWith("BACKEND_ERROR_");
+        if (!failed) return false;
+        String fingerprint = truth.backendErrors + "|" + truth.backendFaultLatched
+            + "|" + execution + "|" + safeText(truth.backendLastErrorClass)
+            + "|" + safeText(truth.backendLastErrorMessage)
+            + "|" + safeText(truth.lastRejection);
+        if (!fingerprint.equals(heroVfxLastFailureFingerprint)) {
+            heroVfxLastFailureFingerprint = fingerprint;
+            recordRuntimeCausalEvent("VFX_BACKEND_FAILED", "SolumVfxRuntime/backend",
+                safeText(truth.backendLastErrorClass),
+                heroVfxCausalDispatchPending ? heroVfxPendingCausalInput
+                    : "system=" + safeText(truth.requestedSystem),
+                "VISIBLE_FILAMENT_OUTPUT",
+                "execution=" + execution
+                    + ";message=" + safeText(truth.backendLastErrorMessage)
+                    + ";rejection=" + safeText(truth.lastRejection)
+                    + ";diagnostic=" + safeText(truth.backendDiagnosticStatus),
+                "LATCH_BACKEND_FAULT_DEACTIVATE_OUTPUT_KEEP_APP_ALIVE");
+        }
+        return true;
+    }
+
+    private SolumVfxSystem.Layer selectedHeroVfxLayer() {
+        SolumVfxSystem system = heroVfxApi.recipe().system;
+        if (system == null || system.layers.length == 0) return null;
+        heroVfxSelectedLayerIndex = Math.max(
+            0, Math.min(system.layers.length - 1, heroVfxSelectedLayerIndex));
+        SolumVfxSystem.Layer layer = system.layers[heroVfxSelectedLayerIndex];
+        heroVfxSelectedModuleIndex = layer.modules.length == 0 ? 0
+            : Math.max(0, Math.min(layer.modules.length - 1, heroVfxSelectedModuleIndex));
+        return layer;
+    }
+
+    private void finishHeroVfxAuthoring(boolean accepted, String action) {
+        setLastAction("vfx_authoring_" + action + "_"
+            + (accepted ? "pass" : heroVfxApi.status().toLowerCase(Locale.US)));
+        if (accepted) updateHeroVfxRuntimeState();
+        updateHeroVfxUi();
+    }
+
+    private void cycleHeroVfxLayer() {
+        SolumVfxSystem system = heroVfxApi.recipe().system;
+        if (system != null && system.layers.length > 0) {
+            heroVfxSelectedLayerIndex = (heroVfxSelectedLayerIndex + 1)
+                % system.layers.length;
+            heroVfxSelectedModuleIndex = 0;
+        }
+        updateHeroVfxUi();
+    }
+
+    private void addHeroVfxLayer() {
+        String id = "authored_layer_" + heroVfxAuthoringSerial++;
+        boolean accepted = heroVfxApi.addLayer(SolumVfxSystem.authoringLayer(id));
+        if (accepted) {
+            heroVfxSelectedLayerIndex = heroVfxApi.recipe().system.layers.length - 1;
+            heroVfxSelectedModuleIndex = 0;
+        }
+        finishHeroVfxAuthoring(accepted, "add_layer");
+    }
+
+    private void duplicateHeroVfxLayer() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        boolean accepted = layer != null && heroVfxApi.duplicateLayer(
+            layer.id, layer.id + "_copy_" + heroVfxAuthoringSerial++);
+        if (accepted) heroVfxSelectedLayerIndex++;
+        finishHeroVfxAuthoring(accepted, "duplicate_layer");
+    }
+
+    private void removeHeroVfxLayer() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        boolean accepted = layer != null && heroVfxApi.removeLayer(layer.id);
+        if (accepted) {
+            heroVfxSelectedLayerIndex = Math.max(0, heroVfxSelectedLayerIndex - 1);
+            heroVfxSelectedModuleIndex = 0;
+        }
+        finishHeroVfxAuthoring(accepted, "remove_layer");
+    }
+
+    private void moveHeroVfxLayer(int delta) {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        boolean accepted = layer != null && heroVfxApi.moveLayer(layer.id, delta);
+        if (accepted) heroVfxSelectedLayerIndex += delta;
+        finishHeroVfxAuthoring(accepted, delta < 0 ? "layer_up" : "layer_down");
+    }
+
+    private void toggleHeroVfxLayer() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        boolean accepted = layer != null
+            && heroVfxApi.setLayerEnabled(layer.id, !layer.enabled);
+        finishHeroVfxAuthoring(accepted, "layer_enabled");
+    }
+
+    private void cycleHeroVfxRenderer() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        SolumVfxSystem.RendererType[] supported = {
+            SolumVfxSystem.RendererType.SPRITE,
+            SolumVfxSystem.RendererType.FLIPBOOK,
+            SolumVfxSystem.RendererType.RIBBON,
+            SolumVfxSystem.RendererType.MESH,
+            SolumVfxSystem.RendererType.BEAM_LINE,
+            SolumVfxSystem.RendererType.LIGHT
+        };
+        int index = 0;
+        if (layer != null) {
+            for (int i = 0; i < supported.length; i++) {
+                if (supported[i] == layer.renderer) { index = i; break; }
+            }
+        }
+        boolean accepted = layer != null && heroVfxApi.setLayerRenderer(
+            layer.id, supported[(index + 1) % supported.length]);
+        finishHeroVfxAuthoring(accepted, "renderer");
+    }
+
+    private void cycleHeroVfxSpace() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        SolumVfxSystem.Space[] values = SolumVfxSystem.Space.values();
+        boolean accepted = layer != null && heroVfxApi.setLayerSpace(
+            layer.id, values[(layer.space.ordinal() + 1) % values.length]);
+        acceptHeroVfxExplicitSpaceSelection(accepted);
+    }
+
+    private void acceptHeroVfxExplicitSpaceSelection(boolean accepted) {
+        if (!accepted) {
+            finishHeroVfxAuthoring(false, "space");
+            return;
+        }
+        heroVfxEditorPlacementExplicit = true;
+        disarmHeroVfxFixedEditorPreview();
+        if (heroVfxApi.enabled()) {
+            requestHeroVfxRetrigger("explicit_layer_space");
+        } else {
+            finishHeroVfxAuthoring(true, "space");
+        }
+    }
+
+    private void cycleHeroVfxShape() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        SolumVfxSystem.SpawnShape[] supported = {
+            SolumVfxSystem.SpawnShape.POINT, SolumVfxSystem.SpawnShape.LINE,
+            SolumVfxSystem.SpawnShape.BOX, SolumVfxSystem.SpawnShape.SPHERE,
+            SolumVfxSystem.SpawnShape.SHELL, SolumVfxSystem.SpawnShape.HEMISPHERE,
+            SolumVfxSystem.SpawnShape.CONE, SolumVfxSystem.SpawnShape.RING,
+            SolumVfxSystem.SpawnShape.DISC
+        };
+        int index = 0;
+        if (layer != null) {
+            for (int i = 0; i < supported.length; i++) {
+                if (supported[i] == layer.spawnShape) { index = i; break; }
+            }
+        }
+        boolean accepted = layer != null && heroVfxApi.setLayerSpawnShape(
+            layer.id, supported[(index + 1) % supported.length]);
+        finishHeroVfxAuthoring(accepted, "shape");
+    }
+
+    private void cycleHeroVfxSizeSource() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        float value = layer == null ? 0.12f : Math.max(0.02f, layer.size.a());
+        SolumVfxParameterSource[] values = {
+            SolumVfxParameterSource.constant(value),
+            SolumVfxParameterSource.randomRange(value * 0.6f, value * 1.4f),
+            SolumVfxParameterSource.curve(value * 0.2f, value, value * 1.3f, 0.0f),
+            SolumVfxParameterSource.noise(value * 0.7f, value * 1.25f, 3.0f),
+            SolumVfxParameterSource.eventValue("energy", value, value * 0.2f),
+            SolumVfxParameterSource.worldValue("wind", value * 0.2f, value),
+            SolumVfxParameterSource.parameterReference("size", value),
+            SolumVfxParameterSource.formula(
+                SolumVfxParameterSource.Formula.PULSE, value, value * 0.15f, 2.0f)
+        };
+        int current = layer == null ? 0 : layer.size.kind.ordinal();
+        boolean accepted = layer != null && heroVfxApi.setLayerSizeSource(
+            layer.id, values[(current + 1) % values.length]);
+        finishHeroVfxAuthoring(accepted, "parameter_source");
+    }
+
+    private void cycleHeroVfxResource() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        if (layer == null) { finishHeroVfxAuthoring(false, "resource"); return; }
+        String mesh = "none";
+        if (layer.renderer == SolumVfxSystem.RendererType.MESH) {
+            String[] values = {"procedural.mesh.shard", "procedural.mesh.ring",
+                "procedural.mesh.core", "imported.mesh.shard_v1"};
+            int index = 0;
+            for (int i = 0; i < values.length; i++) {
+                if (values[i].equals(layer.meshResourceId)) { index = i; break; }
+            }
+            mesh = values[(index + 1) % values.length];
+            finishHeroVfxAuthoring(heroVfxApi.setLayerResources(
+                layer.id, mesh, layer.maskResourceId), "mesh_resource");
+            return;
+        }
+        if (layer.renderer == SolumVfxSystem.RendererType.RIBBON) {
+            mesh = "procedural.ribbon.energy";
+            finishHeroVfxAuthoring(heroVfxApi.setLayerResources(
+                layer.id, mesh, layer.maskResourceId), "ribbon_resource");
+            return;
+        }
+        if (layer.material.blendMode == SolumVfxSystem.BlendMode.ADDITIVE) {
+            boolean external = "uds_rainsnow_external".equals(layer.material.textureId);
+            finishHeroVfxAuthoring(heroVfxApi.setLayerTexture(
+                layer.id, external ? "hero_atlas" : "uds_rainsnow_external",
+                2, 2), "texture_resource");
+            return;
+        }
+        finishHeroVfxAuthoring(false, "resource_unsupported_for_layer");
+    }
+
+    private void cycleHeroVfxModule() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        if (layer != null && layer.modules.length > 0) {
+            heroVfxSelectedModuleIndex = (heroVfxSelectedModuleIndex + 1)
+                % layer.modules.length;
+        }
+        updateHeroVfxUi();
+    }
+
+    private void addHeroVfxModule() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        String id = "authored_scale_" + heroVfxAuthoringSerial++;
+        boolean accepted = layer != null && heroVfxApi.addModule(layer.id,
+            SolumVfxSystem.Module.scalar(id,
+                SolumVfxSystem.ModuleType.SCALE_OVER_LIFETIME,
+                SolumVfxParameterSource.curve(0.2f, 1.0f, 1.15f, 0.0f)));
+        if (accepted) heroVfxSelectedModuleIndex = layer.modules.length;
+        finishHeroVfxAuthoring(accepted, "add_module");
+    }
+
+    private void removeHeroVfxModule() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        SolumVfxSystem.Module module = layer == null || layer.modules.length == 0
+            ? null : layer.modules[heroVfxSelectedModuleIndex];
+        boolean accepted = module != null && heroVfxApi.removeModule(layer.id, module.id);
+        if (accepted) heroVfxSelectedModuleIndex = Math.max(0, heroVfxSelectedModuleIndex - 1);
+        finishHeroVfxAuthoring(accepted, "remove_module");
+    }
+
+    private void moveHeroVfxModule(int delta) {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        SolumVfxSystem.Module module = layer == null || layer.modules.length == 0
+            ? null : layer.modules[heroVfxSelectedModuleIndex];
+        boolean accepted = module != null
+            && heroVfxApi.moveModule(layer.id, module.id, delta);
+        if (accepted) heroVfxSelectedModuleIndex += delta;
+        finishHeroVfxAuthoring(accepted, delta < 0 ? "module_up" : "module_down");
+    }
+
+    private void addHeroVfxSignalEvent() {
+        SolumVfxSystem.Layer layer = selectedHeroVfxLayer();
+        boolean accepted = layer != null && heroVfxApi.configureEvent(layer.id,
+            new SolumVfxSystem.EventBinding(
+                "authored_signal_" + heroVfxAuthoringSerial++,
+                SolumVfxSystem.EventTrigger.ON_SIGNAL,
+                SolumVfxSystem.EventActionType.ENABLE_LAYER,
+                layer.id, SolumVfxParameterSource.constant(0.0f),
+                SolumVfxWorldEffectRequest.Type.NONE));
+        finishHeroVfxAuthoring(accepted, "signal_event");
+    }
+
+    private void cloneHeroVfxSystem() {
+        boolean accepted = heroVfxApi.cloneSystem(
+            heroVfxApi.recipe().system.id + "_clone_" + heroVfxAuthoringSerial++);
+        finishHeroVfxAuthoring(accepted, "clone_system");
+    }
+
+    private void applyHeroVfxRecipe(SolumVfxRecipe recipe) {
+        boolean accepted = heroVfxApi.apply(recipe);
+        setLastAction(accepted ? "vfx_recipe_live_revision_" + recipe.revision
+            : "vfx_recipe_rejected_" + heroVfxApi.status());
+        updateHeroVfxUi();
+    }
+
+    /** Editor Apply/Replace owns one bounded camera assist; gameplay camera is never hijacked. */
+    private void startHeroVfxFromEditor(boolean attachSelected) {
+        String source = attachSelected ? "editor_add_selected" : "editor_replace_current";
+        try {
+            if (!attachSelected && !heroVfxEditorPlacementExplicit) {
+                armHeroVfxFixedEditorPreview(HERO_VFX_EDITOR_PREVIEW_FIXTURE_ID);
+            }
+            if (attachSelected && !heroVfxApi.apply(heroVfxApi.recipe().withAttachment(
+                    SolumVfxRecipe.Attachment.SELECTED_ENTITY))) {
+                recordRuntimeCausalEvent("VFX_REQUEST_REJECTED", "SolumVfxAuthoringApi",
+                    safeText(heroVfxApi.status()), "source=" + source,
+                    "SELECTED_ENTITY_ATTACHMENT_VALID", safeText(heroVfxApi.status()),
+                    "NO_BACKEND_DISPATCH");
+                setLastAction("vfx_add_rejected_" + heroVfxApi.status());
+                Toast.makeText(this, "VFX не запущен: " + heroVfxApi.status(),
+                    Toast.LENGTH_SHORT).show();
+                updateHeroVfxUi();
+                return;
+            }
+            if (attachSelected) {
+                heroVfxEditorPlacementExplicit = true;
+                heroVfxEditorAttachmentExplicit = true;
+                disarmHeroVfxFixedEditorPreview();
+            }
+            if (!attachSelected) heroVfxApi.stop();
+            heroVfxApi.play();
+            armHeroVfxCausalDispatch(source);
+            updateHeroVfxRuntimeState();
+            focusHeroVfxInEditor();
+            setLastAction((attachSelected ? "vfx_added_" : "vfx_replaced_")
+                + heroVfxAttachmentTruth.toLowerCase(Locale.US));
+            Toast.makeText(this, "VFX: " + heroVfxAttachmentTruth,
+                Toast.LENGTH_SHORT).show();
+            updateHeroVfxUi();
+        } catch (Throwable error) {
+            recordRuntimeCausalEvent("VFX_REQUEST_FAILED", "SolumVfxAuthoringApi",
+                error.getClass().getName(), "source=" + source,
+                "EDITOR_REQUEST_QUEUED", shortMessage(error),
+                "STOP_VFX_KEEP_SCENE_ALIVE");
+            try { heroVfxApi.stop(); } catch (Throwable ignored) { }
+            setLastAction("vfx_editor_request_failed_" + shortMessage(error));
+            Toast.makeText(this, "VFX: " + shortMessage(error), Toast.LENGTH_LONG).show();
+            updateHeroVfxUi();
+        }
+    }
+
+    private void focusHeroVfxInEditor() {
+        if (p63PlayModeActive) {
+            heroVfxFocusStatus = "PLAY_CAMERA_PRESERVED";
+            return;
+        }
+        if (modelViewer == null || surfaceView == null || cameraManipulator == null
+                || p63EnvironmentAdapter == null) {
+            heroVfxFocusStatus = "FOCUS_UNAVAILABLE_RUNTIME_NOT_READY";
+            return;
+        }
+        try {
+            cameraManipulator.getLookAt(
+                p63CameraEyeScratch, p63CameraTargetScratch, p63CameraUpScratch);
+            float offsetX = p63CameraEyeScratch[0] - p63CameraTargetScratch[0];
+            float offsetY = p63CameraEyeScratch[1] - p63CameraTargetScratch[1];
+            float offsetZ = p63CameraEyeScratch[2] - p63CameraTargetScratch[2];
+            float length = (float)Math.sqrt(
+                offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
+            if (!(length > 0.001f) || !Float.isFinite(length)) {
+                offsetX = 0.0f; offsetY = 0.35f; offsetZ = 1.0f; length = 1.059f;
+            }
+            SolumVfxEditorPreviewPolicy.Focus focus = SolumVfxEditorPreviewPolicy.focus(
+                heroVfxApi.recipe(),
+                heroVfxLastOriginX, heroVfxLastOriginY, heroVfxLastOriginZ,
+                heroVfxLastDirectionX, heroVfxLastDirectionY, heroVfxLastDirectionZ);
+            float targetX = focus.targetX;
+            float targetY = focus.targetY;
+            float targetZ = focus.targetZ;
+            float distance = focus.distance;
+            float scale = distance / length;
+            installP63CameraManipulator("Hero VFX",
+                targetX + offsetX * scale,
+                targetY + offsetY * scale,
+                targetZ + offsetZ * scale,
+                targetX, targetY, targetZ);
+            clearAdaptiveTaaForCameraCut("focus_hero_vfx_editor");
+            heroVfxFocusStatus = "FOCUSED_" + focus.kind.name()
+                + "_AT_" + heroVfxPreviewFixtureId
+                + "_DISTANCE_" + twoDecimal(distance);
+        } catch (Throwable error) {
+            heroVfxFocusStatus = "FOCUS_FAILED_" + shortMessage(error);
+        }
+    }
+
+    private void cycleHeroVfxAttachment() {
+        SolumVfxRecipe.Attachment[] values = SolumVfxRecipe.Attachment.values();
+        SolumVfxRecipe.Attachment current = heroVfxApi.recipe().attachment;
+        SolumVfxRecipe.Attachment next = values[(current.ordinal() + 1) % values.length];
+        applyHeroVfxAttachmentSelection(next);
+    }
+
+    private void applyHeroVfxAttachmentSelection(SolumVfxRecipe.Attachment next) {
+        boolean accepted = next != null
+            && heroVfxApi.apply(heroVfxApi.recipe().withAttachment(next));
+        if (!accepted) {
+            setLastAction("vfx_attachment_rejected_" + heroVfxApi.status());
+            updateHeroVfxUi();
+            return;
+        }
+        heroVfxEditorPlacementExplicit = true;
+        heroVfxEditorAttachmentExplicit = true;
+        if (next == SolumVfxRecipe.Attachment.WORLD) {
+            // A selected editor fixture remains the WORLD preview anchor. Changing the gameplay
+            // attachment must not silently replace that edited fixture with the initial stand.
+            armHeroVfxFixedEditorPreview(heroVfxPreviewFixtureId);
+        } else {
+            disarmHeroVfxFixedEditorPreview();
+        }
+        if (heroVfxApi.enabled()) {
+            requestHeroVfxRetrigger("explicit_attachment_"
+                + next.name().toLowerCase(Locale.US));
+        } else {
+            updateHeroVfxRuntimeState();
+            updateHeroVfxUi();
+        }
+        focusHeroVfxInEditor();
+        setLastAction("vfx_attachment_" + next.name().toLowerCase(Locale.US));
+    }
+
+    private void cycleHeroVfxSurface() {
+        SolumVfxRecipe.SurfaceSemantic[] values = SolumVfxRecipe.SurfaceSemantic.values();
+        SolumVfxRecipe.SurfaceSemantic current = heroVfxApi.recipe().previewSurface;
+        applyHeroVfxRecipe(heroVfxApi.recipe().withSurface(
+            values[(current.ordinal() + 1) % values.length]));
+    }
+
+    private void showHeroVfxColorPicker() {
+        SolumVfxRecipe recipe = heroVfxApi.recipe();
+        float[] initial = {recipe.primaryR, recipe.primaryG, recipe.primaryB};
+        SolumVfxRecipe.ColorTheme defaults = SolumVfxRecipe.ColorTheme.AETHER_BLUE;
+        float[] reset = {defaults.primaryR, defaults.primaryG, defaults.primaryB};
+        p63ColorPickerDialog = P63HsvColorPickerDialog.show(
+            this, "hero_vfx", initial, reset,
+            (red, green, blue) -> {
+                applyHeroVfxRecipe(heroVfxApi.recipe().withPaletteColor(
+                    red, green, blue));
+                setLastAction("vfx_palette_applied_" + rgbHex(
+                    new float[] {red, green, blue}));
+            });
+    }
+
+    private void updateHeroVfxUi() {
+        if (vfxAdvancedPanel != null) {
+            vfxAdvancedPanel.setVisibility(heroVfxAdvancedVisible ? View.VISIBLE : View.GONE);
+        }
+        SolumVfxRecipe recipe = heroVfxApi.recipe();
+        if (vfxTargetButton != null) {
+            vfxTargetButton.setText("Игровая привязка: " + recipe.attachment.name()
+                + (heroVfxEditorFixedPreviewActive && !p63PlayModeActive
+                    ? " · Preview: " + heroVfxPreviewFixtureId : ""));
+        }
+        if (vfxSurfaceButton != null) {
+            vfxSurfaceButton.setText("Поверхность: " + recipe.previewSurface.name());
+        }
+        if (vfxPaletteButton != null) {
+            vfxPaletteButton.setText("Цвет: " + rgbHex(new float[] {
+                recipe.primaryR, recipe.primaryG, recipe.primaryB}) + " · HSV");
+        }
+        if (vfxAbButton != null) {
+            vfxAbButton.setText("A/B: " + (heroVfxAbEdited ? "B · редактируемый" : "A · сохранённый"));
+        }
+        if (vfxAdvancedButton != null) {
+            vfxAdvancedButton.setText(heroVfxAdvancedVisible
+                ? "Скрыть расширенные" : "Расширенные параметры");
+        }
+        SolumVfxSystem.Layer selectedLayer = selectedHeroVfxLayer();
+        SolumVfxSystem.Module selectedModule = selectedLayer == null
+                || selectedLayer.modules.length == 0 ? null
+            : selectedLayer.modules[heroVfxSelectedModuleIndex];
+        if (vfxLayerButton != null) {
+            int layerCount = recipe.system == null ? 0 : recipe.system.layers.length;
+            vfxLayerButton.setText(selectedLayer == null ? "Layer: NONE"
+                : "Layer " + (heroVfxSelectedLayerIndex + 1) + "/" + layerCount
+                    + ": " + selectedLayer.id);
+        }
+        if (vfxLayerEnabledButton != null) {
+            vfxLayerEnabledButton.setText("Enabled: "
+                + (selectedLayer != null && selectedLayer.enabled ? "ON" : "OFF"));
+        }
+        if (vfxRendererButton != null) {
+            vfxRendererButton.setText("Renderer: "
+                + (selectedLayer == null ? "NONE" : selectedLayer.renderer.name()));
+        }
+        if (vfxSpaceButton != null) {
+            vfxSpaceButton.setText("Space: "
+                + (selectedLayer == null ? "NONE" : selectedLayer.space.name()));
+        }
+        if (vfxShapeButton != null) {
+            vfxShapeButton.setText("Spawn: "
+                + (selectedLayer == null ? "NONE" : selectedLayer.spawnShape.name()));
+        }
+        if (vfxSourceButton != null) {
+            vfxSourceButton.setText("Size source: "
+                + (selectedLayer == null ? "NONE" : selectedLayer.size.kind.name()));
+        }
+        if (vfxResourceButton != null) {
+            vfxResourceButton.setText("Resource: " + (selectedLayer == null ? "NONE"
+                : selectedLayer.material.textureId + " "
+                    + selectedLayer.material.flipbookColumns + "x"
+                    + selectedLayer.material.flipbookRows + " / "
+                    + selectedLayer.meshResourceId + " / " + selectedLayer.maskResourceId));
+        }
+        if (vfxModuleButton != null) {
+            vfxModuleButton.setText(selectedModule == null ? "Module: NONE"
+                : "Module " + (heroVfxSelectedModuleIndex + 1) + "/"
+                    + selectedLayer.modules.length + ": " + selectedModule.id
+                    + " · " + selectedModule.stage.name() + "/"
+                    + selectedModule.type.name());
+        }
+        if (vfxSummaryView != null) {
+            String executed = p63EnvironmentAdapter == null
+                ? "backend_waiting" : p63EnvironmentAdapter.getHeroVfxStatus();
+            vfxSummaryView.setText(
+                recipe.system.id + ": "
+                    + (heroVfxApi.enabled() ? "запуск запрошен" : "остановлен")
+                    + "\nLayers: " + recipe.system.layers.length
+                    + " · selected modules="
+                    + (selectedLayer == null ? 0 : selectedLayer.modules.length)
+                    + " · Sprite/Flipbook · Ribbon · Mesh · Beam · Light"
+                    + "\nTarget: " + heroVfxAttachmentTruth
+                    + "\nSurface/Matter input: " + recipe.previewSurface.name()
+                    + "\nPreview spawn: "
+                    + (heroVfxEditorFixedPreviewActive && !p63PlayModeActive
+                        ? "FIXED " + heroVfxPreviewFixtureId : "AUTHORED ATTACHMENT")
+                    + " · source marker: " + heroVfxMarkerTruth
+                    + "\nFocus: " + heroVfxFocusStatus
+                    + "\nRecipe: " + heroVfxApi.status()
+                    + "\nExecutor: " + executed
+                    + "\nFPS delta: ещё не измерен · A/B не запускает два эффекта одновременно"
+                    + "\nDiagnostics: OFF по умолчанию");
+        }
+    }
+
+    private void updateHeroVfxRuntimeState() {
+        SolumVfxRecipe recipe = heroVfxApi.recipe();
+        float originX = p63PlayCharacterX;
+        float originY = p63PlayCharacterY + 1.15f;
+        float originZ = p63PlayCharacterZ;
+        String worldPlacementTruth = "WORLD_CAMERA_EXACT";
+        boolean coliseumPreviewStand = false;
+        boolean fixedEditorPreview = !p63PlayModeActive
+            && heroVfxEditorFixedPreviewActive && gameplayLabActive;
+        boolean fixedEditorPreviewBlocked = false;
+        boolean fixedEditorPreviewEditActive = false;
+        int entity = heroVfxAttachmentEntity(recipe.attachment);
+        SolumVfxSpacePose entityPose = heroVfxPoseForEntity(
+            entity, "hero_entity", heroVfxApi.eventRevision());
+        boolean exactEntity = entityPose.isLive();
+        if (exactEntity) {
+            originX = entityPose.positionX;
+            originY = entityPose.positionY;
+            originZ = entityPose.positionZ;
+        }
+        if (fixedEditorPreview) {
+            SolumColiseumController.Fixture previewFixture = coliseumController == null
+                ? null : coliseumController.fixture(heroVfxPreviewFixtureId);
+            SolumColiseumController.Transform previewWorld = coliseumController == null
+                ? null : coliseumController.worldTransform(previewFixture);
+            if (previewFixture == null || previewWorld == null) {
+                fixedEditorPreviewBlocked = true;
+                worldPlacementTruth = "EDITOR_PREVIEW_FIXTURE_UNAVAILABLE_"
+                    + safeText(heroVfxPreviewFixtureId);
+            } else {
+                long anchorSignature = SolumVfxEditorPreviewPolicy.anchorSignature(
+                    previewFixture.id, previewWorld.x, previewWorld.y, previewWorld.z,
+                    previewWorld.rotationX, previewWorld.rotationY, previewWorld.rotationZ,
+                    previewWorld.scaleX, previewWorld.scaleY, previewWorld.scaleZ);
+                SolumColiseumController.Fixture selectedPreviewFixture =
+                    coliseumController.selectedFixture();
+                fixedEditorPreviewEditActive = coliseumController.hasActivePreview()
+                    && selectedPreviewFixture != null
+                    && previewFixture.id.equals(selectedPreviewFixture.id);
+                if (fixedEditorPreviewEditActive) {
+                    // WORLD layers latch their birth pose. Suspending during drag prevents those
+                    // layers splitting from live ENTITY/SOCKET layers; release retriggers once.
+                    heroVfxEditorPreviewAnchorEditSuspended = true;
+                    fixedEditorPreviewBlocked = true;
+                    worldPlacementTruth = "EDITOR_PREVIEW_ANCHOR_EDIT_ACTIVE";
+                } else {
+                    boolean anchorChanged = heroVfxEditorPreviewAnchorSignature != Long.MIN_VALUE
+                        && heroVfxEditorPreviewAnchorSignature != anchorSignature;
+                    boolean resumeAfterEdit = heroVfxEditorPreviewAnchorEditSuspended;
+                    heroVfxEditorPreviewAnchorSignature = anchorSignature;
+                    heroVfxEditorPreviewAnchorEditSuspended = false;
+                    if ((anchorChanged || resumeAfterEdit) && heroVfxApi.enabled()) {
+                        try {
+                            heroVfxApi.retrigger();
+                            armHeroVfxCausalDispatch("editor_anchor_transform");
+                            worldPlacementTruth = "EDITOR_PREVIEW_ANCHOR_TRANSFORM_APPLIED";
+                        } catch (Throwable error) {
+                            fixedEditorPreviewBlocked = true;
+                            worldPlacementTruth = "EDITOR_PREVIEW_ANCHOR_RETRIGGER_FAILED_"
+                                + shortMessage(error);
+                            recordRuntimeCausalEvent("VFX_REQUEST_FAILED",
+                                "SolumVfxAuthoringApi", error.getClass().getName(),
+                                "source=editor_anchor_transform",
+                                "EVENT_REVISION_ADVANCED_AT_SETTLED_ANCHOR",
+                                shortMessage(error), "DISABLE_PREVIEW_KEEP_SCENE_ALIVE");
+                        }
+                    }
+                }
+                float anchorX = previewWorld.x;
+                float anchorY = previewWorld.y
+                    + previewFixture.module.halfY * previewWorld.scaleY + 0.08f;
+                float anchorZ = previewWorld.z;
+                float downwardBeamLength =
+                    SolumVfxEditorPreviewPolicy.downwardBeamLength(recipe);
+                originX = anchorX;
+                originZ = anchorZ;
+                if (downwardBeamLength > 0.0f) {
+                    originY = anchorY + downwardBeamLength + 0.08f;
+                } else {
+                    originY = anchorY + 0.22f;
+                }
+                coliseumPreviewStand = !fixedEditorPreviewEditActive;
+                if (!fixedEditorPreviewEditActive
+                        && !worldPlacementTruth.startsWith(
+                            "EDITOR_PREVIEW_ANCHOR_TRANSFORM_APPLIED")) {
+                    worldPlacementTruth = "EDITOR_PREVIEW_FIXED_" + previewFixture.id;
+                }
+            }
+        } else if (recipe.attachment == SolumVfxRecipe.Attachment.WORLD
+                && modelViewer != null) {
+            float[] eye = p63CameraPositionScratch;
+            modelViewer.getCamera().getPosition(eye);
+            modelViewer.getCamera().getForwardVector(heroVfxCameraForwardScratch);
+            float horizontalX = heroVfxCameraForwardScratch[0];
+            float horizontalZ = heroVfxCameraForwardScratch[2];
+            float horizontalLength = (float)Math.sqrt(
+                horizontalX * horizontalX + horizontalZ * horizontalZ);
+            if (horizontalLength > 0.0001f) {
+                horizontalX /= horizontalLength;
+                horizontalZ /= horizontalLength;
+            } else {
+                horizontalX = 0.0f;
+                horizontalZ = -1.0f;
+            }
+            float anchorX = p63PlayCharacterEntity != 0 ? p63PlayCharacterX : eye[0];
+            float anchorY = p63PlayCharacterEntity != 0 ? p63PlayCharacterY : 0.0f;
+            float anchorZ = p63PlayCharacterEntity != 0 ? p63PlayCharacterZ : eye[2];
+            float downwardBeamLength = SolumVfxEditorPreviewPolicy.downwardBeamLength(recipe);
+            if (downwardBeamLength > 0.0f) {
+                float previewDistance = Math.max(5.0f,
+                    Math.min(9.0f, downwardBeamLength * 0.5f));
+                originX = anchorX + horizontalX * previewDistance;
+                originY = anchorY + downwardBeamLength + 0.08f;
+                originZ = anchorZ + horizontalZ * previewDistance;
+                worldPlacementTruth = "WORLD_AUTHORED_DOWNWARD_BEAM";
+            } else if (SolumVfxEditorPreviewPolicy.hasBuoyantVolume(recipe)) {
+                float previewDistance = 3.5f;
+                originX = anchorX + horizontalX * previewDistance;
+                originY = anchorY + 0.22f;
+                originZ = anchorZ + horizontalZ * previewDistance;
+                worldPlacementTruth = "WORLD_AUTHORED_BUOYANT_PLUME";
+            } else {
+                originX = eye[0] + heroVfxCameraForwardScratch[0] * 2.2f;
+                originY = eye[1] + heroVfxCameraForwardScratch[1] * 2.2f;
+                originZ = eye[2] + heroVfxCameraForwardScratch[2] * 2.2f;
+            }
+        }
+        float directionX;
+        float directionY;
+        float directionZ;
+        if (fixedEditorPreview && !fixedEditorPreviewBlocked) {
+            directionX = 0.0f;
+            directionY = 0.015f;
+            directionZ = -1.0f;
+        } else if (p63PlayCharacterEntity != 0) {
+            float yaw = (float)Math.toRadians(p63PlayCharacterYawDegrees);
+            directionX = (float)Math.sin(yaw);
+            directionY = 0.015f;
+            directionZ = -(float)Math.cos(yaw);
+        } else if (modelViewer != null) {
+            modelViewer.getCamera().getForwardVector(heroVfxCameraForwardScratch);
+            directionX = heroVfxCameraForwardScratch[0];
+            directionY = heroVfxCameraForwardScratch[1];
+            directionZ = heroVfxCameraForwardScratch[2];
+        } else {
+            directionX = 0.0f; directionY = 0.0f; directionZ = -1.0f;
+        }
+        SolumVfxImpactEvent previewImpact = null;
+        if (fixedEditorPreview && coliseumPreviewStand
+                && SolumVfxEditorPreviewPolicy.needsSurfacePreviewInput(recipe)) {
+            previewImpact = heroVfxEditorPreviewImpact(
+                recipe, originX, originY - 0.22f, originZ,
+                directionX, directionY, directionZ);
+            worldPlacementTruth += "_EDITOR_PREVIEW_IMPACT";
+        }
+        heroVfxAttachmentTruth = fixedEditorPreview
+            ? worldPlacementTruth
+            : exactEntity ? recipe.attachment.name() + "_ENTITY_" + entity
+                : recipe.attachment == SolumVfxRecipe.Attachment.WORLD
+                    ? worldPlacementTruth : recipe.attachment.name() + "_OWNER_UNAVAILABLE";
+        heroVfxLastOriginX = originX;
+        heroVfxLastOriginY = originY;
+        heroVfxLastOriginZ = originZ;
+        heroVfxLastDirectionX = directionX;
+        heroVfxLastDirectionY = directionY;
+        heroVfxLastDirectionZ = directionZ;
+        if (!fixedEditorPreviewBlocked) {
+            updateHeroVfxEditorMarker(originX, originY, originZ);
+        } else if (fixedEditorPreviewEditActive) {
+            heroVfxMarkerTruth = "EDITOR_PREVIEW_ANCHOR_EDIT_ACTIVE";
+        } else {
+            heroVfxMarkerTruth = "BLOCKED_PREVIEW_FIXTURE_UNAVAILABLE";
+        }
+        if (p63EnvironmentAdapter == null) return;
+        int socketEntity = p63PlaySwordHandParentEntity != 0
+            ? p63PlaySwordHandParentEntity : entity;
+        SolumVfxSpacePose socketPose = socketEntity == entity ? entityPose
+            : heroVfxPoseForEntity(socketEntity, "hero_socket", heroVfxApi.eventRevision());
+        SolumVfxSpacePose parentPose = heroVfxPoseForEntity(
+            p63PlayCharacterEntity, "hero_parent", heroVfxApi.eventRevision());
+        SolumVfxSpaceBindings spaceBindings = fixedEditorPreview
+            && !fixedEditorPreviewBlocked
+                ? SolumVfxEditorPreviewPolicy.fixedFixtureBindings(
+                    heroVfxPreviewFixtureId, heroVfxApi.eventRevision(),
+                    originX, originY, originZ)
+                : new SolumVfxSpaceBindings(entityPose, socketPose, parentPose);
+        p63EnvironmentAdapter.setHeroVfxState(
+            heroVfxApi.compiled(), heroVfxApi.enabled() && !fixedEditorPreviewBlocked,
+            heroVfxApi.eventRevision(),
+            heroVfxAttachmentTruth,
+            originX, originY, originZ, directionX, directionY, directionZ,
+            spaceBindings, previewImpact);
+    }
+
+    /** Cached typed input: fixture/world changes replace it; ordinary frames allocate nothing. */
+    private SolumVfxImpactEvent heroVfxEditorPreviewImpact(
+            SolumVfxRecipe recipe, float x, float y, float z,
+            float directionX, float directionY, float directionZ) {
+        long revision = heroVfxApi.eventRevision();
+        String fixture = heroVfxPreviewFixtureId == null ? "UNKNOWN" : heroVfxPreviewFixtureId;
+        if (heroVfxEditorPreviewImpact == null
+                || heroVfxEditorPreviewImpactRevision != revision
+                || !fixture.equals(heroVfxEditorPreviewImpactFixture)
+                || Float.floatToIntBits(x) != Float.floatToIntBits(heroVfxEditorPreviewImpactX)
+                || Float.floatToIntBits(y) != Float.floatToIntBits(heroVfxEditorPreviewImpactY)
+                || Float.floatToIntBits(z) != Float.floatToIntBits(heroVfxEditorPreviewImpactZ)) {
+            heroVfxEditorPreviewImpact = new SolumVfxImpactEvent(
+                x, y, z, 0.0f, 1.0f, 0.0f,
+                directionX, directionY, directionZ,
+                directionX * recipe.speed, directionY * recipe.speed,
+                directionZ * recipe.speed, recipe.intensity,
+                "EDITOR_PREVIEW", fixture, recipe.previewSurface,
+                recipe.previewSurface.name(), "EDITOR_PREVIEW_" + recipe.previewSurface.name(),
+                System.nanoTime(), revision, SolumVfxImpactEvent.Authority.EDITOR_PREVIEW);
+            heroVfxEditorPreviewImpactRevision = revision;
+            heroVfxEditorPreviewImpactFixture = fixture;
+            heroVfxEditorPreviewImpactX = x;
+            heroVfxEditorPreviewImpactY = y;
+            heroVfxEditorPreviewImpactZ = z;
+        }
+        return heroVfxEditorPreviewImpact;
+    }
+
+    private void updateHeroVfxEditorMarker(float x, float y, float z) {
+        if (editorWorldMarkers == null || coliseumController == null) return;
+        boolean vfxRoomVisible = "LAB_VFX".equals(
+            coliseumController.readback().activeRoomId);
+        boolean visible = gameplayLabActive && !p63PlayModeActive
+            && (activeTab == WorkspaceTab.VFX || vfxRoomVisible);
+        boolean accepted = editorWorldMarkers.update("vfx.authoring.source",
+            SolumEditorWorldMarkerPresenter.Kind.VFX_SOURCE, x, y, z, visible);
+        heroVfxMarkerTruth = editorWorldMarkers.status();
+        if (!accepted && !heroVfxMarkerTruth.equals(heroVfxMarkerLastFailure)) {
+            heroVfxMarkerLastFailure = heroVfxMarkerTruth;
+            recordRuntimeCausalEvent("EDITOR_MARKER_FAILED",
+                "SolumEditorWorldMarkerPresenter", heroVfxMarkerTruth,
+                "owner=vfx.authoring.source;x=" + twoDecimal(x)
+                    + ";y=" + twoDecimal(y) + ";z=" + twoDecimal(z),
+                "ONE_EDITOR_ONLY_MARKER", heroVfxMarkerTruth,
+                "KEEP_RUNTIME_VFX_WITHOUT_EDITOR_MARKER");
+        }
+    }
+
+    private SolumVfxSpacePose heroVfxPoseForEntity(int entity, String ownerId, long eventRevision) {
+        if (modelViewer == null || entity == 0) {
+            return SolumVfxSpacePose.unavailable(
+                ownerId + "_g" + heroVfxAttachmentGeneration,
+                heroVfxAttachmentGeneration);
+        }
+        try {
+            TransformManager transforms = modelViewer.getEngine().getTransformManager();
+            int instance = transforms.getInstance(entity);
+            if (instance == 0) return SolumVfxSpacePose.unavailable(
+                ownerId + "_" + entity + "_g" + heroVfxAttachmentGeneration
+                    + "_transform_instance_missing", heroVfxAttachmentGeneration);
+            transforms.getWorldTransform(instance, heroVfxWorldScratch);
+            long poseRevision = 1469598103934665603L;
+            poseRevision = (poseRevision ^ heroVfxAttachmentGeneration) * 1099511628211L;
+            poseRevision = (poseRevision ^ entity) * 1099511628211L;
+            for (int index = 0; index < 16; index++) {
+                poseRevision = (poseRevision ^ Float.floatToIntBits(heroVfxWorldScratch[index]))
+                    * 1099511628211L;
+            }
+            return SolumVfxSpacePose.fromColumnMajor(ownerId + "_" + entity
+                    + "_g" + heroVfxAttachmentGeneration, poseRevision,
+                SolumVfxSpacePose.Availability.LIVE, heroVfxWorldScratch);
+        } catch (Throwable error) {
+            return SolumVfxSpacePose.unavailable(
+                ownerId + "_g" + heroVfxAttachmentGeneration + "_error_"
+                    + error.getClass().getSimpleName(), heroVfxAttachmentGeneration);
+        }
+    }
+
+    private void bindHeroVfxWorldEffectOwner() {
+        if (p63EnvironmentAdapter == null) return;
+        heroVfxWorldEffectInbox.attach(++heroVfxWorldOwnerGeneration);
+        p63EnvironmentAdapter.setVfxWorldEffectSink(heroVfxWorldEffectInbox);
+    }
+
+    private void detachHeroVfxAttachmentOwners(String reason) {
+        if (p63EnvironmentAdapter != null) {
+            p63EnvironmentAdapter.detachHeroVfxOwners(reason);
+        }
+        if (heroVfxAttachmentOwnersBound) {
+            heroVfxAttachmentGeneration++;
+            heroVfxAttachmentOwnersBound = false;
+        }
+        heroVfxAttachmentTruth = "DETACHED_" + reason;
+    }
+
+    private int heroVfxAttachmentEntity(SolumVfxRecipe.Attachment attachment) {
+        if (attachment == SolumVfxRecipe.Attachment.SELECTED_ENTITY) {
+            try {
+                if (!"none".equals(selectedRenderable)) {
+                    int selected = Integer.parseInt(selectedRenderable);
+                    if (selected != 0) return selected;
+                }
+            } catch (Throwable ignored) { }
+            return p63PlaySwordHandParentEntity != 0
+                ? p63PlaySwordHandParentEntity : p63PlayCharacterEntity;
+        }
+        if (attachment == SolumVfxRecipe.Attachment.CHARACTER_ROOT) {
+            return p63PlayCharacterEntity;
+        }
+        if (attachment == SolumVfxRecipe.Attachment.RIGHT_HAND) {
+            return p63PlaySwordHandParentEntity != 0
+                ? p63PlaySwordHandParentEntity : p63PlayCharacterEntity;
+        }
+        if (attachment == SolumVfxRecipe.Attachment.WEAPON) {
+            if (p63PlaySword.state() == SolumSwordEquipment.State.EQUIPPED
+                    && p63PlaySwordEntity != 0) return p63PlaySwordEntity;
+            if (p63PlayAxeActiveHand && p63PlayAxeEntity != 0) return p63PlayAxeEntity;
+            if (p63PlayRifleActiveHand && p63PlayRifleEntity != 0) return p63PlayRifleEntity;
+            return p63PlaySwordHandParentEntity;
+        }
+        return 0;
+    }
+
     private LinearLayout row() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -26761,6 +36576,7 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     private void buildP63PlayControlsOverlay(FrameLayout root) {
         p63PlayControlsOverlay = new FrameLayout(this);
+        p63PlayControlsOverlay.setTag("solum.play.controls");
         p63PlayControlsOverlay.setMotionEventSplittingEnabled(true);
         p63PlayControlsOverlay.setVisibility(View.GONE);
         p63PlayControlsOverlay.setClickable(false);
@@ -26779,15 +36595,50 @@ public class FilamentGlbPreviewActivity extends Activity {
         p63PlayControlsOverlay.addView(cameraTouchArea, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        Button back = button("Back");
+        // Play-in-editor stop control (UE: the toolbar Stop while PIE runs). Replaces the legacy
+        // English "Back" corner button the owner rejected; same tag and exit owner.
+        TextView back = new TextView(this);
         back.setTag("p63.play.back");
+        back.setText("\u25A0  Стоп");
+        back.setContentDescription("Остановить игру");
+        back.setTextColor(Color.rgb(238, 244, 245));
+        back.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        back.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        back.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable stopFill = new android.graphics.drawable.GradientDrawable();
+        stopFill.setColor(Color.argb(224, 22, 27, 31));
+        stopFill.setStroke(dp(1), Color.rgb(214, 86, 86));
+        stopFill.setCornerRadius(dp(22));
+        back.setBackground(stopFill);
         back.setOnClickListener(view -> {
             if (!tesseraDeviceProofBenchmark.isActive()) exitP63PlayMode();
         });
-        FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(88), dp(44));
-        backParams.gravity = Gravity.TOP | Gravity.END;
-        backParams.setMargins(dp(16), dp(24), dp(16), dp(16));
+        FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(112), dp(44));
+        backParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        backParams.setMargins(dp(16), dp(20), dp(16), dp(16));
         p63PlayControlsOverlay.addView(back, backParams);
+        TextView playBadge = new TextView(this);
+        playBadge.setTag("p63.play.badge");
+        playBadge.setText("ИГРА");
+        playBadge.setTextColor(Color.rgb(214, 86, 86));
+        playBadge.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
+        playBadge.setLetterSpacing(0.2f);
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        badgeParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        badgeParams.setMargins(0, dp(68), 0, 0);
+        p63PlayControlsOverlay.addView(playBadge, badgeParams);
+
+        p63PlayVfxButton = button("VFX · Play");
+        p63PlayVfxButton.setTag("p63.play.vfx.retrigger");
+        p63PlayVfxButton.setOnTouchListener((view, event) ->
+            trackP63PlayButtonPointer(event, "vfx"));
+        p63PlayVfxButton.setOnClickListener(view -> triggerHeroVfxFromPlay());
+        FrameLayout.LayoutParams vfxParams =
+            new FrameLayout.LayoutParams(dp(96), dp(44));
+        vfxParams.gravity = Gravity.TOP | Gravity.END;
+        vfxParams.setMargins(dp(16), dp(20), dp(16), dp(16));
+        p63PlayControlsOverlay.addView(p63PlayVfxButton, vfxParams);
 
         p63PlayJoystick = new FrameLayout(this);
         p63PlayJoystick.setTag("p63.play.joystick");
@@ -27080,6 +36931,14 @@ public class FilamentGlbPreviewActivity extends Activity {
         return shape;
     }
 
+    private void triggerHeroVfxFromPlay() {
+        if (!p63PlayModeActive || tesseraDeviceProofBenchmark.isActive()) return;
+        if (!requestHeroVfxRetrigger("play_mode")) return;
+        heroVfxFocusStatus = "PLAY_CAMERA_PRESERVED_TRIGGER_VISIBLE_NEAR_CHARACTER";
+        setLastAction("vfx_play_mode_retrigger_" + heroVfxApi.eventRevision());
+        updateHeroVfxUi();
+    }
+
     /** Records button ownership while returning false so Android Button click semantics remain. */
     private boolean trackP63PlayButtonPointer(MotionEvent event, String control) {
         if (event == null) return false;
@@ -27115,7 +36974,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void updateP63PlayDebugOverlay(long frameTimeNanos) {
-        if (!p63PlayModeActive || !p63PlayDebugVisible || p63PlayDebugView == null) {
+        if (optimizationBenchmarkSuppressHudWork || !p63PlayModeActive
+                || !p63PlayDebugVisible || p63PlayDebugView == null) {
             return;
         }
         if (p63PlayDebugLastUpdateNanos != 0L
@@ -27549,6 +37409,18 @@ public class FilamentGlbPreviewActivity extends Activity {
     private void enterP63PlayMode() {
         if (p63PlayModeActive || modelViewer == null || cameraManipulator == null
                 || surfaceView == null) return;
+        if (!cancelColiseumPointerCapture()) {
+            setLastAction("play_rejected_editor_preview_restore_failed");
+            return;
+        }
+        if (coliseumController != null && !coliseumController.setEditorMode(
+                SolumColiseumController.EditorMode.PLAY)) {
+            setLastAction("play_rejected_coliseum_mode_boundary_"
+                + coliseumController.readback().status);
+            return;
+        }
+        recordGate1CrashBreadcrumb("PLAY_START", "play_request_received",
+            "validate_character_heightfield_and_enter_play");
         try {
             if (p63PlayCharacterEntity == 0 || p63PlayHeightfield == null) {
                 throw new IllegalStateException(
@@ -27600,6 +37472,13 @@ public class FilamentGlbPreviewActivity extends Activity {
             p63LastCameraAction = "play_enter";
             p63PlayCollisionStatus =
                 "EXACT_MEADOW_TRIANGLE_HEIGHTFIELD_CAPSULE_ACTIVE";
+            if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()
+                    && !unifiedFieldRuntime.onWorldLifecycleTransition("play_enter")) {
+                unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+                unifiedFieldStatus = "FAIL_CLOSED_PLAY_ENTER_"
+                    + unifiedFieldRuntime.snapshot().toJson();
+            }
+            recordGate1FieldCorrectnessEvent("PLAY_ENTER_COMMITTED", false);
             setLastAction("p63_play_third_person_entered");
         } catch (Throwable error) {
             try {
@@ -27608,7 +37487,10 @@ public class FilamentGlbPreviewActivity extends Activity {
                 // Original owner remains the safest fallback.
             }
             p63PlayModeActive = false;
+            if (coliseumController != null) coliseumController.setEditorMode(
+                SolumColiseumController.EditorMode.EDIT);
             p63PlayCollisionStatus = "enter_failed_" + shortMessage(error);
+            recordGate1FieldCorrectnessEvent("PLAY_ENTER_REJECTED", false);
             setLastAction("p63_play_third_person_failed");
         }
         refreshUiNow();
@@ -27643,6 +37525,8 @@ public class FilamentGlbPreviewActivity extends Activity {
             applyP63CharacterTransform();
         }
         p63PlayModeActive = false;
+        if (coliseumController != null) coliseumController.setEditorMode(
+            SolumColiseumController.EditorMode.EDIT);
         p63PlayInputRouter.reset();
         p63PlayRunning = false;
         p63PlaySprintHeld = false;
@@ -27696,6 +37580,13 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
         p63CameraMode = "IDLE";
         p63LastCameraAction = "play_exit_restore_orbit";
+        if (unifiedFieldRuntime != null && unifiedFieldRuntime.prepared()
+                && !unifiedFieldRuntime.onWorldLifecycleTransition("play_exit")) {
+            unifiedFieldRequestedMode = SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            unifiedFieldStatus = "FAIL_CLOSED_PLAY_EXIT_"
+                + unifiedFieldRuntime.snapshot().toJson();
+        }
+        recordGate1FieldCorrectnessEvent("PLAY_EXIT_COMMITTED", false);
         setLastAction("p63_play_third_person_exited");
         refreshUiNow();
     }
@@ -28259,8 +38150,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         float resolved = candidateX;
         float bottom = p63PlayDeerY - SolumDeerMountState.CAPSULE_HALF_HEIGHT_METERS;
         float top = p63PlayDeerY + SolumDeerMountState.CAPSULE_HALF_HEIGHT_METERS;
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (!p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)) continue;
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (!p63PhysicalObstacleActive(obstacle)) continue;
             float next = obstacle.resolveSideX(
                 previousX, resolved, fixedZ,
                 SolumDeerMountState.CAPSULE_RADIUS_METERS, bottom, top);
@@ -28275,8 +38166,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         float resolved = candidateZ;
         float bottom = p63PlayDeerY - SolumDeerMountState.CAPSULE_HALF_HEIGHT_METERS;
         float top = p63PlayDeerY + SolumDeerMountState.CAPSULE_HALF_HEIGHT_METERS;
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (!p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)) continue;
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (!p63PhysicalObstacleActive(obstacle)) continue;
             float next = obstacle.resolveSideZ(
                 previousZ, resolved, fixedX,
                 SolumDeerMountState.CAPSULE_RADIUS_METERS, bottom, top);
@@ -28289,8 +38180,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     private float p63MountGroundHeight(float x, float z) {
         float height = p63PlayHeightfield.sampleTriangleHeight(x, z);
         float bottom = p63PlayDeerY - SolumDeerMountState.CAPSULE_HALF_HEIGHT_METERS;
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (p63PhysicalObstacleActive(obstacle)
                     && obstacle.supports(x, z, bottom)) {
                 height = Math.max(height, obstacle.maxY);
             }
@@ -28675,8 +38566,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         float resolved = candidateX;
         float capsuleBottom = p63PlayCapsuleBottom();
         float capsuleTop = p63PlayCapsuleTop();
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (!p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)) continue;
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (!p63PhysicalObstacleActive(obstacle)) continue;
             float next = obstacle.resolveSideX(
                 previousX, resolved, fixedZ, p63PlayCapsuleRadius(),
                 capsuleBottom, capsuleTop);
@@ -28692,8 +38583,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         float resolved = candidateZ;
         float capsuleBottom = p63PlayCapsuleBottom();
         float capsuleTop = p63PlayCapsuleTop();
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (!p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)) continue;
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (!p63PhysicalObstacleActive(obstacle)) continue;
             float next = obstacle.resolveSideZ(
                 previousZ, resolved, fixedX, p63PlayCapsuleRadius(),
                 capsuleBottom, capsuleTop);
@@ -28706,8 +38597,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     private float p63PlayGroundHeight(float x, float z) {
         float height = p63PlayHeightfield.sampleTriangleHeight(x, z);
         float capsuleBottom = p63PlayCapsuleBottom();
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (p63PhysicalObstacleActive(obstacle)
                     && obstacle.supports(x, z, capsuleBottom)) {
                 height = Math.max(height, obstacle.maxY);
             }
@@ -28717,13 +38608,27 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     private SolumTraversalObstacle p63PlaySupportObstacle(float x, float z) {
         float capsuleBottom = p63PlayCapsuleBottom();
-        for (SolumTraversalObstacle obstacle : P63_TRAVERSAL_OBSTACLES) {
-            if (p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName)
+        for (SolumTraversalObstacle obstacle : p63PhysicalCollisionObstacles()) {
+            if (p63PhysicalObstacleActive(obstacle)
                     && obstacle.supports(x, z, capsuleBottom)) {
                 return obstacle;
             }
         }
         return null;
+    }
+
+    private SolumTraversalObstacle[] p63PhysicalCollisionObstacles() {
+        if (!gameplayLabActive) return P63_TRAVERSAL_OBSTACLES;
+        refreshColiseumCollisionTruth();
+        return coliseumController == null
+            ? new SolumTraversalObstacle[0]
+            : coliseumCollisionObstacles;
+    }
+
+    private boolean p63PhysicalObstacleActive(SolumTraversalObstacle obstacle) {
+        return gameplayLabActive && (obstacle.family.equals("GAMEPLAY_LAB_SOLID")
+                || obstacle.family.equals("COLISEUM_SOLID"))
+            || p63PlayTraversalObstacleEntities.containsKey(obstacle.nodeName);
     }
 
     private boolean p63PlayHasPhysicalGroundContact() {
@@ -29111,6 +39016,7 @@ public class FilamentGlbPreviewActivity extends Activity {
                 p63PlayAxeEntity, p63PlayAxe, "AXE".equals(requested));
             applyP63SocketEquipment(
                 p63PlayRifleEntity, p63PlayRifle, "RIFLE".equals(requested));
+            applyP63EquipmentRenderSelection(requested);
             p63PlayAxeActiveHand = "AXE".equals(requested);
             p63PlayRifleActiveHand = "RIFLE".equals(requested);
             SolumActiveHandWeaponInvariant.validate(
@@ -29134,12 +39040,15 @@ public class FilamentGlbPreviewActivity extends Activity {
                 applyP63SwordAttachment();
                 applyP63SocketEquipment(p63PlayAxeEntity, p63PlayAxe, false);
                 applyP63SocketEquipment(p63PlayRifleEntity, p63PlayRifle, false);
+                applyP63EquipmentRenderSelection("UNARMED");
                 p63PlayAxeActiveHand = false;
                 p63PlayRifleActiveHand = false;
                 p63PlayEquipmentSelection = "UNARMED";
                 SolumActiveHandWeaponInvariant.validate(
                     "UNARMED", false, false, false);
             } catch (Throwable failClosedError) {
+                failClosedHideP63EquipmentRenderables(
+                    "selection_fail_closed_" + shortMessage(failClosedError));
                 p63PlayEquipmentSelection = "UNARMED";
                 p63PlayAxeActiveHand = false;
                 p63PlayRifleActiveHand = false;
@@ -29173,6 +39082,79 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
         manager.setParent(instance, parentInstance);
         manager.setTransform(instance, equipment.localTransform(active));
+    }
+
+    /** Cardinal-style equipment executor: exactly one selected visual path, never all three. */
+    private void applyP63EquipmentRenderSelection(String selection) {
+        if (!("UNARMED".equals(selection) || "SWORD".equals(selection)
+                || "AXE".equals(selection) || "RIFLE".equals(selection))) {
+            throw new IllegalArgumentException(
+                "equipment_render_selection_unknown_" + selection);
+        }
+        if (!p63EquipmentRenderablesBound()) {
+            failClosedHideP63EquipmentRenderables(
+                "equipment_render_entities_not_bound_" + selection);
+            throw new IllegalStateException("equipment_render_entities_not_bound");
+        }
+        boolean swordVisible = "SWORD".equals(selection);
+        boolean axeVisible = "AXE".equals(selection);
+        boolean rifleVisible = "RIFLE".equals(selection);
+        setP63EquipmentRenderableVisible(p63PlaySwordEntity, swordVisible);
+        setP63EquipmentRenderableVisible(p63PlayAxeHandleRenderableEntity, axeVisible);
+        setP63EquipmentRenderableVisible(p63PlayAxeBladeRenderableEntity, axeVisible);
+        setP63EquipmentRenderableVisible(p63PlayRifleRenderableEntity, rifleVisible);
+        p63PlayVisibleEquipmentRenderables = swordVisible ? 1 : axeVisible ? 2
+            : rifleVisible ? 1 : 0;
+        p63PlayEquipmentRenderStatus = "OWNER=EQUIPMENT_SELECTION"
+            + "|REASON_CODE=SINGLE_RENDER_PATH"
+            + "|INPUT_STATE=" + selection
+            + "|EXPECTED=ONLY_SELECTED_WEAPON_VISIBLE"
+            + "|ACTUAL_VISIBLE_RENDERABLES=" + p63PlayVisibleEquipmentRenderables
+            + "|ACTION_TAKEN=SCENE_MEMBERSHIP_APPLIED";
+    }
+
+    private boolean p63EquipmentRenderablesBound() {
+        if (modelViewer == null || modelViewer.getScene() == null) return false;
+        com.google.android.filament.RenderableManager renderables =
+            modelViewer.getEngine().getRenderableManager();
+        return p63PlaySwordEntity != 0
+            && p63PlayAxeHandleRenderableEntity != 0
+            && p63PlayAxeBladeRenderableEntity != 0
+            && p63PlayRifleRenderableEntity != 0
+            && renderables.getInstance(p63PlaySwordEntity) != 0
+            && renderables.getInstance(p63PlayAxeHandleRenderableEntity) != 0
+            && renderables.getInstance(p63PlayAxeBladeRenderableEntity) != 0
+            && renderables.getInstance(p63PlayRifleRenderableEntity) != 0;
+    }
+
+    private void setP63EquipmentRenderableVisible(int entity, boolean visible) {
+        if (visible) modelViewer.getScene().addEntity(entity);
+        else modelViewer.getScene().removeEntity(entity);
+    }
+
+    private void failClosedHideP63EquipmentRenderables(String reason) {
+        try {
+            if (modelViewer != null && modelViewer.getScene() != null) {
+                int[] entities = {
+                    p63PlaySwordEntity,
+                    p63PlayAxeHandleRenderableEntity,
+                    p63PlayAxeBladeRenderableEntity,
+                    p63PlayRifleRenderableEntity
+                };
+                for (int entity : entities) {
+                    if (entity != 0) modelViewer.getScene().removeEntity(entity);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Error reporting must not become the crash owner.
+        }
+        p63PlayVisibleEquipmentRenderables = 0;
+        p63PlayEquipmentRenderStatus = "OWNER=EQUIPMENT_SELECTION"
+            + "|REASON_CODE=" + reason
+            + "|INPUT_STATE=" + p63PlayEquipmentSelection
+            + "|EXPECTED=SAFE_SINGLE_RENDER_PATH"
+            + "|ACTUAL=RENDER_BINDING_UNAVAILABLE"
+            + "|ACTION_TAKEN=FAIL_CLOSED_HIDE_KNOWN_EQUIPMENT";
     }
 
     private void setP63PlayEquipmentRadialVisible(boolean visible) {
@@ -29717,6 +39699,7 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private void bindP63ProjectCharacter() {
+        detachHeroVfxAttachmentOwners("character_rebind");
         releaseP63LocomotionAudio();
         p63PlayCharacterEntity = 0;
         p63PlaySwordEntity = 0;
@@ -29724,11 +39707,16 @@ public class FilamentGlbPreviewActivity extends Activity {
         p63PlaySwordSheathParentEntity = 0;
         p63PlayWeaponRParentEntity = 0;
         p63PlayAxeEntity = 0;
+        p63PlayAxeHandleRenderableEntity = 0;
+        p63PlayAxeBladeRenderableEntity = 0;
         p63PlayRifleEntity = 0;
+        p63PlayRifleRenderableEntity = 0;
         p63PlayAxeActiveHand = false;
         p63PlayRifleActiveHand = false;
         p63PlayEquipmentSelection = "UNARMED";
         p63PlayAdditionalEquipmentStatus = "not_project_scene";
+        p63PlayEquipmentRenderStatus = "not_project_scene";
+        p63PlayVisibleEquipmentRenderables = 0;
         p63PlaySword.reset();
         p63PlaySwordAction.reset();
         p63PlayRifleAction.reset();
@@ -29807,7 +39795,7 @@ public class FilamentGlbPreviewActivity extends Activity {
             p63EnvironmentAdapter.setVfxSceneQuery(null);
         }
         if (modelViewer == null || modelViewer.getAsset() == null
-                || p63SceneMode != SolumProjectScenePolicy.Mode.PROJECT_DEMO) {
+                || gameplayLabPrimaryStage || p63SceneMode != SolumProjectScenePolicy.Mode.PROJECT_DEMO) {
             return;
         }
         try {
@@ -29846,6 +39834,8 @@ public class FilamentGlbPreviewActivity extends Activity {
             if (p63PlayCharacterEntity == 0) {
                 throw new IllegalStateException("character_root_entity_missing");
             }
+            recordGate1CrashBreadcrumb("ACTOR_SPAWN",
+                "existing_stage_actor_bound", "bind_character_runtime_owners");
             p63PlaySwordEntity = modelViewer.getAsset().getFirstEntityByName(
                 P63_SWORD_ROOT_NAME);
             p63PlaySwordHandParentEntity = modelViewer.getAsset()
@@ -29860,18 +39850,25 @@ public class FilamentGlbPreviewActivity extends Activity {
                 .getFirstEntityByName(SolumSocketEquipment.WEAPON_R_BONE);
             p63PlayAxeEntity = modelViewer.getAsset().getFirstEntityByName(
                 SolumSocketEquipment.AXE_ROOT);
+            p63PlayAxeHandleRenderableEntity = modelViewer.getAsset().getFirstEntityByName(
+                SolumSocketEquipment.AXE_HANDLE_RENDERABLE);
+            p63PlayAxeBladeRenderableEntity = modelViewer.getAsset().getFirstEntityByName(
+                SolumSocketEquipment.AXE_BLADE_RENDERABLE);
             p63PlayRifleEntity = modelViewer.getAsset().getFirstEntityByName(
                 SolumSocketEquipment.RIFLE_ROOT);
+            p63PlayRifleRenderableEntity = modelViewer.getAsset().getFirstEntityByName(
+                SolumSocketEquipment.RIFLE_RENDERABLE);
             if (!p63AdditionalEquipmentBound()) {
                 throw new IllegalStateException(
                     "additional_equipment_socket_entities_missing");
             }
             applyP63SocketEquipment(p63PlayAxeEntity, p63PlayAxe, false);
             applyP63SocketEquipment(p63PlayRifleEntity, p63PlayRifle, false);
+            applyP63EquipmentRenderSelection("UNARMED");
             SolumActiveHandWeaponInvariant.validate(
                 "UNARMED", false, p63PlayAxeActiveHand, p63PlayRifleActiveHand);
             p63PlayAdditionalEquipmentStatus =
-                "VERIFIED_AXE_RIFLE_INACTIVE_EXACT_SOCKETS_BOUND";
+                "VERIFIED_EQUIPMENT_SINGLE_RENDER_PATH_UNARMED";
             p63PlayDeerEntity = modelViewer.getAsset().getFirstEntityByName(
                 P63_DEER_ROOT_NAME);
             p63PlayDeerRootBoneEntity = modelViewer.getAsset().getFirstEntityByName(
@@ -30037,19 +40034,26 @@ public class FilamentGlbPreviewActivity extends Activity {
             applyP63CharacterTransform();
             p63PlayCharacterStatus =
                 "VERIFIED_QUINN_261840V_87280T_161B_LOCOMOTION_L14_GEAR_DEER_CAR_SWIM_BOUND";
+            heroVfxAttachmentGeneration++;
+            heroVfxAttachmentOwnersBound = true;
             initializeP63LocomotionAudio();
             if (p63EnvironmentAdapter != null) {
                 p63EnvironmentAdapter.setVfxSceneQuery(
                     new SolumLandscapeVfxSceneQuery(p63PlayHeightfield));
             }
         } catch (Throwable error) {
+            failClosedHideP63EquipmentRenderables(
+                "bind_failed_" + shortMessage(error));
             p63PlayCharacterEntity = 0;
             p63PlaySwordEntity = 0;
             p63PlaySwordHandParentEntity = 0;
             p63PlaySwordSheathParentEntity = 0;
             p63PlayWeaponRParentEntity = 0;
             p63PlayAxeEntity = 0;
+            p63PlayAxeHandleRenderableEntity = 0;
+            p63PlayAxeBladeRenderableEntity = 0;
             p63PlayRifleEntity = 0;
+            p63PlayRifleRenderableEntity = 0;
             p63PlayAxeActiveHand = false;
             p63PlayRifleActiveHand = false;
             p63PlaySwordStatus = "bind_failed_" + shortMessage(error);
@@ -30934,10 +40938,21 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     private void handleP63CameraTouch(MotionEvent event) {
         if (event == null || cameraManipulator == null || surfaceView == null) return;
+        // A gesture captured before entering Play never becomes a gameplay look gesture.
+        if (coliseumGestureDrain && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) coliseumGestureDrain = false;
+            return;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            coliseumGestureDrain = false;
+            p63PickInputRevision++;
+        }
         if (p63PlayModeActive) {
             handleP63PlayLookTouch(event);
             return;
         }
+        if (handleColiseumGizmoTouch(event)) return;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             invalidateP63SunLensFlareVisibility("camera_gesture_begin_fail_closed");
@@ -30959,6 +40974,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         if (action == MotionEvent.ACTION_MOVE) {
             if (event.getPointerCount() == 1 && p63CameraGestureState.getMode() == SolumCameraGestureState.Mode.ORBIT) {
                 p63CameraGestureState.updatePrimary(event.getX(), event.getY());
+                // A tap (including sub-slop touch jitter) is selection, not a camera write.
+                if (p63CameraGestureState.isTapCandidate()) return;
                 cameraManipulator.grabUpdate(Math.round(event.getX()), manipulatorY(event.getY()));
                 p63CameraMode = "ORBIT"; p63LastCameraAction = "orbit_update";
                 syncP63CameraMetadata();
@@ -30970,11 +40987,21 @@ public class FilamentGlbPreviewActivity extends Activity {
                 float midpointY = p63CameraGestureState.midpointY(event.getY(0), event.getY(1));
                 if (mode == SolumCameraGestureState.Mode.PAN) {
                     if (previousMode != SolumCameraGestureState.Mode.PAN) beginP63ManipulatorGrab(midpointX, midpointY, true);
+                    cameraManipulator.getLookAt(p63CameraEyeScratch, p63CameraTargetScratch, p63CameraUpScratch);
+                    float oldEyeX = p63CameraEyeScratch[0];
+                    float oldEyeY = p63CameraEyeScratch[1];
+                    float oldEyeZ = p63CameraEyeScratch[2];
                     cameraManipulator.grabUpdate(Math.round(midpointX), manipulatorY(midpointY));
+                    cameraManipulator.getLookAt(p63CameraEyeScratch, p63CameraTargetScratch, p63CameraUpScratch);
+                    // Native pan translates its pivot and eye equally; getLookAt target is NOT pivot.
+                    cameraTargetX += p63CameraEyeScratch[0] - oldEyeX;
+                    cameraTargetY += p63CameraEyeScratch[1] - oldEyeY;
+                    cameraTargetZ += p63CameraEyeScratch[2] - oldEyeZ;
                     p63CameraMode = "PAN"; p63LastCameraAction = "pan_update";
                     syncP63CameraMetadata();
                 } else if (mode == SolumCameraGestureState.Mode.PINCH) {
-                    float scroll = p63CameraGestureState.consumePinchDelta() * 0.10f;
+                    float scroll = p63CameraGestureState.consumePinchDelta()
+                        * 0.10f * P63_EDITOR_ZOOM_INPUT_MULTIPLIER;
                     cameraManipulator.scroll(Math.round(midpointX), manipulatorY(midpointY), scroll);
                     p63CameraMode = "PINCH"; p63LastCameraAction = "pinch_distance_only";
                     syncP63CameraMetadata();
@@ -30994,21 +41021,10 @@ public class FilamentGlbPreviewActivity extends Activity {
             endP63ManipulatorGrab();
             p63CameraGestureState.end();
             p63CameraMode = "IDLE";
-            applyP63CameraBoundsAtGestureEnd();
             if (tap) {
-                long now = System.currentTimeMillis();
-                float dx = event.getX() - p63LastTapX;
-                float dy = event.getY() - p63LastTapY;
-                if (now - p63LastTapTimeMs <= 350L && dx * dx + dy * dy <= 48.0f * 48.0f) {
-                    resetCameraControls();
-                    p63LastCameraAction = "double_tap_reset";
-                    p63LastTapTimeMs = 0L;
-                } else {
-                    requestPick(event);
-                    p63LastTapTimeMs = now; p63LastTapX = event.getX(); p63LastTapY = event.getY();
-                    p63LastCameraAction = "tap_pick";
-                }
-            }
+                requestPick(event);
+                p63LastCameraAction = "tap_pick_camera_unchanged";
+            } else applyP63CameraBoundsAtGestureEnd();
             return;
         }
         if (action == MotionEvent.ACTION_CANCEL) {
@@ -31016,6 +41032,312 @@ public class FilamentGlbPreviewActivity extends Activity {
             p63CameraGestureState.end();
             p63CameraMode = "IDLE"; p63LastCameraAction = "gesture_cancel";
             applyP63CameraBoundsAtGestureEnd();
+        }
+    }
+
+    /** Selected-only touch adapter. Canonical transform mutation remains in the controller. */
+    private boolean handleColiseumGizmoTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (coliseumGestureDrain) {
+            if (action == MotionEvent.ACTION_DOWN) coliseumGestureDrain = false;
+            else {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                    coliseumGestureDrain = false;
+                return true;
+            }
+        }
+        boolean qtSceneInput=qtEditorOverlay!=null&&qtEditorOverlay.isVisible();
+        boolean eligible = gameplayLabActive && coliseumController != null
+                && (qtSceneInput||activeTab == WorkspaceTab.EDITOR && !panelCollapsed)
+                && coliseumController.editorMode()
+                    == SolumColiseumController.EditorMode.EDIT
+                && coliseumController.selectedFixture() != null;
+        if (coliseumGizmoDragging && !eligible) {
+            cancelColiseumPointerCapture();
+            return true;
+        }
+        if (!gameplayLabActive || coliseumController == null
+                || !qtSceneInput&&(activeTab != WorkspaceTab.EDITOR || panelCollapsed)
+                || coliseumController.editorMode()
+                    != SolumColiseumController.EditorMode.EDIT
+                || coliseumController.selectedFixture() == null) return false;
+        if (action == MotionEvent.ACTION_DOWN) {
+            SolumEditorGizmoHitTest.Hit gizmoHit = coliseumGizmoHit(
+                event.getX(), event.getY());
+            if (gizmoHit == null) return false;
+            long projectionSignature = coliseumGizmoProjectionSignature();
+            if (projectionSignature == 0L) {
+                recordRuntimeCausalEvent("GIZMO_DRAG_REJECTED", "FilamentCamera",
+                    "PROJECTION_SIGNATURE_UNAVAILABLE", "action=ACTION_DOWN",
+                    "STABLE_CAMERA_AND_VIEWPORT", "INVALID",
+                    "KEEP_SOURCE_TRANSFORM_RELEASE_POINTER");
+                return true;
+            }
+            SolumColiseumController.Axis touchedAxis =
+                SolumColiseumController.Axis.values()[gizmoHit.axisIndex];
+            coliseumController.setAxis(touchedAxis);
+            int pointer = event.getPointerId(event.getActionIndex());
+            if (!p63PlayInputRouter.claimGizmo(pointer, event.getX(), event.getY())) return false;
+            if (!coliseumController.beginDrag(nextColiseumTransformRequestId("gizmo"),
+                    coliseumController.readback().revision)) {
+                recordRuntimeCausalEvent("GIZMO_DRAG_REJECTED",
+                    "SolumColiseumController", "BEGIN_DRAG_REJECTED",
+                    "fixture=" + coliseumController.selectedFixture().id,
+                    "CANONICAL_PREVIEW_TRANSACTION", coliseumController.readback().status,
+                    "RELEASE_POINTER_KEEP_TRANSFORM");
+                p63PlayInputRouter.release(pointer, SolumMobileInputRouter.Owner.GIZMO);
+                coliseumGestureDrain = true;
+                return true;
+            }
+            coliseumGizmoPointerId = pointer;
+            coliseumGizmoDragging = true;
+            coliseumGizmoDragStartX = event.getX();
+            coliseumGizmoDragStartY = event.getY();
+            // MOVE/SCALE use the projected arrow direction. ROTATE returns the signed tangent
+            // of the visible projected ring, so a camera-facing axis never collapses to a
+            // non-interactive point.
+            coliseumGizmoDragAxisScreenX = gizmoHit.directionX;
+            coliseumGizmoDragAxisScreenY = gizmoHit.directionY;
+            coliseumGizmoProjectionSignature = projectionSignature;
+            recordRuntimeCausalEvent("GIZMO_DRAG_BEGIN", "SolumColiseumController",
+                "CANONICAL_PREVIEW_STARTED",
+                "fixture=" + coliseumController.selectedFixture().id
+                    + ";axis=" + coliseumController.axis().name()
+                    + ";mode=" + coliseumController.gizmoMode().name()
+                    + ";hitDistancePx=" + twoDecimal(gizmoHit.distancePixels),
+                "ONE_PREVIEW_TRANSACTION", "PREVIEW_ACTIVE",
+                "APPLY_POINTER_DELTAS_WITHOUT_HISTORY_SPAM");
+            return true;
+        }
+        if (!coliseumGizmoDragging) return false;
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            recordRuntimeCausalEvent("GIZMO_DRAG_CANCELLED", "SolumMobileInputRouter",
+                "SECOND_POINTER_DURING_PREVIEW", "pointerCount=" + event.getPointerCount(),
+                "ONE_STABLE_POINTER", "MULTI_POINTER", "RESTORE_SOURCE_TRANSFORM");
+            cancelColiseumPointerCapture();
+            return true;
+        }
+        long currentProjectionSignature = coliseumGizmoProjectionSignature();
+        if (currentProjectionSignature == 0L
+                || currentProjectionSignature != coliseumGizmoProjectionSignature) {
+            recordRuntimeCausalEvent("GIZMO_DRAG_CANCELLED", "FilamentCamera",
+                currentProjectionSignature == 0L
+                    ? "PROJECTION_SIGNATURE_LOST" : "PROJECTION_CHANGED_DURING_PREVIEW",
+                "begin=" + coliseumGizmoProjectionSignature
+                    + ";current=" + currentProjectionSignature,
+                "UNCHANGED_CAMERA_VIEWPORT_DURING_DRAG", "STALE_PROJECTION",
+                "RESTORE_SOURCE_TRANSFORM");
+            cancelColiseumPointerCapture();
+            return true;
+        }
+        int pointerIndex = event.findPointerIndex(coliseumGizmoPointerId);
+        if (pointerIndex < 0 || action == MotionEvent.ACTION_CANCEL
+                || action == MotionEvent.ACTION_POINTER_UP
+                    && event.getPointerId(event.getActionIndex()) == coliseumGizmoPointerId) {
+            cancelColiseumPointerCapture();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            float dx = event.getX(pointerIndex) - coliseumGizmoDragStartX;
+            float dy = event.getY(pointerIndex) - coliseumGizmoDragStartY;
+            // Project pointer motion onto the arrow or signed ring tangent selected at DOWN.
+            float pixels = dx * coliseumGizmoDragAxisScreenX
+                + dy * coliseumGizmoDragAxisScreenY;
+            float delta;
+            if (coliseumController.gizmoMode() == SolumColiseumController.GizmoMode.ROTATE) {
+                delta = pixels * 0.35f;
+            } else if (coliseumController.gizmoMode()
+                    == SolumColiseumController.GizmoMode.SCALE) {
+                delta = pixels * 0.01f;
+            } else {
+                float reference = Math.max(1.0f, cameraDistance);
+                delta = pixels * reference
+                    / Math.max(320.0f, Math.min(surfaceView.getWidth(), surfaceView.getHeight()))
+                    * 1.5f;
+            }
+            coliseumController.drag(delta);
+            refreshColiseumCollisionTruth();
+            updateColiseumEditorUi();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP) {
+                if (!coliseumController.commitDrag()) {
+                    recordRuntimeCausalEvent("GIZMO_DRAG_REJECTED",
+                        "SolumColiseumController", "COMMIT_REJECTED",
+                        "pointer=" + coliseumGizmoPointerId,
+                        "ONE_ATOMIC_TRANSFORM_COMMIT", coliseumController.readback().status,
+                        "CANCEL_PREVIEW_RESTORE_SOURCE_TRANSFORM");
+                    cancelColiseumPointerCapture();
+                    return true;
+                }
+            }
+            else coliseumController.cancelDrag();
+            recordRuntimeCausalEvent(action == MotionEvent.ACTION_UP
+                    ? "GIZMO_DRAG_COMMITTED" : "GIZMO_DRAG_CANCELLED",
+                "SolumColiseumController",
+                action == MotionEvent.ACTION_UP ? "COMMIT_ACCEPTED" : "INPUT_CANCELLED",
+                "pointer=" + coliseumGizmoPointerId,
+                "ONE_ATOMIC_TRANSFORM_COMMIT_OR_EXACT_RESTORE",
+                coliseumController.readback().status, "RELEASE_POINTER_OWNER");
+            coliseumGizmoDragging = false;
+            coliseumGizmoDragAxisScreenX = 1.0f;
+            coliseumGizmoDragAxisScreenY = 0.0f;
+            coliseumGizmoProjectionSignature = 0L;
+            p63PlayInputRouter.release(coliseumGizmoPointerId, SolumMobileInputRouter.Owner.GIZMO);
+            coliseumGizmoPointerId = -1;
+            refreshColiseumCollisionTruth();
+            updateColiseumEditorUi();
+            return true;
+        }
+        return true;
+    }
+
+    private boolean cancelColiseumPointerCapture() {
+        if (!coliseumGizmoDragging && (coliseumController == null
+                || !coliseumController.hasActivePreview())) return true;
+        if (coliseumController != null && coliseumController.hasActivePreview()
+                && !coliseumController.cancelDrag()) {
+            recordRuntimeCausalEvent("GIZMO_RESTORE_FAILED", "SolumColiseumController",
+                "PREVIEW_CANCEL_REJECTED", "pointer=" + coliseumGizmoPointerId,
+                "EXACT_SOURCE_TRANSFORM_RESTORE", coliseumController.readback().status,
+                "RETAIN_CAPTURE_FOR_BOUNDED_RETRY");
+            setLastAction("editor_capture_restore_failed_retained_for_retry");
+            return false;
+        }
+        p63PlayInputRouter.release(coliseumGizmoPointerId, SolumMobileInputRouter.Owner.GIZMO);
+        coliseumGizmoPointerId = -1;
+        coliseumGizmoDragging = false;
+        coliseumGizmoDragAxisScreenX = 1.0f;
+        coliseumGizmoDragAxisScreenY = 0.0f;
+        coliseumGizmoProjectionSignature = 0L;
+        coliseumGestureDrain = true;
+        refreshColiseumCollisionTruth();
+        updateColiseumEditorUi();
+        return true;
+    }
+
+    private SolumEditorGizmoHitTest.Hit coliseumGizmoHit(float touchX, float touchY) {
+        if (modelViewer == null || surfaceView == null) return null;
+        SolumColiseumController.Fixture fixture = coliseumController.selectedFixture();
+        if (fixture == null) return null;
+        SolumColiseumController.Transform world = coliseumController.worldTransform(fixture);
+        if (world == null) return null;
+        float[] origin = projectColiseumWorldPoint(world.x, world.y, world.z);
+        if (origin == null) return null;
+        float length = Math.max(1.2f, Math.min(5.0f,
+            Math.max(fixture.module.halfX * world.scaleX,
+                Math.max(fixture.module.halfY * world.scaleY,
+                    fixture.module.halfZ * world.scaleZ)) * 1.75f));
+        if (coliseumController.gizmoMode()
+                == SolumColiseumController.GizmoMode.ROTATE) {
+            return coliseumRotationGizmoHit(touchX, touchY, world, length);
+        }
+        float[] endpoints = new float[6];
+        for (int axis = 0; axis < 3; axis++) {
+            float[] direction = coliseumWorldAxisDirection(world, axis);
+            float[] endpoint = projectColiseumWorldPoint(
+                world.x + direction[0] * length,
+                world.y + direction[1] * length,
+                world.z + direction[2] * length);
+            endpoints[axis * 2] = endpoint == null ? Float.NaN : endpoint[0];
+            endpoints[axis * 2 + 1] = endpoint == null ? Float.NaN : endpoint[1];
+        }
+        return SolumEditorGizmoHitTest.closest(touchX, touchY,
+            origin[0], origin[1], endpoints, dp(30));
+    }
+
+    private SolumEditorGizmoHitTest.Hit coliseumRotationGizmoHit(float touchX, float touchY,
+            SolumColiseumController.Transform world, float axisLength) {
+        int pointsPerRing = SolumEditorGizmoHitTest.ROTATION_RING_POINTS;
+        float[] projectedRings = new float[3 * pointsPerRing * 2];
+        float radius = axisLength * SolumEditorGizmoHitTest.ROTATION_RING_RADIUS_SCALE;
+        for (int axis = 0; axis < 3; axis++) {
+            // Positive bases: YxZ=X, ZxX=Y, XxY=Z.
+            float[] basisA = coliseumWorldAxisDirection(world, (axis + 1) % 3);
+            float[] basisB = coliseumWorldAxisDirection(world, (axis + 2) % 3);
+            int base = axis * pointsPerRing * 2;
+            for (int point = 0; point < pointsPerRing; point++) {
+                double angle = Math.PI * 2.0 * point
+                    / SolumEditorGizmoHitTest.ROTATION_RING_SEGMENTS;
+                float cosine = (float)Math.cos(angle);
+                float sine = (float)Math.sin(angle);
+                float[] projected = projectColiseumWorldPoint(
+                    world.x + radius * (basisA[0] * cosine + basisB[0] * sine),
+                    world.y + radius * (basisA[1] * cosine + basisB[1] * sine),
+                    world.z + radius * (basisA[2] * cosine + basisB[2] * sine));
+                projectedRings[base + point * 2] = projected == null
+                    ? Float.NaN : projected[0];
+                projectedRings[base + point * 2 + 1] = projected == null
+                    ? Float.NaN : projected[1];
+            }
+        }
+        return SolumEditorGizmoHitTest.closestRotationRing(touchX, touchY,
+            projectedRings, pointsPerRing, dp(30));
+    }
+
+    private float[] coliseumWorldAxisDirection(
+            SolumColiseumController.Transform world, int axis) {
+        float[] direction = {axis == 0 ? 1.0f : 0.0f, axis == 1 ? 1.0f : 0.0f,
+            axis == 2 ? 1.0f : 0.0f, 0.0f};
+        if (coliseumController.transformSpace()
+                != SolumColiseumController.TransformSpace.LOCAL) {
+            return new float[] {direction[0], direction[1], direction[2]};
+        }
+        float[] rotation = new float[16];
+        Matrix.setIdentityM(rotation, 0);
+        Matrix.rotateM(rotation, 0, world.rotationZ, 0, 0, 1);
+        Matrix.rotateM(rotation, 0, world.rotationY, 0, 1, 0);
+        Matrix.rotateM(rotation, 0, world.rotationX, 1, 0, 0);
+        float[] transformed = new float[4];
+        Matrix.multiplyMV(transformed, 0, rotation, 0, direction, 0);
+        return new float[] {transformed[0], transformed[1], transformed[2]};
+    }
+
+    private float[] projectColiseumWorldPoint(float worldX, float worldY, float worldZ) {
+        double[] view = new double[16];
+        double[] projection = new double[16];
+        modelViewer.getCamera().getViewMatrix(view);
+        modelViewer.getCamera().getProjectionMatrix(projection);
+        double ex = view[0] * worldX + view[4] * worldY + view[8] * worldZ + view[12];
+        double ey = view[1] * worldX + view[5] * worldY + view[9] * worldZ + view[13];
+        double ez = view[2] * worldX + view[6] * worldY + view[10] * worldZ + view[14];
+        double ew = view[3] * worldX + view[7] * worldY + view[11] * worldZ + view[15];
+        double cx = projection[0] * ex + projection[4] * ey
+            + projection[8] * ez + projection[12] * ew;
+        double cy = projection[1] * ex + projection[5] * ey
+            + projection[9] * ez + projection[13] * ew;
+        double cw = projection[3] * ex + projection[7] * ey
+            + projection[11] * ez + projection[15] * ew;
+        if (!(cw > 0.00001) || !Double.isFinite(cx) || !Double.isFinite(cy)) return null;
+        float screenX = (float)((cx / cw * 0.5 + 0.5) * surfaceView.getWidth());
+        float screenY = (float)((0.5 - cy / cw * 0.5) * surfaceView.getHeight());
+        return Float.isFinite(screenX) && Float.isFinite(screenY)
+            ? new float[] {screenX, screenY} : null;
+    }
+
+    private long coliseumGizmoProjectionSignature() {
+        if (modelViewer == null || surfaceView == null || surfaceView.getWidth() <= 0
+                || surfaceView.getHeight() <= 0) return 0L;
+        try {
+            double[] view = new double[16];
+            double[] projection = new double[16];
+            modelViewer.getCamera().getViewMatrix(view);
+            modelViewer.getCamera().getProjectionMatrix(projection);
+            long hash = 0xcbf29ce484222325L;
+            for (double value : view) {
+                if (!Double.isFinite(value)) return 0L;
+                hash = (hash ^ Double.doubleToLongBits(value)) * 0x100000001b3L;
+            }
+            for (double value : projection) {
+                if (!Double.isFinite(value)) return 0L;
+                hash = (hash ^ Double.doubleToLongBits(value)) * 0x100000001b3L;
+            }
+            hash = (hash ^ surfaceView.getWidth()) * 0x100000001b3L;
+            hash = (hash ^ surfaceView.getHeight()) * 0x100000001b3L;
+            return hash == 0L ? 1L : hash;
+        } catch (Throwable ignored) {
+            return 0L;
         }
     }
 
@@ -31039,7 +41361,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         if (cameraManipulator == null || surfaceView == null) return;
         int centerX = Math.max(1, surfaceView.getWidth() / 2);
         int centerY = Math.max(1, surfaceView.getHeight() / 2);
-        cameraManipulator.scroll(centerX, centerY, zoomIn ? -36.0f : 63.0f);
+        cameraManipulator.scroll(centerX, centerY,
+            (zoomIn ? -36.0f : 63.0f) * P63_EDITOR_ZOOM_INPUT_MULTIPLIER);
         applyP63CameraBoundsAtGestureEnd();
         p63LastCameraAction = zoomIn ? "zoom_button_in" : "zoom_button_out";
         setLastAction(zoomIn ? "p63_camera_zoom_in" : "p63_camera_zoom_out");
@@ -31049,17 +41372,37 @@ public class FilamentGlbPreviewActivity extends Activity {
     private void applyP63CameraBoundsAtGestureEnd() {
         if (cameraManipulator == null) return;
         cameraManipulator.getLookAt(p63CameraEyeScratch, p63CameraTargetScratch, p63CameraUpScratch);
+        // OrbitManipulator::jumpToBookmark sets look-at target=eye+unit gaze.
+        // Bounds must use the canonical orbit pivot, never that direction point.
+        p63CameraTargetScratch[0] = cameraTargetX;
+        p63CameraTargetScratch[1] = cameraTargetY;
+        p63CameraTargetScratch[2] = cameraTargetZ;
         float dx = p63CameraEyeScratch[0] - p63CameraTargetScratch[0];
         float dy = p63CameraEyeScratch[1] - p63CameraTargetScratch[1];
         float dz = p63CameraEyeScratch[2] - p63CameraTargetScratch[2];
         float distance = (float)Math.sqrt(dx * dx + dy * dy + dz * dz);
         float clamped = clamp(distance, P63_CAMERA_MIN_DISTANCE, P63_CAMERA_MAX_DISTANCE);
+        float targetMinX = P63_CAMERA_TARGET_MIN_X;
+        float targetMinY = P63_CAMERA_TARGET_MIN_Y;
+        float targetMinZ = P63_CAMERA_TARGET_MIN_Z;
+        float targetMaxX = P63_CAMERA_TARGET_MAX_X;
+        float targetMaxY = P63_CAMERA_TARGET_MAX_Y;
+        float targetMaxZ = P63_CAMERA_TARGET_MAX_Z;
+        if (gameplayLabActive && coliseumController != null) {
+            SolumColiseumController.NavigationBounds bounds =
+                coliseumController.navigationBounds();
+            if (bounds != null) {
+                targetMinX = bounds.minX; targetMinY = bounds.minY;
+                targetMinZ = bounds.minZ; targetMaxX = bounds.maxX;
+                targetMaxY = bounds.maxY; targetMaxZ = bounds.maxZ;
+            }
+        }
         float correctedTargetX = p63CelestialFocusActive ? p63CameraTargetScratch[0]
-            : clamp(p63CameraTargetScratch[0], P63_CAMERA_TARGET_MIN_X, P63_CAMERA_TARGET_MAX_X);
+            : clamp(p63CameraTargetScratch[0], targetMinX, targetMaxX);
         float correctedTargetY = p63CelestialFocusActive ? p63CameraTargetScratch[1]
-            : clamp(p63CameraTargetScratch[1], P63_CAMERA_TARGET_MIN_Y, P63_CAMERA_TARGET_MAX_Y);
+            : clamp(p63CameraTargetScratch[1], targetMinY, targetMaxY);
         float correctedTargetZ = p63CelestialFocusActive ? p63CameraTargetScratch[2]
-            : clamp(p63CameraTargetScratch[2], P63_CAMERA_TARGET_MIN_Z, P63_CAMERA_TARGET_MAX_Z);
+            : clamp(p63CameraTargetScratch[2], targetMinZ, targetMaxZ);
         float scale = distance > 0.001f ? clamped / distance : 1.0f;
         float correctedEyeX = correctedTargetX + dx * scale;
         float correctedEyeY = correctedTargetY + dy * scale;
@@ -31137,6 +41480,9 @@ public class FilamentGlbPreviewActivity extends Activity {
             .build(Manipulator.Mode.ORBIT);
         modelViewer.setCameraManipulatorOwner(replacement);
         cameraManipulator = replacement;
+        cameraTargetX = targetX;
+        cameraTargetY = targetY;
+        cameraTargetZ = targetZ;
         p63CameraGestureState.end();
         p63ManipulatorGrabActive = false;
         syncP63CameraMetadata();
@@ -31145,13 +41491,10 @@ public class FilamentGlbPreviewActivity extends Activity {
     private void syncP63CameraMetadata() {
         if (cameraManipulator == null) return;
         cameraManipulator.getLookAt(p63CameraEyeScratch, p63CameraTargetScratch, p63CameraUpScratch);
-        float dx = p63CameraEyeScratch[0] - p63CameraTargetScratch[0];
-        float dy = p63CameraEyeScratch[1] - p63CameraTargetScratch[1];
-        float dz = p63CameraEyeScratch[2] - p63CameraTargetScratch[2];
+        float dx = p63CameraEyeScratch[0] - cameraTargetX;
+        float dy = p63CameraEyeScratch[1] - cameraTargetY;
+        float dz = p63CameraEyeScratch[2] - cameraTargetZ;
         cameraDistance = clamp((float)Math.sqrt(dx * dx + dy * dy + dz * dz), P63_CAMERA_MIN_DISTANCE, P63_CAMERA_MAX_DISTANCE);
-        cameraTargetX = p63CameraTargetScratch[0];
-        cameraTargetY = p63CameraTargetScratch[1];
-        cameraTargetZ = p63CameraTargetScratch[2];
         float viewX = p63CameraTargetScratch[0] - p63CameraEyeScratch[0];
         float viewY = p63CameraTargetScratch[1] - p63CameraEyeScratch[1];
         float viewZ = p63CameraTargetScratch[2] - p63CameraEyeScratch[2];
@@ -31476,8 +41819,10 @@ public class FilamentGlbPreviewActivity extends Activity {
             json.put("lastSelectedTab", activeTab.name());
             json.put("activeIblPath", futureIblAssetPath);
             json.put("activeIblName", iblFile);
+            json.put("activeIblAssetId", activeIblAssetId);
             json.put("activeModelPath", modelCopiedPath);
             json.put("activeModelName", modelName);
+            json.put("activeModelAssetId", activeModelAssetId);
             json.put("presetMismatch", presetMismatchStatus);
             json.put("manualOverrideStatus", manualOverrideStatus);
             json.put("manualOverrideCount", manualOverrideCount);
@@ -31601,15 +41946,25 @@ public class FilamentGlbPreviewActivity extends Activity {
         panelCollapsed = json.optBoolean("panelCollapsed", panelCollapsed);
         activeTab = migratedRenderControlCenterTab(enumValue(WorkspaceTab.class, json.optString("lastSelectedTab"), activeTab));
         normalizeLoadedSettingsForProfile("config_load_schema_" + loadedConfigVersion);
-        String loadedModel = json.optString("activeModelPath", "");
+        String loadedModelAssetId = json.optString("activeModelAssetId", "NONE");
+        File loadedModelAsset = resolveRegisteredAsset(
+            loadedModelAssetId, SolumAssetRegistryV1.AssetType.MODEL);
+        String loadedModel = loadedModelAsset == null
+            ? json.optString("activeModelPath", "") : loadedModelAsset.getAbsolutePath();
         if (!loadedModel.isEmpty() && new File(loadedModel).isFile()) {
+            activeModelAssetId = loadedModelAsset == null ? "NONE" : loadedModelAssetId;
             modelPath = loadedModel;
             modelName = json.optString("activeModelName", new File(loadedModel).getName());
             p63SceneMode = SolumProjectScenePolicy.Mode.IMPORTED_MODEL;
             p63CelestialStageRequested = false;
             loadModel();
         }
-        String loadedIbl = json.optString("activeIblPath", "");
+        String loadedIblAssetId = json.optString("activeIblAssetId", "NONE");
+        File loadedIblAsset = resolveRegisteredAsset(
+            loadedIblAssetId, SolumAssetRegistryV1.AssetType.IBL);
+        String loadedIbl = loadedIblAsset == null
+            ? json.optString("activeIblPath", "") : loadedIblAsset.getAbsolutePath();
+        activeIblAssetId = loadedIblAsset == null ? "NONE" : loadedIblAssetId;
         if (!loadedIbl.isEmpty() && new File(loadedIbl).isFile()) loadIblFile(new File(loadedIbl), "config_load");
         applyQualityProfile();
         applyPremiumGrassTextureTier();
@@ -32036,7 +42391,10 @@ public class FilamentGlbPreviewActivity extends Activity {
                 + "\nSceneRegistry: " + sceneRegistry.summary()
                 + "\nIBL: " + iblLoadStatus
                 + "\nScan: " + scanDownloadStatus
-                + "\nCopy/import: " + importCopyStatus);
+                + "\nCopy/import: " + importCopyStatus
+                + "\nAsset Registry: " + assetRegistryStatus
+                + "\nModel AssetID: " + activeModelAssetId
+                + "\nIBL AssetID: " + activeIblAssetId);
         }
         if (qualitySummaryView != null) {
             qualitySummaryView.setText("Quality requested=" + qualityProfile.name() + " status=" + qualityFeatureStatus
@@ -32292,6 +42650,9 @@ public class FilamentGlbPreviewActivity extends Activity {
                 + "\npresetMismatch=" + presetMismatchStatus
                 + "\nmaterialInspectorStatus=" + materialInspectorStatus + " materialCount=" + materialCount
                 + "\nimportCopyStatus=" + importCopyStatus
+                + "\nassetRegistryStatus=" + assetRegistryStatus
+                + "\nactiveModelAssetId=" + activeModelAssetId
+                + " activeIblAssetId=" + activeIblAssetId
                 + "\nscanDownloadStatus=" + scanDownloadStatus + " copied/skipped/failed=" + scanCopiedCount + "/" + scanSkippedCount + "/" + scanFailedCount
                 + "\npermissionStatus=" + permissionStatus
                 + "\nrefractionToggleAffectsTransmission=" + refractionToggleAffectsTransmission
@@ -32449,12 +42810,18 @@ public class FilamentGlbPreviewActivity extends Activity {
             hudView.setText(p63PrimaryHudLine());
         }
         updateTesseraUi();
+        long physicsUiNow = System.nanoTime();
+        if (physicsUiNow - p3PhysicsUiLastUpdateNanos >= 250_000_000L) {
+            p3PhysicsUiLastUpdateNanos = physicsUiNow;
+            updateP3PhysicsLabUi();
+        }
         if (lastActionStatusView != null) lastActionStatusView.setText("status: " + lastActionStatus);
     }
 
     private void refreshUiNow() {
         updateAllSliderLabels();
         updateToggleLabels();
+        updateGameplayMapUi();
         updateIblButton();
         if (lightingButton != null) lightingButton.setText("Lighting: " + lightingPreset.label);
         if (qualityButton != null) qualityButton.setText("Quality: " + qualityProfile.label);
@@ -32469,7 +42836,208 @@ public class FilamentGlbPreviewActivity extends Activity {
         }
         if (colorModeButton != null) colorModeButton.setText("Color Mode: " + colorMode.label);
         if (fogButton != null) fogButton.setText(fogMode.label);
+        updateHeroVfxUi();
+        updateP3PhysicsLabUi();
         updateHud();
+    }
+
+    private void runP3PhysicsAction(String action) {
+        if ("focus".equals(action)) {
+            focusP3PhysicsLab();
+            updateP3PhysicsLabUi();
+            return;
+        }
+        if (!ensureP3PhysicsRuntimeOwner()) {
+            String unavailable = p3PhysicsRuntimeUnavailableReason();
+            recordRuntimeCausalEvent("PHYSICS_ACTION_REJECTED",
+                "SolumSceneRuntimeCore/P3PhysicsLab", "RUNTIME_OWNER_UNAVAILABLE",
+                "action=" + safeText(action), "CANONICAL_RUNTIME_OWNER_READY",
+                unavailable, "SOURCE_SCENE_UNCHANGED");
+            Toast.makeText(this,
+                "Physics Lab: " + unavailable,
+                Toast.LENGTH_LONG).show();
+            updateP3PhysicsLabUi();
+            return;
+        }
+        try {
+            recordRuntimeCausalEvent("PHYSICS_ACTION_BEGIN",
+                "SolumSceneRuntimeCore/P3PhysicsLab", "USER_ACTION",
+                "action=" + safeText(action),
+                "VISIBLE_RENDERABLE_AND_CANONICAL_JOLT_READBACK",
+                "DISPATCH_PENDING", "EXECUTE_ONE_CANONICAL_PHYSICS_PATH");
+            long now = System.nanoTime();
+            SolumP3PhysicsLabFixtureGroup.Readback result;
+            if ("fracture".equals(action)) {
+                result=sceneRuntimeCore.spawnP3PhysicsLabScenario(SolumP3PhysicsLabFixtureGroup.Scenario.FRACTURE,now);
+                if(result.spawned)focusP3PhysicsLab();
+            } else if ("deformation".equals(action)) {
+                result=sceneRuntimeCore.spawnP3PhysicsLabScenario(SolumP3PhysicsLabFixtureGroup.Scenario.DEFORMATION,now);
+                if(result.spawned)focusP3PhysicsLab();
+            } else if ("water".equals(action)) {
+                result=sceneRuntimeCore.spawnP3PhysicsLabScenario(SolumP3PhysicsLabFixtureGroup.Scenario.WATER,now);
+                if(result.spawned)focusP3PhysicsLab();
+            } else if ("spawn".equals(action)) {
+                result = sceneRuntimeCore.spawnP3PhysicsLab(now);
+                if (result.spawned) focusP3PhysicsLab();
+            } else if ("run_pause".equals(action)) {
+                result = sceneRuntimeCore.toggleP3PhysicsLabRun(now);
+            } else if ("reset".equals(action)) {
+                result = sceneRuntimeCore.resetP3PhysicsLab(now);
+            } else if ("matter".equals(action)) {
+                result = sceneRuntimeCore.cycleP3PhysicsLabMatter(now);
+            } else if ("debug".equals(action)) {
+                result = sceneRuntimeCore.toggleP3PhysicsLabDebug();
+            } else if ("remove".equals(action)) {
+                sceneRuntimeCore.releaseP3PhysicsLab();
+                result = null;
+            } else {
+                throw new IllegalArgumentException("physics_lab_action_unknown");
+            }
+            if (result != null && (result.status.contains("FAILED")
+                    || result.status.contains("UNAVAILABLE")
+                    || result.status.contains("REJECTED"))) {
+                Toast.makeText(this, result.reason, Toast.LENGTH_LONG).show();
+            }
+            String actual = result == null ? "RELEASED"
+                : "status=" + safeText(result.status)
+                    + ";spawned=" + result.spawned
+                    + ";visibleFixtures=" + result.visibleFixtureCount
+                    + ";renderLayerCommitted=" + result.renderLayerCommitted
+                    + ";reason=" + safeText(result.reason);
+            boolean accepted = result == null || !(result.status.contains("FAILED")
+                || result.status.contains("UNAVAILABLE")
+                || result.status.contains("REJECTED"));
+            recordRuntimeCausalEvent(accepted
+                    ? "PHYSICS_ACTION_COMPLETE" : "PHYSICS_ACTION_REJECTED",
+                "SolumSceneRuntimeCore/P3PhysicsLab",
+                accepted ? "ACTION_EXECUTED" : safeText(result.status),
+                "action=" + safeText(action),
+                "VISIBLE_RENDERABLE_AND_CANONICAL_JOLT_READBACK", actual,
+                accepted ? "KEEP_RUNTIME_STATE" : "SOURCE_SCENE_UNCHANGED");
+            setLastAction(accepted ? "physics_lab_" + action
+                : "physics_lab_" + action + "_rejected_" + safeText(result.status));
+        } catch (Throwable error) {
+            recordRuntimeCausalEvent("PHYSICS_ACTION_FAILED",
+                "SolumSceneRuntimeCore/P3PhysicsLab",
+                error.getClass().getName(), "action=" + safeText(action),
+                "VISIBLE_RENDERABLE_AND_CANONICAL_JOLT_READBACK",
+                shortMessage(error), "FAIL_CLOSED_AND_KEEP_SOURCE_SCENE");
+            setLastAction("physics_lab_" + action + "_failed_" + shortMessage(error));
+            Toast.makeText(this, "Physics Lab: " + shortMessage(error), Toast.LENGTH_LONG).show();
+        }
+        updateP3PhysicsLabUi();
+    }
+
+    /** Retry the canonical shared owner after a non-fatal startup dependency failure. */
+    private boolean ensureP3PhysicsRuntimeOwner() {
+        if (modelViewer == null) return false;
+        if (sceneRuntimeCore != null) {
+            if (coliseumController != null) sceneRuntimeCore.physicsDocumentOwner()
+                .setAuthoringChangedListener(coliseumController::physicsAuthoringChanged);
+            return true;
+        }
+        // Never create a second adapter/runtime around an orphaned live owner.
+        if (p63EnvironmentAdapter != null) return false;
+        setupP63EnvironmentRuntime();
+        if (sceneRuntimeCore != null && coliseumController != null)
+            sceneRuntimeCore.physicsDocumentOwner().setAuthoringChangedListener(coliseumController::physicsAuthoringChanged);
+        return sceneRuntimeCore != null;
+    }
+
+    private String p3PhysicsRuntimeUnavailableReason() {
+        if (modelViewer == null) return "OWNER=Activity REASON=VIEWER_MISSING ACTION=WAIT_VISIBLE";
+        if (sceneRuntimeCore == null && p63EnvironmentAdapter != null) {
+            return "OWNER=Activity REASON=ORPHAN_ENVIRONMENT_ADAPTER ACTION=NO_SECOND_OWNER";
+        }
+        return "OWNER=SolumSceneRuntimeCore REASON="
+            + safeText(p63EnvironmentAdapterStatus)
+            + " DETAIL=" + safeText(lastLifecycleError)
+            + " ACTION=RETRY_FAILED_SOURCE_UNCHANGED";
+    }
+
+    private void focusP3PhysicsLab() {
+        if (modelViewer == null || surfaceView == null) {
+            Toast.makeText(this, "Physics Lab: camera not ready", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (gameplayLabActive && coliseumController != null) {
+            coliseumController.activateRoom("LAB_PHYSICS");
+            SolumColiseumController.FocusTarget target =
+                coliseumController.focusFixture("PHYSICS_DROP_STAND");
+            if (focusColiseumTarget(target)) {
+                setLastAction("physics_lab_focus_coliseum_fixture");
+                updateColiseumEditorUi();
+                return;
+            }
+        }
+        installP63CameraManipulator(
+            "Physics Lab", 4.2f, 4.0f, 12.0f, 0.0f, 2.15f, 6.0f);
+        clearAdaptiveTaaForCameraCut("physics_lab_focus");
+        setLastAction("physics_lab_focus");
+    }
+
+    private void updateP3PhysicsLabUi() {
+        if (p3PhysicsStatusView == null) return;
+        boolean runtimeReady = sceneRuntimeCore != null && modelViewer != null;
+        SolumP3PhysicsLabFixtureGroup.Readback readback = runtimeReady
+            ? sceneRuntimeCore.getP3PhysicsLabReadback() : null;
+        boolean spawned = readback != null && readback.spawned;
+        boolean running = readback != null && readback.running;
+        boolean nativePresent = SolumJoltPhysicsBackend.isLibraryLoaded();
+        if (p3PhysicsSpawnButton != null) {
+            // Primary actions remain clickable: the handler must expose an exact reason instead
+            // of turning a missing prerequisite into a silently dead-looking button.
+            p3PhysicsSpawnButton.setEnabled(!spawned);
+            p3PhysicsSpawnButton.setText(spawned ? "Spawned" : "Spawn");
+        }
+        if (p3PhysicsRunButton != null) {
+            p3PhysicsRunButton.setEnabled(spawned);
+            p3PhysicsRunButton.setText(running ? "Pause" : "Run");
+        }
+        if (p3PhysicsResetButton != null) p3PhysicsResetButton.setEnabled(spawned);
+        if (p3PhysicsRemoveButton != null) p3PhysicsRemoveButton.setEnabled(spawned);
+        if (p3PhysicsMatterButton != null) {
+            p3PhysicsMatterButton.setEnabled(!running);
+            p3PhysicsMatterButton.setText("Matter: "
+                + (readback == null ? "Stone" : readback.profile));
+        }
+        if (p3PhysicsDebugButton != null) {
+            p3PhysicsDebugButton.setEnabled(spawned);
+            p3PhysicsDebugButton.setText("Collider/contact: "
+                + (readback != null && readback.debugVisible ? "ON" : "OFF"));
+        }
+        if (p3PhysicsFocusButton != null) p3PhysicsFocusButton.setEnabled(modelViewer != null);
+        if (!runtimeReady) {
+            p3PhysicsStatusView.setText("Physics Lab: DISABLED\nreason=scene_runtime_not_ready");
+        } else if (!nativePresent) {
+            p3PhysicsStatusView.setText("Physics Lab: DISABLED\n"
+                + "reason=Jolt_native_backend_not_packaged\nSOURCE scene unchanged");
+        } else if (readback == null) {
+            p3PhysicsStatusView.setText("Physics Lab: READY · not spawned\n"
+                + "Explicit ground + box only; imported world/player stay outside Jolt.");
+        } else {
+            p3PhysicsStatusView.setText(
+                "Physics Lab: " + readback.status
+                    + "\nMatter requested: " + readback.profile
+                    + " density=" + p3Number(readback.requestedDensityKgM3)
+                    + " kg/m3 mass=" + p3Number(readback.requestedMassKg) + " kg"
+                    + " f=" + p3Number(readback.requestedFriction)
+                    + " r=" + p3Number(readback.requestedRestitution)
+                    + "\nJolt actual: mass=" + p3Number(readback.actualMassKg)
+                    + " kg f=" + p3Number(readback.actualFriction)
+                    + " r=" + p3Number(readback.actualRestitution)
+                    + "\nfixedTicks=" + readback.fixedTicks
+                    + " transformWrites=" + readback.transformWrites
+                    + " contacts=" + readback.contacts
+                    + " dynamicY=" + p3Number(readback.dynamicY)
+                    + "\nvisibleFixtures=" + readback.visibleFixtureCount
+                    + " renderLayerCommitted=" + readback.renderLayerCommitted
+                    + "\n" + readback.reason);
+        }
+    }
+
+    private static String p3Number(double value) {
+        return Double.isFinite(value) ? String.format(Locale.US, "%.3f", value) : "UNKNOWN";
     }
 
     private void markManualOverride(String control) {
@@ -32874,6 +43442,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     }
 
     private boolean exportRenderDebugZip() {
+        recordGate1CrashBreadcrumb("GATE1_EXPORT_BEGIN",
+            "export_request_received", "build_standard_latest_zip");
         try {
             syncRenderApiRequestedState();
             publishPremiumGrassRuntimeReceipt(
@@ -32932,6 +43502,9 @@ public class FilamentGlbPreviewActivity extends Activity {
                 r1AutoProfilerArchivePending = false;
             }
             setLastAction("export_debug_zip_ok");
+            gate1CrashAutoExportPending = false;
+            recordGate1CrashBreadcrumb("GATE1_EXPORT_OK",
+                "standard_latest_zip_written", "await_user_or_next_gate1_case");
             Toast.makeText(this,
                 "Диагностика сохранена: Download/SOLUMCreative/diagnostics/latest",
                 Toast.LENGTH_LONG).show();
@@ -32943,12 +43516,306 @@ public class FilamentGlbPreviewActivity extends Activity {
             lastDiagnosticsReportPath = "unavailable";
             r1AutoProfilerArchivePending = false;
             setLastAction(lastDiagnosticsExportStatus);
+            recordGate1CrashBreadcrumb("GATE1_EXPORT_FAILED_"
+                + t.getClass().getSimpleName(), "build_standard_latest_zip",
+                "retain_internal_forensics_for_retry");
             Toast.makeText(this,
                 "Ошибка сохранения диагностики: " + shortMessage(t),
                 Toast.LENGTH_LONG).show();
             refreshUiNow();
             return false;
         }
+    }
+
+    private JSONObject buildFieldStructuralMappingJson() {
+        try {
+            return modelViewer == null
+                ? new JSONObject().put("schema", "solum.field.structural_mapping/v1")
+                    .put("reason", "MODEL_VIEWER_MISSING")
+                : new JSONObject(modelViewer.getUnifiedFieldStructuralMappingJson());
+        } catch (Throwable error) {
+            JSONObject out = new JSONObject();
+            try {
+                out.put("schema", "solum.field.structural_mapping/v1");
+                out.put("reason", "DIAGNOSTIC_SERIALIZATION_FAILED");
+                out.put("detail", shortMessage(error));
+            } catch (Throwable ignored) { }
+            return out;
+        }
+    }
+
+    private JSONObject buildFieldCreateBlockerJson() {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject mapping = buildFieldStructuralMappingJson();
+            boolean sourceClean = (modelViewer == null
+                    || modelViewer.getUnifiedFieldResidentCount() == 0)
+                && unifiedFieldRuntime == null
+                && unifiedFieldRequestedMode == SolumUnifiedFieldRuntimeV1.Mode.SOURCE;
+            out.put("schema", "solum.field_create_blocker/v1");
+            out.put("timestampEpochMs", System.currentTimeMillis());
+            out.put("owner", "SolumFilamentFrameViewer.beginUnifiedFieldInstanceLoad");
+            out.put("reasonCode", mapping.optString("reason",
+                modelViewer == null ? "MODEL_VIEWER_MISSING"
+                    : modelViewer.getUnifiedFieldLifecycleStatus()));
+            out.put("classification", mapping.optString("classification", "UNKNOWN"));
+            out.put("inputState", "SOURCE_PLUS_EXACT_STAGE_GLB_CANDIDATE");
+            out.put("expected", "ONE_TO_ONE_STABLE_STRUCTURAL_MAPPING_OR_LOCAL_SOURCE");
+            out.put("actual", unifiedFieldStatus);
+            out.put("actionTaken", sourceClean
+                ? "SOURCE_CLEAN_ROLLBACK" : "CANDIDATE_RESIDENT_OR_RUNTIME_ACTIVE");
+            out.put("sourceClean", sourceClean);
+            out.put("sourceAssetGeneration", modelViewer == null
+                ? 0L : modelViewer.getSourceAssetGeneration());
+            out.put("candidateAssetGeneration", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldAssetGeneration());
+            out.put("candidateResidents", modelViewer == null
+                ? 0 : modelViewer.getUnifiedFieldResidentCount());
+            out.put("fieldInitCalls", gate0FieldInitCalls);
+            out.put("candidateCloneCreateCount", modelViewer == null
+                ? 0L : modelViewer.getUnifiedFieldCloneCreateCount());
+            out.put("sensusActual", unifiedFieldRuntime != null
+                && unifiedFieldRuntime.actualMode().sensus);
+            out.put("tesseraActual", unifiedFieldRuntime != null
+                && unifiedFieldRuntime.actualMode().tessera);
+            out.put("sourceStageSha256", p63ActiveStageSha256);
+            out.put("sourceStageHashStatus", p63ActiveStageHashStatus);
+            out.put("mapping", mapping);
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    private String buildFieldCreateBlockerSummaryText() {
+        JSONObject truth = buildFieldCreateBlockerJson();
+        return "SOLUM FIELD CREATE BLOCKER\n"
+            + "OWNER=" + truth.optString("owner", "UNKNOWN") + "\n"
+            + "REASON_CODE=" + truth.optString("reasonCode", "UNKNOWN") + "\n"
+            + "CLASSIFICATION=" + truth.optString("classification", "UNKNOWN") + "\n"
+            + "EXPECTED=" + truth.optString("expected", "UNKNOWN") + "\n"
+            + "ACTUAL=" + truth.optString("actual", "UNKNOWN") + "\n"
+            + "ACTION_TAKEN=" + truth.optString("actionTaken", "UNKNOWN") + "\n"
+            + "SOURCE_CLEAN=" + truth.optBoolean("sourceClean", false) + "\n"
+            + "CANDIDATE_RESIDENTS=" + truth.optInt("candidateResidents", 0) + "\n"
+            + "MAPPED_NODES=" + truth.optJSONObject("mapping")
+                .optInt("mappedNodes", 0) + "\n"
+            + "MAPPED_RENDERABLES=" + truth.optJSONObject("mapping")
+                .optInt("mappedRenderables", 0) + "\n"
+            + "LATEST_DEBUG=/storage/emulated/0/Download/SOLUMCreative/diagnostics/latest/"
+                + RENDER_DEBUG_ZIP_NAME + "\n";
+    }
+
+    private JSONObject buildGate1TransitionTraceJson() {
+        try {
+            if (gate1FieldTraceLatestJson != null
+                    && !gate1FieldTraceLatestJson.isEmpty()) {
+                return new JSONObject(gate1FieldTraceLatestJson);
+            }
+            File trace = new File(getFilesDir(), GATE1_FIELD_CORRECTNESS_TRACE_FILE);
+            if (trace.isFile()) return new JSONObject(readText(trace));
+        } catch (Throwable ignored) { }
+        JSONObject out = new JSONObject();
+        try {
+            out.put("schema", "solum.gate1_field_play_correctness/v1");
+            out.put("status", "NOT_RUN_CURRENT_SESSION");
+            out.put("eventCount", 0);
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    private JSONObject buildGate1WorkUnitMismatchJson() {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("schema", "solum.gate1_workunit_mismatch/v1");
+            out.put("firstMismatchOwner", gate1FieldFirstMismatchOwner);
+            out.put("firstMismatchWorkUnitId", gate1FieldFirstMismatchWorkUnit);
+            out.put("mismatchObserved", !"NONE_OBSERVED".equals(
+                gate1FieldFirstMismatchOwner));
+            out.put("runtime", unifiedFieldRuntime == null ? JSONObject.NULL
+                : new JSONObject(unifiedFieldRuntime.snapshot().toJson()));
+            out.put("sourceFallbackAction", "LOCAL_SOURCE_OR_SOURCE_CLEAN");
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    private String buildGate1CorrectnessSummaryText() {
+        JSONObject trace = buildGate1TransitionTraceJson();
+        JSONObject blocker = buildFieldCreateBlockerJson();
+        String status = trace.optInt("eventCount", 0) == 0
+            ? "WAITING_FOR_DEVICE_GATE1_RUN"
+            : "DEVICE_TRACE_CAPTURED_VISUAL_VERDICT_REQUIRED";
+        return "SOLUM GATE 1 FIELD / PLAY CORRECTNESS\n"
+            + "STATUS=" + status + "\n"
+            + "EVENTS=" + trace.optInt("eventCount", 0) + "\n"
+            + "FIRST_MISMATCH_OWNER=" + trace.optString("firstMismatchOwner",
+                gate1FieldFirstMismatchOwner) + "\n"
+            + "FIELD_CREATE_REASON=" + blocker.optString("reasonCode", "UNKNOWN") + "\n"
+            + "SOURCE_CLEAN=" + blocker.optBoolean("sourceClean", false) + "\n"
+            + "REQUIRED_MATRIX=SOURCE,FIELD_IDLE,SOURCE_TO_FIELD,"
+                + "SOURCE_PLAY_FIELD,SOURCE_FIELD_PLAY,FIELD_SPAWN,FIELD_MOTION,"
+                + "REPEATED_FIELD_LIFECYCLE,THEN_FIELD_SENSUS\n"
+            + "HOST_BUILD_IS_DEVICE_PASS=NO\n";
+    }
+
+    private JSONObject lastGate1BreadcrumbForPid(int pid) {
+        for (int index = gate1CrashBreadcrumbs.length() - 1; index >= 0; index--) {
+            JSONObject row = gate1CrashBreadcrumbs.optJSONObject(index);
+            if (row != null && (pid <= 0 || row.optInt("pid", -1) == pid)) return row;
+        }
+        return new JSONObject();
+    }
+
+    private String gate1MemoryCheckpoint(String stage) {
+        int pid = gate1CrashPreviousPid > 0
+            ? gate1CrashPreviousPid : android.os.Process.myPid();
+        for (int index = gate1CrashBreadcrumbs.length() - 1; index >= 0; index--) {
+            JSONObject row = gate1CrashBreadcrumbs.optJSONObject(index);
+            if (row == null || row.optInt("pid", -1) != pid
+                    || !stage.equals(row.optString("stage", ""))) continue;
+            return "pssKb=" + row.optLong("pssKb", -1L)
+                + ",rssKb=" + row.optLong("rssKb", -1L)
+                + ",javaUsed=" + row.optLong("javaHeapUsedBytes", -1L)
+                + ",native=" + row.optLong("nativeHeapAllocatedBytes", -1L)
+                + ",residents=" + row.optLong("candidateResidents", -1L)
+                + ",clones=" + row.optLong("candidateCloneCount", -1L)
+                + ",scenexus=" + row.optLong("scenexusMappedBytes", -1L)
+                + ",traceEvents=" + row.optInt("gate1TraceEventCount", -1)
+                + ",traceChars=" + row.optInt("gate1TraceChars", -1);
+        }
+        return "NOT_CAPTURED";
+    }
+
+    private String gate1CrashClass() {
+        if (gate1JavaExceptionFound) {
+            if (gate1JavaExceptionClass.contains("OutOfMemoryError")) {
+                return "ANDROID_OOM";
+            }
+            if (gate1JavaExceptionClass.contains("ConcurrentModification")) {
+                return "GATE1_TRACE_CONCURRENT_MODIFICATION";
+            }
+            return "JAVA_EXCEPTION_OTHER";
+        }
+        if (!gate1ProcessExitFound) return "UNKNOWN";
+        if ("CRASH_NATIVE".equals(gate1ProcessExitReason)) return "NATIVE_CRASH_OTHER";
+        if ("LOW_MEMORY".equals(gate1ProcessExitReason)) return "ANDROID_LOW_MEMORY_KILL";
+        if ("ANR".equals(gate1ProcessExitReason)) return "ANR";
+        if ("EXCESSIVE_RESOURCE_USAGE".equals(gate1ProcessExitReason)) {
+            return "RESOURCE_EXHAUSTION";
+        }
+        if ("USER_REQUESTED".equals(gate1ProcessExitReason)
+                || "USER_STOPPED".equals(gate1ProcessExitReason)
+                || "EXIT_SELF".equals(gate1ProcessExitReason)) {
+            return "USER_REQUESTED_NOT_CRASH";
+        }
+        return gate1ProcessExitAbnormal ? "UNKNOWN" : "NO_CRASH";
+    }
+
+    private String buildGate1CrashSummaryText() {
+        int evidencePid = gate1CrashPreviousPid > 0
+            ? gate1CrashPreviousPid : android.os.Process.myPid();
+        JSONObject last = lastGate1BreadcrumbForPid(evidencePid);
+        JSONObject field = last.optJSONObject("fieldReadback");
+        if (field == null) field = buildGate1FieldEffectiveJson();
+        boolean crash = gate1JavaExceptionFound || gate1ProcessExitAbnormal;
+        String owner = gate1JavaExceptionFound
+            ? gate1JavaExceptionTopFrame
+            : last.optString("nextOperation", "UNKNOWN");
+        String rootCause = crash
+            ? "FIRST_UNFINISHED_OPERATION=" + owner
+                + "; exact stack/exit trace governs classification"
+            : gate1ProcessExitFound
+                && ("USER_REQUESTED".equals(gate1ProcessExitReason)
+                    || "USER_STOPPED".equals(gate1ProcessExitReason))
+                    ? "USER_REQUESTED_IS_NOT_A_CRASH"
+                    : "UNKNOWN_RUNTIME_EVIDENCE_REQUIRED";
+        return "CRASH_REPRODUCED=" + (crash ? "YES" : "NO") + "\n"
+            + "CRASH_SEQUENCE=" + last.optString("sequence", gate1CrashSequence) + "\n"
+            + "CRASH_TIMESTAMP=" + (gate1ProcessExitTimestamp == 0L
+                ? last.optLong("wallTime", 0L) : gate1ProcessExitTimestamp) + "\n"
+            + "CRASH_PID=" + evidencePid + "\n"
+            + "BUILD_ID=" + last.optString("buildId",
+                solumBuildIdentity().getBuildId()) + "\n\n"
+            + "LAST_SUCCESSFUL_BREADCRUMB="
+                + last.optString("lastSuccessfulOperation", "UNKNOWN") + "\n"
+            + "NEXT_OPERATION=" + last.optString("nextOperation", "UNKNOWN") + "\n\n"
+            + "FIELD_REQUESTED=" + field.optBoolean("FIELD_REQUESTED", false) + "\n"
+            + "FIELD_ACTUAL=" + field.optString("FIELD_ACTUAL_MODE", "UNKNOWN") + "\n"
+            + "FIELD_EFFECTIVE=" + field.optBoolean("FIELD_EFFECTIVE", false) + "\n"
+            + "FIELD_WORKUNITS_EXECUTED=" + field.optLong("fieldExecuted", 0L) + "\n"
+            + "FIELD_COMMANDS_EXECUTED=" + field.optLong("fieldCommands", 0L) + "\n\n"
+            + "GATE1_TRACE_ACTIVE=" + last.optBoolean("gate1TraceActive", false) + "\n"
+            + "GATE1_STAGE=" + last.optString("gate1TraceStage", "UNKNOWN") + "\n\n"
+            + "PROCESS_EXIT_FOUND=" + gate1ProcessExitFound + "\n"
+            + "PROCESS_EXIT_REASON=" + gate1ProcessExitReason + "\n"
+            + "PROCESS_EXIT_SUBREASON=" + gate1ProcessExitSubreason + "\n"
+            + "PROCESS_EXIT_STATUS=" + gate1ProcessExitStatus + "\n"
+            + "PROCESS_EXIT_DESCRIPTION=" + gate1ProcessExitDescription + "\n\n"
+            + "JAVA_EXCEPTION_FOUND=" + gate1JavaExceptionFound + "\n"
+            + "JAVA_EXCEPTION_CLASS=" + gate1JavaExceptionClass + "\n"
+            + "JAVA_EXCEPTION_MESSAGE=" + gate1JavaExceptionMessage + "\n"
+            + "JAVA_EXCEPTION_TOP_FRAME=" + gate1JavaExceptionTopFrame + "\n\n"
+            + "NATIVE_TRACE_FOUND=" + gate1ExitTraceFound + "\n\n"
+            + "MEMORY_BEFORE_FIELD=" + gate1MemoryCheckpoint("SOURCE_BEFORE_FIELD") + "\n"
+            + "MEMORY_AFTER_FIELD=" + gate1MemoryCheckpoint("FIELD_AFTER_COMMIT") + "\n"
+            + "MEMORY_BEFORE_TRACE=" + gate1MemoryCheckpoint("BEFORE_GATE1_TRACE") + "\n"
+            + "MEMORY_LAST_BEFORE_CRASH=pssKb=" + last.optLong("pssKb", -1L)
+                + ",rssKb=" + last.optLong("rssKb", -1L)
+                + ",javaUsed=" + last.optLong("javaHeapUsedBytes", -1L)
+                + ",native=" + last.optLong("nativeHeapAllocatedBytes", -1L) + "\n\n"
+            + "CRASH_CLASS=" + gate1CrashClass() + "\n"
+            + "CRASH_OWNER=" + owner + "\n"
+            + "ROOT_CAUSE=" + rootCause + "\n"
+            + "FIX_APPLIED=NO_DIAGNOSTIC_CLOSURE_BUILD\n"
+            + "FIX_GENERIC=NO_PENDING_FIRST_RUNTIME_MISMATCH\n";
+    }
+
+    private String buildGate1CardinalDebugText() {
+        JSONArray captures = new JSONArray();
+        if (cardinalLiveDebugHistory != null && cardinalLiveDebugHistory.length() > 0) {
+            for (int index = 0; index < cardinalLiveDebugHistory.length(); index++) {
+                captures.put(cardinalLiveDebugHistory.opt(index));
+            }
+        } else {
+            int first = Math.max(0,
+                gate1CrashBreadcrumbs.length() - CARDINAL_LIVE_DEBUG_HISTORY_LIMIT);
+            for (int index = first; index < gate1CrashBreadcrumbs.length(); index++) {
+                JSONObject row = gate1CrashBreadcrumbs.optJSONObject(index);
+                JSONObject field = row == null ? null : row.optJSONObject("fieldReadback");
+                if (field == null || field.optLong("cardinalCandidateCommands", 0L) <= 0L) {
+                    continue;
+                }
+                JSONObject capture = new JSONObject();
+                try {
+                    capture.put("timestampEpochMs", row.optLong("wallTime", 0L));
+                    capture.put("action", "GATE1_" + row.optString("sequence", "UNSET"));
+                    capture.put("stage", row.optString("stage", "UNKNOWN"));
+                    capture.put("requestedMode", row.optString("modeRequested", "UNKNOWN"));
+                    capture.put("actualMode", row.optString("modeActual", "UNKNOWN"));
+                    capture.put("fieldEffective", field.optBoolean("FIELD_EFFECTIVE", false));
+                    capture.put("SOURCE", field.optLong("SOURCE_CURRENT", 0L));
+                    capture.put("MID_HQ", field.optLong("FIELD_CURRENT", 0L));
+                    capture.put("materialSOURCE", field.optLong("sourceCommands", 0L));
+                    capture.put("materialMID_HQ", field.optLong("fieldCommands", 0L));
+                    capture.put("candidateCommands",
+                        field.optLong("cardinalCandidateCommands", 0L));
+                    capture.put("emittedCommands",
+                        field.optLong("cardinalEmittedCommands", 0L));
+                    capture.put("duplicateExecution",
+                        field.optLong("duplicateExecution", 0L));
+                    capture.put("fieldReadback", field);
+                    captures.put(capture);
+                } catch (Throwable ignored) { }
+            }
+        }
+        JSONObject header = new JSONObject();
+        try {
+            header.put("schema", "solum.cardinal_live_debug/v1");
+            header.put("buildId", solumBuildIdentity().getBuildId());
+            header.put("filamentVersion", CARDINAL_FILAMENT_VERSION);
+            header.put("maximumCaptures", CARDINAL_LIVE_DEBUG_HISTORY_LIMIT);
+            header.put("captureCount", captures.length());
+            header.put("captures", captures);
+        } catch (Throwable ignored) { }
+        return "SOLUM CARDINAL LIVE DEBUG · GATE1\n" + header.toString() + "\n";
     }
 
     private byte[] buildRenderDebugZipPayload() throws Exception {
@@ -32992,6 +43859,11 @@ public class FilamentGlbPreviewActivity extends Activity {
                 doctorSummary = tesseraDeviceProofLatestSummary
                     + "\n\n" + doctorSummary;
             }
+            if (gate0SourceForensicsLatestSummary != null
+                    && !gate0SourceForensicsLatestSummary.isEmpty()) {
+                doctorSummary = gate0SourceForensicsLatestSummary
+                    + "\n\n" + doctorSummary;
+            }
             writeZipText(zip, "00_DOCTOR_SUMMARY.txt",
                 doctorSummary);
             writeZipText(zip, "doctor_report.json",
@@ -33017,6 +43889,91 @@ public class FilamentGlbPreviewActivity extends Activity {
                     new JSONObject(oneTapPerformanceLatestJson).toString(2));
                 writeZipText(zip, "one_tap_performance_summary_ru.txt",
                     oneTapPerformanceLatestSummary);
+            }
+            if (backendOracleLatestJson != null
+                    && !backendOracleLatestJson.isEmpty()) {
+                writeZipText(zip, SolumBackendOracleV1.SUMMARY_FILE,
+                    backendOracleLatestSummary);
+                writeZipText(zip, SolumBackendOracleV1.JSON_FILE,
+                    new JSONObject(backendOracleLatestJson).toString(2));
+                writeZipText(zip, SolumBackendOracleV1.CSV_FILE,
+                    backendOracleLatestCsv);
+            }
+            if (gate0SourceForensicsLatestJson != null
+                    && !gate0SourceForensicsLatestJson.isEmpty()) {
+                writeZipText(zip, "gate0_source_forensics_v1.json",
+                    new JSONObject(gate0SourceForensicsLatestJson).toString(2));
+                writeZipText(zip, GATE0_RESULT_NAME, buildGate0ResultText());
+            }
+            writeZipText(zip, GATE1_CRASH_SUMMARY_FILE,
+                buildGate1CrashSummaryText());
+            File gate1Breadcrumbs = new File(
+                getFilesDir(), GATE1_CRASH_BREADCRUMBS_FILE);
+            if (gate1Breadcrumbs.isFile()) {
+                writeZipText(zip, GATE1_CRASH_BREADCRUMBS_FILE,
+                    readText(gate1Breadcrumbs));
+            } else {
+                writeZipText(zip, GATE1_CRASH_BREADCRUMBS_FILE,
+                    new JSONObject().put("schema",
+                        "solum.gate1_crash_breadcrumbs/v1")
+                        .put("recordCount", 0).put("records", new JSONArray())
+                        .toString());
+            }
+            File runtimeCausalEvent = new File(
+                getFilesDir(), RUNTIME_CAUSAL_EVENT_FILE);
+            writeZipText(zip, RUNTIME_CAUSAL_EVENT_FILE,
+                runtimeCausalEvent.isFile() ? readText(runtimeCausalEvent)
+                    : new JSONObject().put("schema", "solum.runtime_causal_event/v1")
+                        .put("REASON_CODE", "NOT_RECORDED").toString());
+            File gate1ProcessExit = new File(getFilesDir(), GATE1_PROCESS_EXIT_FILE);
+            writeZipText(zip, GATE1_PROCESS_EXIT_FILE,
+                gate1ProcessExit.isFile() ? readText(gate1ProcessExit)
+                    : "schema=solum.gate1_process_exit/v1\n"
+                        + "found=false\nreasonName=EXIT_RECORD_NOT_FOUND\n");
+            File gate1Uncaught = new File(
+                getFilesDir(), GATE1_LAST_UNCAUGHT_EXCEPTION_FILE);
+            if (gate1Uncaught.isFile()) {
+                writeZipText(zip, GATE1_LAST_UNCAUGHT_EXCEPTION_FILE,
+                    readText(gate1Uncaught));
+            }
+            File gate1ExitTrace = new File(getFilesDir(), GATE1_EXIT_TRACE_FILE);
+            if (gate1ExitTrace.isFile()) {
+                try (InputStream trace = new FileInputStream(gate1ExitTrace)) {
+                    writeZipBytes(zip, GATE1_EXIT_TRACE_FILE,
+                        readAllBytes(trace));
+                }
+            }
+            writeZipText(zip, GATE1_FIELD_EFFECTIVE_FILE,
+                buildGate1FieldEffectiveJson().toString(2));
+            writeZipText(zip, FIELD_EFFECTIVE_SUMMARY_FILE,
+                buildFieldEffectiveSummaryText());
+            writeZipText(zip, FIELD_MATERIAL_BINDING_FILE,
+                buildFieldMaterialBindingJson().toString(2));
+            writeZipText(zip, FIELD_EXECUTION_TRUTH_FILE,
+                buildFieldExecutionTruthJson().toString(2));
+            writeZipText(zip, CARDINAL_LIVE_DEBUG_NAME,
+                buildGate1CardinalDebugText());
+            writeZipText(zip, FIELD_CREATE_BLOCKER_SUMMARY_FILE,
+                buildFieldCreateBlockerSummaryText());
+            writeZipText(zip, FIELD_CREATE_BLOCKER_FILE,
+                buildFieldCreateBlockerJson().toString(2));
+            writeZipText(zip, FIELD_POSITIONAL_SIGNATURE_DIFF_FILE,
+                buildFieldStructuralMappingJson().toString(2));
+            writeZipText(zip, GATE1_CORRECTNESS_SUMMARY_FILE,
+                buildGate1CorrectnessSummaryText());
+            writeZipText(zip, GATE1_TRANSITION_TRACE_FILE,
+                buildGate1TransitionTraceJson().toString(2));
+            writeZipText(zip, GATE1_WORKUNIT_MISMATCH_FILE,
+                buildGate1WorkUnitMismatchJson().toString(2));
+            File gate1Trace = new File(
+                getFilesDir(), GATE1_FIELD_CORRECTNESS_TRACE_FILE);
+            if (gate1Trace.isFile()) {
+                writeZipText(zip, GATE1_FIELD_CORRECTNESS_TRACE_FILE,
+                    readText(gate1Trace));
+            } else if (gate1FieldTraceLatestJson != null
+                    && !gate1FieldTraceLatestJson.isEmpty()) {
+                writeZipText(zip, GATE1_FIELD_CORRECTNESS_TRACE_FILE,
+                    new JSONObject(gate1FieldTraceLatestJson).toString(2));
             }
             if (optimizationAutoLatestJson != null
                     && !optimizationAutoLatestJson.isEmpty()) {
@@ -33158,6 +44115,21 @@ public class FilamentGlbPreviewActivity extends Activity {
                 renderOptimizationJson().toString(2));
             writeZipText(zip, "native_libs.txt", buildNativeLibsText());
             writeZipText(zip, "app_build.txt", buildDebugAppText());
+            JSONObject qtStartup=new JSONObject();
+            qtStartup.put("schema","solum.qt_startup/v1").put("buildId",p63BuildIdentity.getBuildId())
+                .put("qtEnabled",BuildConfig.SOLUM_QT_EDITOR).put("lastReceipt",qtEditorLastReceipt)
+                .put("labPresentation",laboratoryStartupPresentation).put("labStatus",gameplayLabStatus)
+                .put("labActive",gameplayLabActive).put("labRequested",gameplayLabStartupRequested)
+                .put("labPrimaryStage",gameplayLabPrimaryStage).put("stageAssetPath",p63ActiveStageAssetPath)
+                .put("stageSha256",p63ActiveStageSha256).put("modelName",modelName)
+                .put("characterAvailable",p63PlayCharacterEntity!=0)
+                .put("backendRequested",requestedRenderBackend).put("backendActual",actualRenderBackend)
+                .put("backendVerified",engineBackendVerified).put("backendBootState",renderBackendBootState)
+                .put("backendFailureStage",renderBackendFailureStage).put("backendFailureDetail",renderBackendFailureDetail)
+                .put("logCaptureRunning",qtEditorLogCaptureRunning);
+            synchronized(qtEditorStartupTrace) {qtStartup.put("events",new JSONArray(qtEditorStartupTrace.toString()));}
+            writeZipText(zip,"qt_editor_startup.json",qtStartup.toString(2));
+            writeZipText(zip,"qt_process_log_tail.txt",qtEditorLogTail);
             writeZipText(zip, "readme.txt",
                 "SOLUM Render Debug ZIP\n"
                 + "Send this ZIP to the SOLUM agent.\n"
@@ -34572,6 +45544,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         json.put("activeEnvironmentPreset", preset);
         json.put("activeEnvironmentAssetSlot", activeEnvironmentAssetSlot);
         json.put("activeIblPath", activeIblAssetPath);
+        json.put("activeImportedIblAssetId", activeIblAssetId);
+        json.put("assetRegistryStatus", assetRegistryStatus);
         json.put("activeSkyboxPath", activeSkyboxAssetPath);
         json.put("activeStarsPath", activeStarsAssetPath);
         json.put("activeIblAssetStatus", activeIblAssetStatus);
@@ -34605,6 +45579,8 @@ public class FilamentGlbPreviewActivity extends Activity {
     private JSONObject activeModelJson() throws Exception {
         JSONObject json = new JSONObject();
         json.put("name", modelName == null || modelName.isEmpty() ? "none" : modelName);
+        json.put("assetId", activeModelAssetId);
+        json.put("assetRegistryStatus", assetRegistryStatus);
         json.put("sourcePath", modelSourcePath);
         json.put("copiedPath", modelCopiedPath);
         json.put("loadStatus", loadStatus);

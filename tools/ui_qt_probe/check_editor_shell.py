@@ -36,10 +36,15 @@ before=hashes()
     source_sha256=before,android_runtime='UNAVAILABLE',apk_build=False),indent=2)+'\n')
 flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','Qt6Quick','Qt6Qml'],env=env,text=True))
 compiler=subprocess.check_output(['clang++','--version'],env=env,text=True)
+rapidjson=Path(os.environ.get('SOLUM_RAPIDJSON_INCLUDE',
+    ROOT/'_work/filament_v1714_patchcheck/third_party/libassimp/contrib/rapidjson/include'))
+if not (rapidjson/'rapidjson/document.h').is_file():
+    raise SystemExit('Set SOLUM_RAPIDJSON_INCLUDE to the directory containing rapidjson/document.h')
 resources=list((UI/'assets/fonts').glob('*'))+list((UI/'assets/icons/original').glob('*.svg'))+[UI/'assets/icons/LICENSE.txt']+list((UI/'assets/brand').glob('*.png'))+list((UI/'assets/brand').glob('*.jpg'))+list((UI/'previews/assets').glob('*.svg'))
 cpp_key=hashlib.sha256(json.dumps(dict(inputs={k:v for k,v in before.items() if k.endswith(('.h','.cpp'))},
     resources={str(p.relative_to(ROOT)):before[str(p.relative_to(ROOT))] for p in resources},
-    generator=before[str(Path(__file__).resolve().relative_to(ROOT))],flags=flags,compiler=compiler),sort_keys=True).encode()).hexdigest()
+    generator=before[str(Path(__file__).resolve().relative_to(ROOT))],flags=flags,compiler=compiler,
+    rapidjson=str(rapidjson.resolve())),sort_keys=True).encode()).hexdigest()
 binary=CACHE/'shell';cache=CACHE/'shell_compile_key.txt'
 with tempfile.TemporaryDirectory(prefix='solum-editor-shell-') as folder:
     temp=Path(folder)
@@ -66,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix='solum-editor-shell-') as folder:
         unity.write_text('\n'.join('#include '+json.dumps(path) for path in
             [str(UI/'tests/editor_shell.cpp'),*moc])+'\n')
         compile=subprocess.run(['clang++','-std=c++17','-O0','-fPIC','-I'+str(UI),
-            '-isystem',str(ROOT/'_work/filament_v1714_patchcheck/third_party/libassimp/contrib/rapidjson/include'),
+            '-isystem',str(rapidjson),
             str(unity),str(temp/'assets_rc.cpp'),'-o',str(temp/'shell'),*flags],env=env,capture_output=True,text=True,timeout=150)
         (OUT/'compile.txt').write_text(compile.stdout+compile.stderr)
         if compile.returncode:raise RuntimeError('EDITOR_SHELL_COMPILE_SEE_LOG')

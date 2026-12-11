@@ -1,0 +1,35 @@
+{
+  "schema": "solum.gameplay.graph",
+  "version": 1,
+  "graphs": [{
+    "id": "Counter",
+    "variables": [
+      {"name": "count", "initial": {"type": "INTEGER", "value": "0"}, "access": "PUBLIC"},
+      {"name": "seconds", "initial": {"type": "FLOAT", "value": 0}, "access": "PUBLIC"}
+    ],
+    "functions": [{
+      "name": "begin", "access": "PRIVATE", "inputs": [], "output": "VOID", "registers": ["INTEGER"],
+      "nodes": [
+        {"op": "CONSTANT", "out": 0, "next": 1, "args": [], "branches": [], "literal": {"type": "INTEGER", "value": "3"}, "graph": "", "name": "", "receiver": null},
+        {"op": "WRITE", "out": null, "next": null, "args": [0], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "count", "receiver": null}
+      ]
+    }, {
+      "name": "tick", "access": "PRIVATE", "inputs": ["FLOAT"], "output": "VOID", "registers": ["FLOAT", "FLOAT", "FLOAT"],
+      "nodes": [
+        {"op": "READ", "out": 1, "next": 1, "args": [], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "seconds", "receiver": null},
+        {"op": "ADD", "out": 2, "next": 2, "args": [0, 1], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "", "receiver": null},
+        {"op": "WRITE", "out": null, "next": null, "args": [2], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "seconds", "receiver": null}
+      ]
+    }, {
+      "name": "add", "access": "PUBLIC", "inputs": ["INTEGER"], "output": "INTEGER", "registers": ["INTEGER", "INTEGER", "INTEGER"],
+      "nodes": [
+        {"op": "READ", "out": 1, "next": 1, "args": [], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "count", "receiver": null},
+        {"op": "ADD", "out": 2, "next": 2, "args": [0, 1], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "", "receiver": null},
+        {"op": "WRITE", "out": null, "next": 3, "args": [2], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "count", "receiver": null},
+        {"op": "RETURN", "out": null, "next": null, "args": [2], "branches": [], "literal": {"type": "BOOLEAN", "value": false}, "graph": "", "name": "", "receiver": null}
+      ]
+    }],
+    "events": {"BeginPlay": "begin", "Tick": "tick"},
+    "dispatchers": {}
+  }]
+}

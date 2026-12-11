@@ -18,3 +18,11 @@ set_target_properties(solum_creator_core PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES
     LIBRARY_OUTPUT_DIRECTORY "${SOLUM_CREATOR_PACKAGING_DIR}/${ANDROID_ABI}")
+
+# A target-ABI install of the pinned Apache-2.0 dependency, never the host archive.
+option(SOLUM_ANVIL_ENABLE_BOOLEAN "Enable Manifold Boolean modifiers" ON)
+if(SOLUM_ANVIL_ENABLE_BOOLEAN)
+    find_package(manifold 3.2.1 EXACT CONFIG REQUIRED)
+    target_compile_definitions(solum_creator_core PRIVATE SOLUM_ANVIL_HAS_MANIFOLD)
+    target_link_libraries(solum_creator_core PRIVATE manifold::manifold)
+endif()

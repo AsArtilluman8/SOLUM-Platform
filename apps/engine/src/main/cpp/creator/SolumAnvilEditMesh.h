@@ -1,7 +1,7 @@
 #pragma once
 // Anvil direct mesh editing + non-destructive modifier stack (portable C++17, no JNI/render deps).
-// Polygon (n-gon) face-vertex mesh. Every operation keeps consistent face orientation, so a closed
-// input stays a closed oriented manifold. Errors are stable codes (std::invalid_argument).
+// Polygon (n-gon) face-vertex mesh. The modifier evaluator validates its result before publication.
+// Errors are stable codes (std::invalid_argument).
 // Design: Download/SOLUM_CLAUDE_ANVIL/08_ANVIL_EDITMESH and _work/.../claude_level_design_01/EDITMESH_DOSSIER_RU.md
 #include <algorithm>
 #include <array>
@@ -15,6 +15,10 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#ifdef SOLUM_ANVIL_HAS_MANIFOLD
+#include <manifold/manifold.h>
+#endif
 
 namespace solum::creator::editmesh {
 
@@ -902,6 +906,8 @@ inline void subdivide(Mesh& m, unsigned levels) {
 
 // ---------------------------------------------------------------- whole-mesh modifiers
 inline void append(Mesh& dst, const Mesh& src, const Vec3& offset = {0, 0, 0}) {
+    need(dst.verts.size() + src.verts.size() <= MaxVerts && dst.faces.size() + src.faces.size() <= MaxFaces,
+         "EDITMESH_BUDGET");
     const auto base = std::uint32_t(dst.verts.size());
     for (const auto& p : src.verts) dst.verts.push_back(p + offset);
     for (auto f : src.faces) {
@@ -997,11 +1003,18 @@ inline void arrayAlongPath(Mesh& m, const std::vector<Vec3>& path, unsigned coun
     std::vector<double> acc{0};
     for (std::size_t i = 1; i < pts.size(); ++i) {
         const double l = length(pts[i] - pts[i - 1]);
-        need(l >= MinFeature, "EDITMESH_PATH_DEGENERATE");
+        need(std::isfinite(l) && l >= MinFeature, "EDITMESH_PATH_DEGENERATE");
         acc.push_back(acc.back() + l);
     }
     const double total = acc.back();
-    if (spacing > 0) count = unsigned(std::floor(total / spacing + 1e-9)) + (closed ? 0 : 1);
+    if (spacing > 0) {
+        double intervals = total / spacing;
+        need(intervals <= 4096, "EDITMESH_ARRAY_COUNT");
+        // A closed path never repeats the first copy at its seam.
+        count = closed ? unsigned(std::ceil(intervals - 1e-9))
+                       : unsigned(std::floor(intervals + 1e-9)) + 1;
+        if (closed && count == 0) count = 1;
+    }
     need(count >= 1 && count <= 4096 && m.faces.size() * count <= MaxFaces, "EDITMESH_ARRAY_COUNT");
     const double step = spacing > 0 ? spacing : (closed ? total / count : (count > 1 ? total / (count - 1) : 0));
     const Mesh one = m;
@@ -1042,7 +1055,11 @@ inline void solidify(Mesh& m, double thickness) {
             const auto a = f.v[i], b = f.v[(i + 1) % f.v.size()];
             if (use[edgeKey(a, b)] == 1) boundary.push_back({a, b});
         }
+    need(2 * m.verts.size() <= MaxVerts && 2 * m.faces.size() + boundary.size() <= MaxFaces,
+         "EDITMESH_BUDGET");
     for (std::uint32_t i = 0; i < n; ++i) m.verts.push_back(m.verts[i] - normalized(vn[i]) * thickness);
+    const auto sharp = m.sharp;
+    for (auto k : sharp) m.sharp.insert(edgeKey(std::uint32_t(k >> 32) + n, std::uint32_t(k) + n));
     const auto faces = m.faces;
     for (auto f : faces) {
         for (auto& i : f.v) i += n;
@@ -1050,6 +1067,8 @@ inline void solidify(Mesh& m, double thickness) {
         m.faces.push_back(f);
     }
     for (auto [a, b] : boundary) m.faces.push_back({{b, a, a + n, b + n}});
+    if (thickness < 0)
+        for (auto& f : m.faces) std::reverse(f.v.begin(), f.v.end());
     m.validate();
 }
 
@@ -1155,9 +1174,101 @@ inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35) {
     return t;
 }
 
+// A vertex link must be one cycle (interior) or one chain (boundary).
+// Directed-edge uniqueness alone misses two otherwise valid fans touching at one vertex.
+inline void validateModifierMesh(const Mesh& m) {
+    m.validate();
+    need(!m.faces.empty(), "EDITMESH_STACK_EMPTY");
+    using Index = std::uint32_t;
+    std::vector<std::map<Index, Index>> links(m.verts.size());
+    for (const auto& f : m.faces) {
+        std::set<Index> corners;
+        for (std::size_t j = 0, n = f.v.size(); j < n; ++j) {
+            need(corners.insert(f.v[j]).second, "EDITMESH_STACK_REPEATED_CORNER");
+            links[f.v[j]].emplace(f.v[(j + n - 1) % n], f.v[(j + 1) % n]);
+        }
+        const auto normal = faceNormal(m, f);
+        for (const auto& tri : triangulateFace(m, f)) {
+            const auto area = cross(m.verts[tri[1]] - m.verts[tri[0]], m.verts[tri[2]] - m.verts[tri[0]]);
+            need(length(area) > 1e-15, "EDITMESH_STACK_DEGENERATE_TRIANGLE");
+            need(dot(area, normal) > 0, "EDITMESH_STACK_TRIANGLE_NORMAL");
+        }
+    }
+    for (const auto& link : links) {
+        if (link.empty()) continue;
+        std::set<Index> ends;
+        for (const auto& [from, to] : link) ends.insert(to);
+        auto start = link.begin()->first;
+        unsigned boundaries = 0;
+        for (const auto& [from, to] : link)
+            if (!ends.count(from)) { start = from; ++boundaries; }
+        need(boundaries <= 1, "EDITMESH_STACK_VERTEX_FAN");
+        auto at = start;
+        std::size_t visited = 0;
+        for (auto it = link.find(at); it != link.end(); it = link.find(at)) {
+            ++visited;
+            at = it->second;
+            if (at == start) break;
+        }
+        need(visited == link.size(), "EDITMESH_STACK_VERTEX_FAN");
+    }
+}
+
+enum class BooleanOp { Union, Difference, Intersection };
+#ifdef SOLUM_ANVIL_HAS_MANIFOLD
+inline manifold::Manifold booleanSolid(const Mesh& mesh, std::vector<std::uint32_t>& groups) {
+    validateModifierMesh(mesh);
+    manifold::MeshGL64 data;
+    for (const auto& p : mesh.verts) data.vertProperties.insert(data.vertProperties.end(), p.begin(), p.end());
+    for (const auto& face : mesh.faces) {
+        const auto id = groups.size();
+        groups.push_back(face.group);
+        for (const auto& tri : triangulateFace(mesh, face)) {
+            need(data.faceID.size() < MaxFaces, "EDITMESH_BOOLEAN_BUDGET");
+            data.triVerts.insert(data.triVerts.end(), tri.begin(), tri.end());
+            data.faceID.push_back(id);
+        }
+    }
+    manifold::Manifold solid(data);
+    need(solid.Status() == manifold::Manifold::Error::NoError && solid.Volume() > 0,
+         "EDITMESH_BOOLEAN_REQUIRES_SOLID");
+    return solid;
+}
+#endif
+
+inline Mesh booleanMesh(const Mesh& mesh, const Mesh& operand, BooleanOp op) {
+#ifdef SOLUM_ANVIL_HAS_MANIFOLD
+    std::vector<std::uint32_t> groups;
+    const auto a = booleanSolid(mesh, groups), b = booleanSolid(operand, groups);
+    const auto result = op == BooleanOp::Union ? a + b : op == BooleanOp::Difference ? a - b : a ^ b;
+    need(result.Status() == manifold::Manifold::Error::NoError, "EDITMESH_BOOLEAN_FAILED");
+    need(!result.IsEmpty() && result.Volume() > 0, "EDITMESH_BOOLEAN_EMPTY");
+    need(result.NumVert() <= MaxVerts && result.NumTri() <= MaxFaces, "EDITMESH_BOOLEAN_BUDGET");
+    const auto data = result.GetMeshGL64();
+    Mesh out;
+    // Position-only inputs: no property seams to merge on conversion back to the edit mesh.
+    need(data.mergeFromVert.empty() && data.numProp == 3, "EDITMESH_BOOLEAN_MESH_FORMAT");
+    for (std::size_t i = 0; i < data.vertProperties.size(); i += 3)
+        out.verts.push_back({data.vertProperties[i], data.vertProperties[i+1], data.vertProperties[i+2]});
+    for (std::size_t i = 0; i < data.faceID.size(); ++i) {
+        need(data.faceID[i] < groups.size(), "EDITMESH_BOOLEAN_FACE_ID");
+        Face f;
+        f.group = groups[data.faceID[i]];
+        for (unsigned j = 0; j < 3; ++j) f.v.push_back(std::uint32_t(data.triVerts[3*i+j]));
+        out.faces.push_back(std::move(f));
+    }
+    need(out.faces.size() == result.NumTri(), "EDITMESH_BOOLEAN_MESH_FORMAT");
+    need(stats(out).closed, "EDITMESH_BOOLEAN_NOT_CLOSED");
+    return out;
+#else
+    (void)mesh; (void)operand; (void)op;
+    throw std::invalid_argument("EDITMESH_BOOLEAN_BACKEND_UNAVAILABLE");
+#endif
+}
+
 // ---------------------------------------------------------------- non-destructive modifier stack
 struct Modifier {
-    enum class Kind { Mirror, Array, ArrayPath, Solidify, Subdivide, Weld };
+    enum class Kind { Mirror, Array, ArrayPath, Solidify, Subdivide, Weld, Boolean };
     Kind kind = Kind::Mirror;
     bool enabled = true;
     int axis = 0;
@@ -1166,13 +1277,18 @@ struct Modifier {
     bool closed = false;
     Vec3 offset{0, 0, 0};
     std::vector<Vec3> path;
+    BooleanOp booleanOp = BooleanOp::Difference;
+    Mesh operand;
 };
 // The base mesh is never modified; the stack is re-evaluated (cheap for authoring sizes).
 inline Mesh evaluate(const Mesh& base, const std::vector<Modifier>& stack) {
     need(stack.size() <= 32, "EDITMESH_STACK_DEPTH");
+    base.validate();
     Mesh m = base;
+    bool active = false;
     for (const auto& md : stack) {
         if (!md.enabled) continue;
+        active = true;
         switch (md.kind) {
             case Modifier::Kind::Mirror: mirror(m, md.axis, md.amount > 0 ? md.amount : 1e-4); break;
             case Modifier::Kind::Array: arrayLinear(m, md.count, md.offset); break;
@@ -1180,8 +1296,10 @@ inline Mesh evaluate(const Mesh& base, const std::vector<Modifier>& stack) {
             case Modifier::Kind::Solidify: solidify(m, md.amount); break;
             case Modifier::Kind::Subdivide: subdivide(m, md.levels); break;
             case Modifier::Kind::Weld: weld(m, md.amount); break;
+            case Modifier::Kind::Boolean: m = booleanMesh(m, md.operand, md.booleanOp); break;
         }
     }
+    if (active) validateModifierMesh(m);
     return m;
 }
 

@@ -194,6 +194,20 @@ inline em::Modifier modifier(const Json& o) {
         en ? fields(o, {"kind", "levels", "enabled"}) : fields(o, {"kind", "levels"});
         md.kind = em::Modifier::Kind::Subdivide;
         md.levels = uint(o["levels"], 1, 4, "RECIPE_SUBDIVIDE_LEVELS");
+    } else if (kind == "boolean") {
+        en ? fields(o, {"kind", "operation", "operand", "enabled"}) : fields(o, {"kind", "operation", "operand"});
+        md.kind = em::Modifier::Kind::Boolean;
+        const auto op = string(o["operation"], 5, 12);
+        if (op == "union") md.booleanOp = em::BooleanOp::Union;
+        else if (op == "difference") md.booleanOp = em::BooleanOp::Difference;
+        else if (op == "intersection") md.booleanOp = em::BooleanOp::Intersection;
+        else require(false, "RECIPE_BOOLEAN_OPERATION");
+        const auto& operand = o["operand"];
+        require(operand.IsObject() && has(operand, "primitive"), "RECIPE_BOOLEAN_OPERAND");
+        const auto primitive = string(operand["primitive"], 3, 16);
+        require(primitive == "box" || primitive == "cylinder", "RECIPE_BOOLEAN_OPERAND");
+        try { md.operand = baseMesh(operand); }
+        catch (const std::invalid_argument& e) { throw ContractError(std::string(e.what()) + "_OPERAND"); }
     } else if (kind == "weld") {
         en ? fields(o, {"kind", "distance", "enabled"}) : fields(o, {"kind", "distance"});
         md.kind = em::Modifier::Kind::Weld;
@@ -327,10 +341,12 @@ public:
         }
         if (kind == "add") fields(action, {"action", "target", "index", "value"});
         else if (kind == "remove") fields(action, {"action", "target", "index"});
+        else if (kind == "enable") fields(action, {"action", "target", "index", "enabled"});
         else if (kind == "move") fields(action, {"action", "target", "index", "to"});
         else require(false, "RECIPE_EDIT_ACTION");
         const auto target = string(action["target"], 3, 9);
         require(target == "ops" || target == "modifiers", "RECIPE_EDIT_TARGET");
+        if (kind == "enable") require(target == "modifiers" && action["enabled"].IsBool(), "RECIPE_MODIFIER");
         const auto size = current_[target.c_str()].Size();
         const bool insert = kind == "add";
         require(insert || size > 0, "RECIPE_EDIT_INDEX");
@@ -349,6 +365,10 @@ public:
             std::rotate(list.Begin() + index, list.End() - 1, list.End());
         } else if (kind == "remove") {
             list.Erase(list.Begin() + index);
+        } else if (kind == "enable") {
+            auto& mod = list[index];
+            if (mod.HasMember("enabled")) mod["enabled"].SetBool(action["enabled"].GetBool());
+            else mod.AddMember("enabled", action["enabled"].GetBool(), alloc);
         } else if (index < to) {
             std::rotate(list.Begin() + index, list.Begin() + index + 1, list.Begin() + to + 1);
         } else {

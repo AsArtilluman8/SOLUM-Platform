@@ -1,0 +1,13 @@
+{
+  "schema": "solum.anvil.mesh_recipe", "version": 1,
+  "base": {"primitive":"grid", "size":[0.9,1.15], "divisions":[2,3], "center":[0.45,0,0]},
+  "ops": [],
+  "modifiers": [
+    {"kind":"mirror", "axis":0},
+    {"kind":"solidify", "thickness":0.24},
+    {"kind":"subdivide", "levels":1},
+    {"kind":"boolean", "operation":"difference", "operand":{"primitive":"cylinder", "radius":0.25, "height":1, "segments":40, "base":[0,-0.5,0]}},
+    {"kind":"array", "count":2, "offset":[0,0,1.32]},
+    {"kind":"array_path", "path":[[0,0,0],[2.5,0,0],[4.3,0,2.1]], "count":0, "spacing":2.5, "closed":false}
+  ]
+}

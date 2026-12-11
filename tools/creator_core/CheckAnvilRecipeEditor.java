@@ -1,6 +1,8 @@
 import com.solum.engine.creator.SolumAnvilRecipeEditor;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public final class CheckAnvilRecipeEditor {
     private static byte[] utf8(String value) { return value.getBytes(StandardCharsets.UTF_8); }
@@ -16,7 +18,7 @@ public final class CheckAnvilRecipeEditor {
         }
         throw new AssertionError("Accepted " + action);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
         String base = "{\"schema\":\"solum.anvil.mesh_recipe\",\"version\":1,"
             + "\"base\":{\"primitive\":\"box\",\"size\":[1,1,1],\"center\":[0,0,0]},";
         String initial = base + "\"ops\":[],\"modifiers\":[]}";
@@ -63,6 +65,15 @@ public final class CheckAnvilRecipeEditor {
             apply(editor, undo);
             apply(editor, "{\"action\":\"remove\",\"target\":\"modifiers\",\"index\":1}");
             reject(editor, redo, "RECIPE_REDO_EMPTY");
+        }
+        if (args.length > 0) {
+            try (SolumAnvilRecipeEditor editor = new SolumAnvilRecipeEditor(Files.readAllBytes(Path.of(args[0])))) {
+                byte[] original = editor.readRecipe();
+                apply(editor, "{\"action\":\"enable\",\"target\":\"modifiers\",\"index\":3,\"enabled\":false}");
+                if (Arrays.equals(original, editor.readRecipe())) throw new AssertionError("Boolean did not toggle");
+                apply(editor, undo);
+                equal(editor.readRecipe(), original);
+            }
         }
         System.out.println("PASS Anvil JNI edit, byte-exact undo/redo, and history branching");
     }

@@ -105,6 +105,24 @@ def main():
         fails += not ok
         print(f"{'PASS' if ok else 'FAIL'} {name}: tris={m['triangles']} closed={m['closed']} "
               f"vol={m['volume_m3']:.5f} eval={m['eval_ms']:.2f}ms mcp={wall:.0f}ms selected={m['selected']}")
+    # Replay saved recipe revisions, not a cached mesh or inverse vertex edits.
+    base = dict(primitive="box", size=[1, 1, 1], center=[0, 0, 0])
+    previous = json.dumps(recipe(base, []))
+    current = json.dumps(recipe(base, [], [dict(kind="subdivide", levels=1)]))
+
+    def replay(saved):
+        res = evaluate(json.loads(saved))
+        if not res["ok"]:
+            return None
+        result = res["result"]["mesh_result"]
+        return result["triangles"], result["mesh"]
+
+    before, after = replay(previous), replay(current)
+    undone, redone = replay(previous), replay(current)
+    good = (before is not None and after is not None and before[0] < after[0]
+            and undone == before and redone == after)
+    fails += not good
+    print(f"{'PASS' if good else 'FAIL'} recipe revision replay (undo/redo inputs)")
     # an agent mistake must come back with the failing op index, not a silent result
     bad = recipe(dict(primitive="box", size=[1, 1, 1], center=[0, 0, 0]),
                  [dict(op="subdivide", levels=1), dict(op="inset", faces=dict(indices=[0]), amount=0.6)])

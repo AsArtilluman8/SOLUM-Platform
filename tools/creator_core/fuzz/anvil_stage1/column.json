@@ -1,0 +1,11 @@
+{"expect": "unwrap", "recipe": {
+  "schema": "solum.anvil.mesh_recipe", "version": 1,
+  "base": {"primitive": "cylinder", "radius": 0.18, "height": 2.4, "segments": 24, "base": [0, 0, 0]},
+  "ops": [
+    {"op": "inset", "faces": {"normal": [0, 1, 0]}, "amount": 0.03},
+    {"op": "extrude", "faces": {"normal": [0, 1, 0]}, "distance": 0.08, "individual": false},
+    {"op": "loop_cut", "axis": 1, "at": 0.3},
+    {"op": "assign_group", "faces": {"normal": [0, 1, 0]}, "group": 2}
+  ],
+  "modifiers": []
+}}

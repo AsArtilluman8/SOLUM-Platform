@@ -1,0 +1,6 @@
+{"expect": "unwrap", "recipe": {
+  "schema": "solum.anvil.mesh_recipe", "version": 1,
+  "base": {"primitive": "box", "size": [0.6, 0.4, 0.4], "center": [0, 0.2, 0]},
+  "ops": [{"op": "bevel", "edges": {"min_angle": 45}, "width": 0.02, "segments": 2}],
+  "modifiers": []
+}}

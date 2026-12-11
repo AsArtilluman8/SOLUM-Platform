@@ -69,6 +69,21 @@ CASES = {  # Y up, metres (same frame as SceneDocument / glTF)
 }
 
 
+def crate_expect(m):
+    """Box a*b*c, all 12 edges, width w, 2 segments: 6 faces + 12*2 strips + 8 caps (6-gons), 8*6 verts, euler 2.
+    Volume lies strictly between the flat chamfer abc - w^2/2*sum(edges) + 16/3 w^3 and the plain box."""
+    a, b, c, w = 0.6, 0.4, 0.4, 0.02
+    chamfer = a * b * c - w * w / 2 * 4 * (a + b + c) + 16 / 3 * w ** 3
+    probs = []
+    if m["selected"].get("0:bevel") != 12: probs.append(f"selected {m['selected']} != 12 edges")
+    if (m["faces"], m["verts"], m["euler"]) != (38, 48, 2): probs.append(f"faces/verts/euler {m['faces']}/{m['verts']}/{m['euler']} != 38/48/2")
+    if not chamfer + 1e-6 < m["volume_m3"] < a * b * c: probs.append(f"volume {m['volume_m3']:.6f} not in ({chamfer:.6f}, {a * b * c:.6f})")
+    return probs
+
+
+EXPECT = {"crate": crate_expect}
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "_work/anvil_3d_20261121/claude_level_design_01/editmesh_02")
     out.mkdir(parents=True, exist_ok=True)
@@ -83,7 +98,10 @@ def main():
         mesh = m.pop("mesh")
         obj(mesh, out / f"{name}.obj")
         report[name] = dict(m, mcp_roundtrip_ms=round(wall, 1))
-        ok = m["closed"]
+        probs = EXPECT[name](m) if name in EXPECT else []
+        for p in probs:
+            print("FAIL", name, p)
+        ok = m["closed"] and not probs
         fails += not ok
         print(f"{'PASS' if ok else 'FAIL'} {name}: tris={m['triangles']} closed={m['closed']} "
               f"vol={m['volume_m3']:.5f} eval={m['eval_ms']:.2f}ms mcp={wall:.0f}ms selected={m['selected']}")

@@ -31,9 +31,9 @@ def png(path, rgb):
                            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
-def render(v, n, f, size, yaw, pitch):
+def render(v, n, f, size, yaw, pitch, radius=None):
     c = (v.min(0) + v.max(0)) / 2
-    r = np.linalg.norm(v - c, axis=1).max()
+    r = np.linalg.norm(v - c, axis=1).max() if radius is None else radius
     cy, sy, cp, sp = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)), math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
     # Z-up world -> view: rotate about Z (yaw), then tilt (pitch)
     R = np.array([[cy, sy, 0], [-sy * sp, cy * sp, cp], [sy * cp, -cy * cp, sp]])
@@ -83,11 +83,20 @@ def render(v, n, f, size, yaw, pitch):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("obj"); ap.add_argument("png")
+    ap.add_argument("--after", help="second OBJ, rendered to the right at the same scale")
     ap.add_argument("--size", type=int, default=640)
     ap.add_argument("--yaw", type=float, default=35); ap.add_argument("--pitch", type=float, default=25)
     ap.add_argument("--up", choices=["y", "z"], default="y", help="model up axis (Anvil/glTF = y)")
     a = ap.parse_args()
-    v, n, f = load(a.obj)
-    if a.up == "y":  # Y-up -> renderer's Z-up (proper rotation)
-        v, n = v[:, [0, 2, 1]] * [1, -1, 1], n[:, [0, 2, 1]] * [1, -1, 1]
-    png(a.png, render(v, n, f, a.size, a.yaw, a.pitch))
+    def model(path):
+        v, n, f = load(path)
+        if a.up == "y":  # Y-up -> renderer's Z-up (proper rotation)
+            v, n = v[:, [0, 2, 1]] * [1, -1, 1], n[:, [0, 2, 1]] * [1, -1, 1]
+        return v, n, f
+
+    views = [model(a.obj)] + ([model(a.after)] if a.after else [])
+    radius = max(np.linalg.norm(v - (v.min(0) + v.max(0)) / 2, axis=1).max() for v, _, _ in views)
+    frames = [render(*view, a.size, a.yaw, a.pitch, radius) for view in views]
+    if a.after:
+        frames.insert(1, np.full((a.size, 4, 3), 27, dtype=np.uint8))
+    png(a.png, np.concatenate(frames, axis=1))

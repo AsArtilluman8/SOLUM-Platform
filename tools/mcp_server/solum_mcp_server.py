@@ -357,7 +357,7 @@ for _name,_props in (
     ('anvil.mesh.edit', {'recipe':{'type':'object','description':'Current solum.anvil.mesh_recipe v1'},
         'actions':{'type':'array','maxItems':64,'items':{'type':'object','description':
             'Actions within this request: add{target,index,value}, remove{target,index}, move{target,index,to}, '
-            'undo or redo. Use the action field for the verb; target is ops or modifiers; indices are zero-based.'}}}),
+            'enable{target:modifiers,index,enabled}, undo or redo. Use the action field for the verb; target is ops or modifiers; indices are zero-based.'}}}),
     ('anvil.mesh.eval', {'recipe':{'type':'object','properties':{
             'schema':{'const':'solum.anvil.mesh_recipe'},'version':{'const':1},
             'base':{'type':'object','description':'box{size,center} | cylinder{radius,height,segments,base} | grid{size[2],divisions[2],center}; metres, Y up (same as SceneDocument/glTF)'},
@@ -368,7 +368,7 @@ for _name,_props in (
                 'edges = {pairs:[[a,b],..]} or {min_angle:deg,box?:{min,max}} (edge midpoint inside box)'}},
             'modifiers':{'type':'array','maxItems':32,'items':{'type':'object','description':
                 'mirror{axis} | array{count,offset} | array_path{path,count,spacing,closed} | solidify{thickness} | '
-                'subdivide{levels} | weld{distance}; optional enabled:false keeps it in the stack'}}},
+                'subdivide{levels} | boolean{operation:union/difference/intersection,operand:box/cylinder base} | weld{distance}; optional enabled:false keeps it in the stack'}}},
             'required':['schema','version','base','ops','modifiers'],'additionalProperties':False},
         'with_mesh':{'type':'boolean'}}),
 ):

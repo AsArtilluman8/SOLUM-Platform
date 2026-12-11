@@ -1,7 +1,7 @@
 {
   "scope": "Anvil finish operators and visual feedback; not renderer or glTF replacement",
   "donors": [
-    {"name":"Manifold","url":"https://github.com/elalish/manifold","revision":"3a29e9566f60d1021271a1a30ef654697df9eade","role":"Experimental native Boolean backend for closed solids; reject invalid inputs, preserves canonical Anvil source","adoption":"bounded host conformance"},
+    {"name":"Manifold","url":"https://github.com/elalish/manifold","revision":"3a29e9566f60d1021271a1a30ef654697df9eade","role":"Native Apache-2.0 Boolean backend for closed solids in the edit mesh modifier stack","adoption":"pinned static dependency; host and target-ABI JNI"},
     {"name":"Blender BMesh Bevel","url":"https://github.com/blender/blender/blob/32f5fdce0a0a571a39198edf8d7b5d719bf59f2c/source/blender/bmesh/tools/bmesh_bevel.cc","revision":"32f5fdce0a0a571a39198edf8d7b5d719bf59f2c","role":"Behavior reference for face/edge selection, bevel radius and corner joins","adoption":"reference only; no Blender source linked"},
     {"name":"OpenSubdiv","url":"https://github.com/PixarAnimationStudios/OpenSubdiv","revision":"831aa73b988b967375b5f356b766f4ba438a53b6","role":"Candidate for surface subdivision from a control cage; not a Boolean or a bevel backend","adoption":"pinned evaluation candidate; not linked"},
     {"name":"MCP for Blender","url":"https://github.com/ahujasid/mcp-for-blender","revision":"3b8cb5d047408a1cc0d5430deea6d2d85ec67073","role":"Workflow reference for named entities, multiple views, visual checking, iteration","adoption":"reference only; no addon or arbitrary script tool installed"}

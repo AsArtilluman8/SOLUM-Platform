@@ -38,6 +38,15 @@ def put_json(path, record):
     os.replace(out.name, path)
 
 
+def manifold_inputs():
+    prefix = ROOT / "_work/anvil-manifold"
+    headers = sorted((prefix / "include/manifold").glob("*.h"))
+    archive = prefix / "lib/libmanifold.a"
+    if not ((prefix / "include/manifold/manifold.h").is_file() and archive.is_file()):
+        return [], [], []
+    return [*headers, archive], ["-DSOLUM_ANVIL_HAS_MANIFOLD", "-isystem", str(prefix / "include")], [str(archive)]
+
+
 def helper():
     compiler = shutil.which("clang++")
     if not compiler or not (INCLUDE / "rapidjson/document.h").is_file():
@@ -54,7 +63,9 @@ def helper():
             raise ValueError("ANVIL_PIERCE_DONOR_INCOMPLETE")
         files += implementation + sorted(POLY2TRI.rglob("*.h"))
         extra = ["-DSOLUM_ANVIL_HAS_POLY2TRI","-isystem",str(POLY2TRI),*map(str,implementation)]
-    inputs = [subprocess.check_output([compiler, "--version"], text=True, timeout=5), FLAGS, extra,
+    manifold_files, manifold_flags, manifold_libs = manifold_inputs()
+    files += manifold_files
+    inputs = [subprocess.check_output([compiler, "--version"], text=True, timeout=5), FLAGS, extra, manifold_flags, manifold_libs,
               {str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path): sha(path.read_bytes()) for path in files}]
     key = sha(json.dumps(inputs, sort_keys=True).encode())
     with (CACHE / "build.lock").open("a") as lock:
@@ -73,8 +84,8 @@ def helper():
                 raise ValueError("ANVIL_THERMAL_GUARD_65C")
         with tempfile.TemporaryDirectory(dir=CACHE) as build:
             binary = Path(build) / "anvil"
-            done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra,
-                                   str(SOURCE), "-o", str(binary)], capture_output=True, timeout=45)
+            done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra, *manifold_flags,
+                                   str(SOURCE), *manifold_libs, "-o", str(binary)], capture_output=True, timeout=180)
             if done.returncode:
                 (CACHE / "compile_error.txt").write_bytes(done.stderr[-12000:])
                 raise ValueError("ANVIL_COMPILE_FAILED_SEE_LOCAL_RECEIPT")

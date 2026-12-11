@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "mission": "SOLUM_UI_EDITOR_MASTER_20261105",
+  "count_method": "DONE packages / 12; not time estimate or test-count percentage",
+  "next": "2026-11-15 ONE engine APK published Download/SOLUM_APK/SOLUM_ENGINE_LATEST.apk, SHA25611f1661f3019543dcf0080a271a9fe33113e5e310bdfeeb9f9e0441e32d9ce4a;17 package checks PASS. Next owner-authorized device open/Editor/input/rotation/lifecycle/RAM/visual verdict. Not installed. No rebuild/re-audit absent changed source. GAME authoring and scene curve binding remain incomplete.",
+  "pause_note": "2026-11-14 owner resumed common Editor/Inspector/Blueprint source work and accepts HTML Ink II as design baseline. Old V15 remains unaccepted with known regressions; historical host package counters are NOT Android integration progress. External CURRENT_MISSION/LAST_HANDOFF own active status.",
+  "priority_override": "User after V14:finish document tabs/Edit menus/options and common shell before deeper VFX nodes. Reuse existing palette;V14 numeric RGBA/curve key forms not accepted professional UX. Then bounded Android/SOLUM integration;not endless host graph polish.",
+  "design_baseline": "2026-11-14 Download/solum_ui_ink_v2.html accepted as working style baseline; not runtime/Android acceptance. Preserve historical12package counters/evidence without claiming their QML matches latest HTML.",
+  "packages": [
+    {
+      "id": "U01",
+      "title": "Настоящий Qt preview без APK",
+      "status": "DONE",
+      "acceptance": "Native executable, same QML in portrait/landscape, reproducible PNG and pinned source evidence",
+      "evidence": "_work/ui_qt_probe/v2/receipt.json"
+    },
+    {
+      "id": "U02",
+      "title": "Базовые общие контролы",
+      "status": "DONE",
+      "acceptance": "C++ value validation; reusable buttons, fields, sliders, SVG icons, palette and elementary key editing; no claim of complete professional tools",
+      "evidence": "_work/ui_qt_probe/v2/receipt.json"
+    },
+    {
+      "id": "U03",
+      "title": "Настройки и расширенное оформление",
+      "status": "DONE",
+      "acceptance": "Dark only; font size/weight, radius, border, density/icon sizes, accent, reduced motion; schema validation, live application, save/restore/reset; checkerboard alpha; no fake material intensity",
+      "evidence": "_work/ui_qt_probe/v3/receipt.json; 47/47 PASS, real mouse prefs/save/reset/alpha, typed JSON roundtrip; target Android remains U10/U11"
+    },
+    {
+      "id": "U04",
+      "title": "Описания свойств и каталог компонентов",
+      "status": "DONE",
+      "acceptance": "Typed PropertyDescriptor/EditorHint; numeric/slider, bool/switch/check, enum, vector, asset ref; units/range/read-only/errors; UI preference separate from engine data; NumberEditor keyboard+stepper+hold-drag velocity increasing with displacement, bounded/release/cancel",
+      "evidence": "_work/ui_qt_probe/v4/receipt.json; 76/76 PASS, synthetic UI enum/XYZ/asset/bool/readonly and number rate/step/input tests. Asset IDs are bounded fixture resources, not U06 project browser; engine adapter remains U10."
+    },
+    {
+      "id": "U05",
+      "title": "Рабочее пространство и окна",
+      "status": "DONE",
+      "acceptance": "Panels/tabs/docking left/right/bottom, resize/collapse/pin, context return, per-orientation saved layout, reset without scene loss",
+      "evidence": "_work/ui_qt_probe/v5/receipt.json: 109/109 PASS, QML warnings 0; connected header drag/resize/collapse/close/reopen/save/load/tab scroll; orientation profiles and invalid-load atomicity. Bounded Qt layout owner, not arbitrary desktop split windows or Android integration. Compact defaults and empty viewport per user."
+    },
+    {
+      "id": "U06",
+      "title": "Project Home и Asset Browser",
+      "status": "ACTIVE",
+      "acceptance": "Real project/folder listing, search/filter/sort, folders vs collections, selection/preview, import queue through existing owner, broken/missing/empty states, no mock success",
+      "wip": "V11:254/254 host UI PASS,QMLwarnings0;19/19 actual asset owner bridge checks PASS. Canonical type categories from SolumContentBrowserV1.folderFor feed hide/collapse/reopen navigation and real grid;filter before owner result limit,unknown category atomic reject. Type badge lower-left,real bounded managed TEXTURE preview,no fake material sphere/MI guess. Prior folderCRUD/colors/trash and collections retained. Remaining:Project Home/session/recovery,arbitrary project folder membership/root bootstrap with existing owner,instance descriptor/preview,SAF/Android/in-process integration. Category tree is not mutable project folder storage;current toggle not yet persisted. User visual verdict pending.",
+      "evidence": "_work/ui_qt_probe/v11/receipt.json;_work/ui_qt_probe/asset_bridge/test_receipt.json;ASSET_BRIDGE_API_RU.txt"
+    },
+    {
+      "id": "U07",
+      "title": "Действия, меню и диалоги",
+      "status": "ACTIVE",
+      "acceptance": "Toolbar/context menu/modal/popover/dropdown/confirm/progress; focus/input capture/cancel; shared action IDs and real enabled/read-only reasons",
+      "wip": "V11 retains V10Focus/gear and adds actual bounded import Jobs dialog with queue history/reasons,indeterminate busy,no fake percent,safe queued-only cancel routing,refresh via existing owner,Escape/close without import/history/document mutation. UI suite254/254PASS,QMLwarnings0. Remaining:complete shared action availability/disabled reasons and domain document actions,then Android input proof U10/U11;not DONE.",
+      "evidence": "_work/ui_qt_probe/v11/receipt.json;source_manifest.sha256;WORKSPACE_API_RU.txt;ASSET_BRIDGE_API_RU.txt"
+    },
+    {
+      "id": "U08",
+      "title": "Профессиональные редакторы",
+      "status": "ACTIVE",
+      "acceptance": "RGB/HSV/HEX/alpha and explicit HDR; curves with keys/tangents/interpolation/zoom/snap; shared typed graph presentation with matching wires, hollow/filled sockets, reroute/fan-out, compatibility validation, explicit execution order, touch pan/zoom/link; document tabs/contextual domain editors, RU/EN label/search aliases; reuse existing domain owners, not rewrite VFX",
+      "scope_note": "R2 explicitly adds professional graph/editor presentation to U08; denominator stays12, effort is larger. No runtime domain completion claimed from UI fixtures.",
+      "wip": "V13 296/296hostUI PASS,QMLwarnings0;5/5real protocol checks. UI draft Apply/Cancel preserves accepted GraphSession/compiled output on invalid edits;creation/removal from current catalogue templates,unit selection and valid applied new-node proof. Numeric drag stages locally and sends one final update;draft generation fences stale messages after Cancel. Long-press blank canvas opens searchable RU/EN palette and creates at exact graph point without camera jump;body/pan guarded. Still needs full typed node params/resource picker,wire drag/pinch/editable reroute,multi-doc/domain adapters/HDR/curves/full localization,worker-loss recovery/API/Android. No complete editor or AAA runtime claim.",
+      "evidence": "_work/ui_qt_probe/v13/receipt.json;draft_protocol_receipt.json;graph_transport_receipt.json;source_manifest.sha256;GRAPH_API_RU.txt"
+    },
+    {
+      "id": "U09",
+      "title": "API, MCP и документация",
+      "status": "OPEN",
+      "acceptance": "Same typed operations from UI/API/MCP, validation/revision/errors, component/schema/theme/layout references with executable examples; no second engine document or Undo"
+    },
+    {
+      "id": "U10",
+      "title": "Qt Android и Filament integration",
+      "status": "ACTIVE",
+      "wip": "Existing engine opt-in Qt shell packaged with original physics/Filament; native6checks, styles25Cpp+11QML, shell11checks, Android Gradle payload and signed APK17checks PASS. Compact streamed packaging avoids653MiB asset duplicates. No install/Activity/IME/rotation/composition/RAM/visual evidence. GAME graph authoring unconnected; no full Editor DONE.",
+      "acceptance": "Bounded Android interop proof before production migration; input/lifecycle/thread/resource ownership, SOURCE fallback; no replacement of Filament or blind app rewrite"
+    },
+    {
+      "id": "U11",
+      "title": "Проверка на телефоне",
+      "status": "OPEN",
+      "acceptance": "IME/insets/accessibility/font scale/rotation/activity restoration/touch gestures; target presented frame pacing/memory/thermal evidence at parity; host unavailable not PASS"
+    },
+    {
+      "id": "U12",
+      "title": "HARDENING и финальная приёмка",
+      "status": "OPEN",
+      "acceptance": "Failure/recovery/layout corruption/regression/long session checks, user visual acceptance, final docs, known limits and migration decision; no DONE by PNG/compile alone"
+    }
+  ]
+}

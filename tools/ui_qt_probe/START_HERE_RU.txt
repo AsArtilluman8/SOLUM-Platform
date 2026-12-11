@@ -1,0 +1,48 @@
+SOLUM UI / Qt Quick + C++ / ИЗОЛИРОВАННЫЙ PROBE
+
+Запуск: bash tools/ui_qt_probe/preview.sh
+Нужен существующий Termux Qt 6 с Quick, Controls, Testlib и offscreen plugin.
+Ничего не устанавливает. Собирает только маленький native executable, не APK.
+Текущий выход: _work/ui_qt_probe/v13/*.png и receipt.json.
+V1 evidence остаётся в _work/ui_qt_probe/output/ и прежней Download-копии.
+
+Владельцы:
+main.cpp — runner и synthetic UI checks; ProbeFixture.h / ProbeModel —
+ТОЛЬКО пробные значения и локальный JSON, не движковый документ.
+Theme.qml — общие визуальные токены.
+SolumButton.qml / ValueField.qml — переиспользуемые компоненты.
+SolumIcon.qml / assets/icons/ — Phosphor Duotone SVG, MIT, pinned provenance.
+SolumSlider.qml — общий стиль ползунков.
+UiPreferences.h / SettingsPanel.qml — normal/Advanced оформление, validation/save/reset.
+AlphaSlider.qml / Checkerboard.qml / ColorSwatch.qml — визуальная непрозрачность.
+PREFERENCES_API_RU.txt — реальные вызовы и ограничения U03.
+Main.qml — адаптивная раскладка, не владелец engine document.
+UiPropertyDescriptor.h / PropertyRow.qml / PropertyInspector.qml — типизированный
+каталог presenter; NumberEditor.qml — ввод/стрелки/hold-drag скорости.
+COMPONENTS_API_RU.txt — описание типов, validation и gesture boundaries.
+UiWorkspace.h / DockPanel.qml / DockHeader.qml — UI layout/session owner,
+панели/вкладки/геометрия/сохранение. WORKSPACE_API_RU.txt — API и ограничения.
+UiFileBrowser.h / FileBrowser.qml — реальные локальные папки, поиск и preview,
+не registry. FILES_API_RU.txt — ограничения корня/чтения и оставшийся scope U06.
+HostAssetBridge.java / UiAssetBridge.h — host transport к существующим
+SolumAssetRegistryV1/ContentBrowser; ASSET_BRIDGE_API_RU.txt — owner и proof.
+Для этой части сначала bash tools/ui_qt_probe/build_asset_bridge.sh
+и python tools/ui_qt_probe/test_asset_bridge.py. Ничего не устанавливается.
+HsvPicker.qml / CurveEditor.qml — пробные редакторы, не engine systems.
+GraphView.qml/UiGraphBridge.h/graph_worker.py — Qt presentation поверх существующей
+GraphSession и source-hash-verified compiled authoring. GRAPH_API_RU.txt описывает
+семантику,host-only транспорт,реальные команды и обязательный остаток до editor.
+Нельзя переключаться на HTML или выдумывать compiler/renderer ради картинки.
+
+Не подключено к production. Нет второй модели документа или Undo движка.
+Нельзя выдавать software/offscreen screenshots за Android touch/FPS/Filament proof.
+Блоки transform/play показаны отключёнными, пока нет реального dispatch.
+Кривая пока линейная, четыре ключа; нет tangent editor/pinch zoom.
+Палитра RGB/HSV+alpha, не HDR material pipeline.
+Viewport пустой: borrowed картинка шара удалена по запросу пользователя.
+По умолчанию compact (36 px controls / 13 px text); высота доступна в обычных
+настройках, отступы/иконки/жирность в Advanced. Можно увеличить под свой палец.
+
+Отдельный checkpoint:
+/root/.local/state/solum-codex/644af050bc09e8fe/ui_editor_qt_probe_20261105/CURRENT_MISSION.txt
+и LAST_HANDOFF.txt рядом. Root VFX mission НЕ менять.

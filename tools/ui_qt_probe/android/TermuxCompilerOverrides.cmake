@@ -1,0 +1,42 @@
+# Qt's documented QT_TOOLCHAIN_INCLUDE_FILE hook, after the stock NDK toolchain.
+# Existing NDK headers/stubs retained; no in-place NDK/compiler/STL replacement.
+set(_solum_termux_prefix "/data/data/com.termux/files/usr")
+foreach(_pair "C;clang" "CXX;clang++")
+    list(GET _pair 0 _language)
+    list(GET _pair 1 _name)
+    if(NOT EXISTS "${_solum_termux_prefix}/bin/${_name}")
+        message(FATAL_ERROR "SOLUM Qt host: Termux ${_name} unavailable; keep SOURCE")
+    endif()
+    set(CMAKE_${_language}_COMPILER "${_solum_termux_prefix}/bin/${_name}" CACHE FILEPATH "Termux host compiler" FORCE)
+    set(CMAKE_${_language}_COMPILER "${_solum_termux_prefix}/bin/${_name}")
+endforeach()
+set(CMAKE_AR "${_solum_termux_prefix}/bin/llvm-ar" CACHE FILEPATH "Termux host ar" FORCE)
+set(CMAKE_RANLIB "${_solum_termux_prefix}/bin/llvm-ranlib" CACHE FILEPATH "Termux host ranlib" FORCE)
+set(CMAKE_AR "${_solum_termux_prefix}/bin/llvm-ar")
+set(CMAKE_RANLIB "${_solum_termux_prefix}/bin/llvm-ranlib")
+# Use headers paired with the chosen NDK, not Termux's default libc++ include directory.
+if(CMAKE_SYSROOT)
+    set(CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES "${CMAKE_SYSROOT}/usr/include/c++/v1")
+    string(FIND "${CMAKE_CXX_FLAGS}" "-nostdinc++" _solum_no_stdinc)
+    if(_solum_no_stdinc EQUAL -1)
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -nostdinc++")
+    endif()
+    # New host clang no longer searches NDK25's old clang resource directory.
+    # Reuse its arm64 atomic/unwind archives; no copies or STL substitution.
+    set(_solum_ndk_runtime "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/14.0.6/lib/linux/aarch64")
+    if(NOT EXISTS "${_solum_ndk_runtime}/libatomic.a" OR NOT EXISTS "${_solum_ndk_runtime}/libunwind.a")
+        message(FATAL_ERROR "SOLUM Qt host: existing NDK25 arm64 atomic/unwind archives unavailable")
+    endif()
+    foreach(_kind EXE SHARED MODULE)
+        string(FIND "${CMAKE_${_kind}_LINKER_FLAGS}" "${_solum_ndk_runtime}" _solum_has_runtime)
+        if(_solum_has_runtime EQUAL -1)
+            set(CMAKE_${_kind}_LINKER_FLAGS "${CMAKE_${_kind}_LINKER_FLAGS} -L${_solum_ndk_runtime}")
+        endif()
+        string(FIND "${CMAKE_${_kind}_LINKER_FLAGS}" "-fno-termux-rpath" _solum_no_rpath)
+        if(_solum_no_rpath EQUAL -1)
+            # Termux clang injects a host sysroot RUNPATH even when CMake RPATH is disabled.
+            # Android-packaged artifacts must not retain that private build directory.
+            set(CMAKE_${_kind}_LINKER_FLAGS "${CMAKE_${_kind}_LINKER_FLAGS} -fno-termux-rpath")
+        endif()
+    endforeach()
+endif()

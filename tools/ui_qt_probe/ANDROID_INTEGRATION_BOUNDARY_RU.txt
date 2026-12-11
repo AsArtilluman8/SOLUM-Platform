@@ -1,0 +1,65 @@
+U10 — точная граница после оболочки Editor (2026-11-06)
+
+LATEST2026-11-14: source adapter + real isolated Android native witness собраны.
+tools/ui_qt_probe/android/README_RU.md — точный маршрут; check_android_host.py —6checks
+PASS (Java actual API, target syntax,156C++ symbols, host helper, real ELF/QML URI/freshness,
+source unchanged). _work/ui_android_cmake_preflight/v3/ —565KiB Android .so, НЕ APK/AAR.
+Upstream androiddeployqt6.11.1 built483472bytes, localGPL/source/hash retained.
+Qt CMake configure/generate uses existing NDK25 headers/stubs + Termux clang21 through
+documented include hook, existing atomic/unwind and -fno-termux-rpath; SDK not rewritten.
+Actual app libc++ is NDK28 (earlier statement 'NDK25 installed' only refers local toolchain).
+No target runtime/IME/Surface/Android RAM/visual proof yet. NEXT packaging/runtime host,
+not re-download kit/re-audit features. API26/app vs Qt28 + single packaged STL still unresolved.
+No production Activity/Gradle migration, APK/AAR build or APK install at this stage.
+
+ОБНОВЛЕНИЕ AUTHORITY / INSTALL 2026-11-14
+Владелец разрешил небольшой Android Qt kit с экономией места и удалением своего
+download/temp. Установлен официальный6.11.1 arm64: qtbase/qtdeclarative/qtsvg/qtshadertools,
+без Creator/docs/examples/debug/других ABI/нового NDK. Логический объём356,483,207 bytes,
+свободно после1,539,694,592 bytes. Архивы/own temp удалены, старый Qt не изменён.
+Ограничение512MiB и резерв1GiB, SHA1 из HTTPS-sidecar + локальный SHA256,
+safe member paths/размеры. Код tools/ui_qt_probe/install_android_kit.py;
+точные URL/hash/результат _work/toolchains/qt_android_6.11.1/receipt.json.
+INSTALLED_NOT_INTEGRATED означает только распакованный verified kit, не build/runtime.
+Проверено: Qt Android Core ELF требует API28, собран NDK27c; приложение сейчас
+minSdk26/compileSdk34, установлен адаптированный NDK25, JDK21/SDK36 есть.
+Не менять minSdk/NDK/STL/Gradle автоматически. Требуется отдельный bounded host
+proof с QtQuickView поверх существующей Android Activity/Filament Surface, а не
+QtActivity вместо всей Activity. Compatibility, packaging licenses/LGPL/source
+obligations и память UI+Surface проверяются до production migration.
+Старый запрет на packages ниже отменён только для этого ограниченного kit install;
+разрешения на установку APK/большие SDK/production build отсюда не следуют.
+
+ФАКТЫ ЛОКАЛЬНОЙ ПРОВЕРКИ
+Текущий preview собирается Termux Qt6.11.1 через linux-clang и использует
+offscreen/software. В установленном plugins/platforms есть eglfs,minimal,
+minimalegl,offscreen,vkkhrdisplay,vnc,wayland,xcb;Android plugin не найден.
+В mkspecs присутствует android-clang,но это конфигурация сборки,не Android kit.
+В проверенных стандартных путях Qt нет androiddeployqt/Qt6Android.jar.
+Android SDK в ~/android-sdk существует;не утверждать,что SDK отсутствует.
+
+СУЩЕСТВУЮЩИЙ ВЛАДЕЛЕЦ ПРИЛОЖЕНИЯ (не изменялся)
+apps/engine/src/main/java/com/solum/engine/FilamentGlbPreviewActivity.java:
+onCreate создаёт SurfaceView;FilamentRenderController остаётся renderer owner.
+apps/engine/build.gradle:Android application com.solum.engine,compileSdk34.
+QML viewport не должен создавать второй Filament Engine или владеть его Surface.
+
+МИНИМАЛЬНЫЙ СЛЕДУЮЩИЙ PROOF
+1. Согласовать получение отдельного Android Qt kit с проверкой версии/ABI/лицензий
+   и дискового бюджета. Не переустанавливать работающий Termux Qt,не трогать auth.
+2. Отдельный изолированный Android host для тех же общих QML-компонентов:
+   сначала input/IME/insets/lifecycle,без миграции огромной Activity.
+3. Затем один bounded интеграционный вход существующего SOLUM owner и Filament
+   Surface под UI. Уточнить lifecycle/thread ownership до кода. SOURCE fallback.
+4. Только после этого менять production host и подключать остальные действия.
+
+НЕ ДОКАЗАНО
+Совместимость Android Qt kit с имеющимся NDK/Gradle/ABI и стоимость композиции
+UI+Surface. Наличие мkspecs/SDK не доказывает эти пункты. Не копировать Linux
+libQt6*.so в APK как готовый Android runtime.
+
+AUTHORITY BOUNDARY
+Текущая изолированная mission не разрешает installs/packages/SDK/APK или edits
+apps/engine/Gradle. Для шагов1–3 нужен явно ограниченный integration scope.
+До него доступны read-only diagnostics;не заменять блокер дальнейшей полировкой
+VFX параметров/кривых и не объявлять подключённым только по PNG.

@@ -1,0 +1,93 @@
+U06 / файловый браузер и изменяемые папки — bounded Qt scope
+
+UiFileBrowser.h — представление одной заданной папки; по умолчанию read-only.
+Явный metadata path включает запись только в отдельный рабочий корень.
+«Исходники» остаются tools/ui_qt_probe/assets только для чтения.
+«Мои папки» — реальные файлы в _work/ui_qt_probe/v9/user_files, не AssetID.
+Во время тестов применяется QTemporaryDir, пользовательские папки не удаляются.
+Не создаёт AssetID, не копирует payload, не сохраняет второй реестр.
+В host preview корень явно tools/ui_qt_probe/assets; весь телефон/repo не сканируется.
+FileBrowser.qml получает theme и fileSource; root не выбирается из UI.
+Все пути относительные. canonical path проверяется на принадлежность корню,
+включая symlink; отсутствующая/внешняя ссылка не активируется.
+
+API
+rows: name/path/directory/kind/bytes/modified/safe/status; path — путь файла,
+не AssetID. navigate(relative), up(), refresh(), activate(relative).
+setQuery(text): до 128 символов, поиск без учёта регистра В ТЕКУЩЕЙ папке.
+setFilter(all|images|models|folders), setSort(name|size|recent).
+Папки сохраняются в filters images/models для навигации; идут перед файлами.
+Не рекурсивный глобальный поиск. Предел чтения: 256 записей одной папки;
+truncated явно показывается. Нет обещания найти всё в переполненной папке.
+
+selected — metadata выбранного файла; previewUrl только для реального
+PNG/JPEG/WebP до 8MB и 16MP. SVG/3D не выдаются за отрендеренный материал/меш.
+В UI явно написано «Исходный файл · реестр показан отдельно»; наличие или
+отсутствие регистрации не угадывается по файлу. Owner bridge показывает её отдельно.
+Обновление при удалении выбранного файла сбрасывает selection.
+Неправильный запрос не меняет query/filter/folder/rows; state/message объясняют отказ.
+Чтение папки синхронное и ограниченное; крупные remote/storage-provider trees
+и Android SAF не проверены, не считать этот backend production SAF adapter.
+
+Существующие движковые владельцы (read-only изучены, source не изменён)
+apps/engine/.../runtime/assets/SolumAssetRegistryV1.java:
+единственный AssetID/payload/persistence/import owner, hash validation, dependencies.
+Registry persistence properties+hex, не JSON. Не писать parallel registry.
+apps/engine/.../editor/SolumContentBrowserV1.java:
+disposable query projection поверх registry, virtual folders по типам,
+search/tags/used-by/dependencies/rename, PlacementHost→scene command boundary.
+tools/test_solum_node08_content_browser.py — существующий host harness.
+
+ОСТАТОК U06
+Project Home Create/Open/Recent/Recovery через каноническое project boundary;
+registered AssetID collections и metadata, полный query/details UX,
+dependencies/used-by/repair и assignment через existing scene boundary.
+Очередь импорта уже подключена в host proof: см. ASSET_BRIDGE_API_RU.txt.
+Реальные owner receipts, rename, queued cancellation и registry tab проверены.
+Файлы ≠ виртуальные папки registry ≠ collections: не смешивать эти три сущности.
+Не присваивать U06 DONE по этой первой файловой панели.
+
+ИЗМЕНЯЕМЫЕ ПАПКИ / V8
+createFolder(name), renameFolder(relative,name), setFolderColor(relative,#RRGGBB).
+updateFolder(relative,name,color): атомарный пользовательский edit; metadata save
+через QSaveFile. При отказе записи попытка откатить физическое переименование;
+если откат невозможен, запись блокируется до ручной проверки. Это не engine Undo.
+Имена 1–64, без /, \\, control chars, точек в начале/конце; коллизии не затираются.
+Редактировать можно только обычные дочерние папки текущего каталога, не symlink/root.
+Цвет хранится в folder_metadata.json рядом с workspace, не в engine registry.
+При переименовании сохраняются цвета дочерних папок и адреса восстановления.
+trashFolder(relative): same-root rename в скрытую .solum-trash/UUID, не erase.
+Подтверждение в UI обязательно; максимум 32 записи, автоматической очистки нет.
+restoreLastFolder(): последняя папка со всем содержимым/цветом; receipt сохраняется
+между запусками. При конфликте исходного имени ни один файл не перезаписывается.
+Перемещения между дисками, Android SAF, permissions/IME и TOCTOU hostile filesystem
+не проверены. Это локальный single-writer preview, не production SAF backend.
+Restart proof относится к успешно завершённой операции. Прерывание процесса
+между физическим rename и commit metadata не покрыто crash-recovery journal:
+данные остаются в .solum-trash, но может потребоваться ручное восстановление.
+Не выдавать этот PROBE за production crash-safe файловый менеджер.
+Физические папки, подборки AssetID и виртуальные типовые папки реестра различаются.
+Папки файлов не присваивают AssetID и не меняют sourceLocator реестра автоматически.
+
+UI V9 по уточнению пользователя: GridView, плитки заполняют ряд слева направо,
+затем переносятся вниз. Размер сетки зависит от доступной ширины панели.
+Цвет заливки самого SVG, не полоска/бейдж/рамка рядом. Phosphor folder-fill,
+MIT, тот же pinned commit; UiIconProvider использует существующий QtSvg,
+не рисует новую геометрию. Кэш Image, максимум 128px на запрос, не per-frame IO.
+Меню: удержание 450ms, правая кнопка, клавиша Menu/Space по focused tile.
+IDs: folder.open, folder.rename, folder.color, folder.copyPath, folder.trash.
+copyPath(relative) у owner проверяет canonical root и передаёт путь в Qt clipboard.
+Имена меню с многоточием открывают modal/confirm, не меняют данные при открытии.
+«Удалить папку» -> корзина с подтверждением. «Вернуть папку» восстанавливает её.
+Постоянной кнопки … на плитках нет. Обычное нажатие открывает папку, удержание
+не должно одновременно навигировать. Физическое Android touch/clipboard/IME
+остаётся U10/U11, host synthetic mouse не доказывает их.
+Новые кадры и connected proof: _work/ui_qt_probe/v9/receipt.json.
+
+V9 также добавляет renameCollection(id,name) и deleteCollection(id) в существующий
+UiAssetCollections: стабильный UUID, duplicate-name guard, только ссылки на AssetID.
+В UI удаление подборки подтверждается отдельно и НЕ вызывает удаление ассетов.
+Исправлен focus-loss reset названия в полях реестра/подборки: обновление от owner
+идёт по его changed, не при потере фокуса до onClicked кнопки сохранения.
+План Android adapter/in-process owner bridge относится к U10, не заменять
+в будущем всю модель runtime JVM subprocess или синхронным импортом в UI thread.

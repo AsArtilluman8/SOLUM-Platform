@@ -1,0 +1,66 @@
+U06 — host bridge к существующим engine owners
+
+Не новая asset system. HostAssetBridge.java компилирует/вызывает исходные
+SolumAssetRegistryV1 и SolumContentBrowserV1 без изменения apps/.
+build_asset_bridge.sh использует уже установленный JDK/android.jar; без install/APK.
+Host Store реализует AtomicStore: fsync staging file + atomic rename того же каталога.
+FileLock исключает двух writers одного хранилища. Unsupported atomic move — отказ.
+
+Проверка: bash tools/ui_qt_probe/build_asset_bridge.sh
+python tools/ui_qt_probe/test_asset_bridge.py
+_work/ui_qt_probe/asset_bridge/test_receipt.json — отдельное evidence реального owner.
+PNG import fixture в этом тесте — opaque bytes для проверки lifecycle registry,
+не доказательство декодирования текстуры, renderer или AAA качества.
+UiFileBrowser native suite отдельно использует настоящую маленькую QImage.
+
+UiAssetBridge.h — асинхронный транспорт, не import/registry ownership.
+openProject(id): bounded host хранилище ассетов под явно разрешённым outputs root.
+Это НЕ полный ProjectSession/scene save/recovery движка: Project Home ещё не завершён.
+refresh(): snapshot existing ContentBrowser query с текущими фильтрами;
+hashesVerified=false явно, если не включена отдельная hash verification.
+enqueueImport(relativeSource): очередь до 8 ожидающих, источник в resource root до 8MB.
+cancelQueued(jobId): только queued. Активный commit не выдаётся за отменённый.
+renameAsset(AssetID,name): делегирует ContentBrowser, identity сохраняется.
+items: disposable projection с настоящими AssetID/validation/type/dependencies/used-by.
+folders: canonical AssetType -> SolumContentBrowserV1.folderFor(type) из host reply,
+не самостоятельная таблица папок в QML. setFolderFilter(folder): точный member
+canonical списка или /All;неизвестный путь rejected без mutation. Фильтр отправляется
+owner до result limit;не обрезать список,а потом фильтровать в presenter.
+clearFilters сбрасывает также folderFilter. Категория и typeFilter пересекаются:
+например /Material+TEXTURE закономерно пусто,не подмена одного другим.
+RegistryGrid.qml: горизонтальная wrapping grid,скрываемое дерево категорий,
+сворачивание Content,сохранение выбора/категории при скрытии. Это виртуальная
+классификация по типам,не изменяемая файловая иерархия сцены/проекта.
+Типовой badge расположен в нижнем левом углу превью:T/3D/M/FX/AN/SC/IBL.
+MI требует descriptor подтипа,по имени не угадывается;сейчас registry его не даёт.
+previewUrl: только TEXTURE с owner VALID,managed derived file внутри текущего
+project assets,не symlink,до8MiB и4Mпикселей,PNG/JPEG/WebP. QImageReader читает
+только header в cold query;QML загружает thumbnail sourceSize128x128 по требованию.
+Не renderer preview материала/меша. Большое/неподдержанное/битое — type icon,
+без fake sphere;owner ValidationState отдельно от наличия preview.
+В отсутствие project metadata used-by пуст, не доказательство отсутствия consumers.
+jobs: bounded история (до 24 записей при активном пакете), queued/running/done/failed.
+AssetJobs.qml: общая панель этой же очереди,modal/Escape/close без отмены commit.
+Точный процент owner не сообщает:busy показывается неопределённым индикатором,
+не animation-as-progress. cancel действует только для QUEUED через cancelQueued;
+RUNNING поясняет недоступность безопасной отмены,без имитации cancelled.
+refresh доступен только при available&&!busy;нет слепых повторов импорта.
+История ограничена существующим UiAssetBridge,не отдельной базой задач.
+
+Worker: QProcess + QTimer, нет waitForFinished в normal UI hot path.
+На host один JVM subprocess на операцию; это временный transport для proof.
+Android U10 должен заменить его in-process boundary/JNI, а не поставлять JVM worker.
+Timeout 15 секунд/ответ до 2MB: остановка, commit UNKNOWN, очередь BLOCKED;
+нет слепого auto-retry. Явный refresh повторно открывает реестр перед продолжением.
+При process error сохраняется bounded asset_bridge_last_receipt.json c
+owner/reason/operation/project/input/expected/actual/action и native receipt.
+Не показывать accepted только по code=0: нужна корректная owner response.
+
+Ограничения
+Импорт — регистрация/копирование/хеширование payload существующим owner;
+это не automatic conversion любого формата, не Filament preview и не assignment.
+Preview/Place требуют существующего PlacementHost/scene adapter, здесь не заменены.
+Нормальный query проверяет existence/size, не full hash scan. Registry owner остаётся
+источником его ValidationState; не обещать полный content validation по слову VALID.
+Bulk import dependency resolver, Project Home/recovery, collection metadata и
+Android storage provider ещё не закрыты; U06 по этому helper не считается DONE.

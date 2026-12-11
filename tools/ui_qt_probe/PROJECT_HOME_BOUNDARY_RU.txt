@@ -1,0 +1,47 @@
+U06 Project Home — установленный owner и граница интеграции
+
+Найдено в существующем production source (read-only, без изменений):
+apps/engine/src/main/java/com/solum/engine/coliseum/SolumColiseumController.java
+  DOCUMENT_SCHEMA="solum.coliseum.document/v2", version=2.
+  save(File), reload(File), Readback.documentId/documentRevision/savedDocumentRevision/dirty.
+  save: rejects active preview; AtomicFile; marks saved only after write succeeds.
+  reload: Edit mode, no active drag; schema and sourceAssetPath+sourceAssetSha256 match;
+  validates fixture IDs/duplicates/room/transforms before apply, downstream rollback;
+  current owner resets Undo on accepted reload. UI must not create another scene/Undo store.
+apps/engine/.../FilamentGlbPreviewActivity.java
+  runColiseumEdit delegates save/reload to controller.
+  coliseumLayoutFile() -> getFilesDir()/solum_coliseum_layout_v1.json.
+  Имя legacy, но payload version2: не определять schema по имени файла.
+apps/engine/.../editor/SolumAuthoringAdaptersV1.java
+  dispatcher adapters transform/content placement only, not general ProjectSession.
+
+ЧТО НЕ НАЙДЕНО/НЕ ДОКАЗАНО
+Общий ProjectSession/Create/Open/Recent/Recovery owner вне bounded Coliseum slice.
+HostAssetBridge's ascii project key — имя хранилища ассетов, не documentId сцены.
+Он НЕ создаёт новый runtime scene project. Не выдавать его за готовый Project Home.
+Не создавать второй C++ serializer Coliseum JSON ради успешной карточки проекта.
+Host tests tools/test_solum_coliseum_editor.py проверяют transaction logic и
+save/reload rejection до IO, но не доказали успешное Android AtomicFile save/reload.
+JVM android.jar — stub API, не полноценные AssetManager/AtomicFile/org.json runtime.
+Не объявлять host stub или проверку JSON-синтаксиса реальным открытием сцены.
+
+КОНТРАКТ UI PROJECT HOME
+UI owns only recent references/display labels/layout, not document content.
+Card: documentId, displayName, schema/version, location capability, last-open,
+owner-reported status. Path is not identity; rename label doesn't change documentId.
+Create/Open/Continue: typed intent -> availability/permission -> dirty/preview guard
+-> existing session/controller adapter -> actual receipt -> update recent on acceptance.
+Until scene owner connected, action disabled with explicit reason; no mock success.
+Newer schema: unsupported/read-only/migration choice from owner, no silent downgrade.
+Missing recent: Locate/Remove reference; never delete project source with a recent row.
+Recovery: show owner-reported last-good/draft/bak candidates; user chooses;
+do not prefer/overwrite backup by merely checking a .bak file exists.
+Saved document/revision and source hash come from owner, not guessed by UI.
+
+ИНТЕГРАЦИОННЫЙ ОСТАТОК
+Нужен bounded Android/in-process adapter to resident owner + exact open/save/recovery
+receipts under scope U10. Production owner edits/app installs currently outside authority.
+Если общего Create Project API нет, это отдельное архитектурное добавление в engine
+с явным scope, не скрытая часть Qt visual probe. Это не мешает сейчас закончить
+независимые registry query/collections UI, menus/dialogs и component APIs.
+Project Home остаётся незакрытым критерием U06 до настоящего owner proof.

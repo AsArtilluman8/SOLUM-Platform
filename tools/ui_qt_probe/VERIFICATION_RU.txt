@@ -1,0 +1,83 @@
+SOLUM UI — активная проверка и историческое evidence
+
+Текущий ledger: UI_PROGRESS.json. Текущий run: _work/ui_qt_probe/v6/
+receipt.json и run.log; failed=0 и пустой qml_warnings обязательны.
+После запроса пользователя borrowed sphere удалён из QML viewport.
+Viewport пустой с явным сообщением об отсутствии подключения renderer.
+Компактные значения по умолчанию: текст 13 px, контролы 36 px, иконки 18 px,
+отступы 8 px, скругление 6 px. Можно увеличить высоту до 64 px.
+Это осознанный compact preset; 36 px не объявляются Android touch/a11y PASS.
+Новые проверки: layout profiles/fallback, header drag, resize, close/reopen,
+save/load, tab/context/scroll, atomic invalid load, no scene mutation.
+Точные количества/результаты брать из receipt, не из исторического текста.
+U06 WIP: filesystem UI плюс Qt→asynchronous host worker→существующие registry/
+content-browser owners. Отдельный owner regression: asset_bridge/test_receipt.json.
+Импорт подтверждается owner response, не готовностью кадра. Существующие Java
+owners не переписаны на C++ и не продублированы; C++ здесь транспорт/presenter.
+Новый JVM transport — только host proof, не конечная Android runtime architecture.
+
+НИЖЕ ИСТОРИЧЕСКИЙ V2 — не current status и не инструкция продолжения.
+SOLUM UI QT PROBE V2 — 2026-11-05
+
+РЕАЛЬНО ВЫПОЛНЕНО
+Qt 6.11.1 из установленного Termux окружения, native C++ + QML.
+Сборка маленького executable qmake6/make -j1. APK не собирался.
+Рендер настоящих QML-компонентов: offscreen QPA + software Qt Quick.
+Последний V2 прогон 32/32 PASS, QML warnings 0.
+9 PNG: portrait 480x1040, landscape 960x540, narrow 360x800,
+palette, curve, light, numeric и landscape curves.
+16 SVG instances Ready; готовый Phosphor Duotone, MIT, pinned provenance.
+Шрифт Source Sans Pro реально загружен из системы, записан в receipt.
+Проверены 8 сочетаний text/muted/accent со своими фонами: 4,72–15,21.
+Это узкая проверка theme tokens, НЕ полный accessibility аудит.
+
+ПРОВЕРКИ
+C++ value set, NaN/out-of-range без мутации; смена presentation без потери
+значения; HEX validation и сохранение alpha; curve sample и запрет
+пересечения ключей; QSaveFile commit и restore; malformed JSON без мутации;
+synthetic mouse slider/palette/key drag/theme/presentation; resize без
+потери интенсивности/curve; C++ RGB channel validation и сохранение alpha;
+все девять PNG, загрузка SVG/reference illustration, отсутствие QML errors.
+Эти 32 проверки включают 9 capture checks, не 32 функции движка.
+
+ПРОИЗВОДИТЕЛЬНОСТЬ
+Capture+PNG timings каждого из 9 кадров записаны в receipt.json.
+Это стоимость захвата кадра software/offscreen, НЕ UI FPS и НЕ benchmark
+совместной работы с Filament. GPU/device thermal performance UNAVAILABLE.
+Не заявляем улучшения скорости относительно текущего production UI.
+
+ОГРАНИЧЕНИЯ
+Viewport V2 — иллюстрация из пользовательского референса, НЕ Filament.
+Служебные подписи убраны из UI по feedback; граница явно указана в
+Telegram captions и receipt.viewport_source. UI настоящий Qt, но сфера
+не реагирует на color/intensity: material renderer пока не подключён.
+Никакие настройки сцены не изменяются. Пробный QObject не второй engine owner.
+Objects/Assets/transform/settings не подключены, соответствующие controls disabled.
+Кривая линейная, четыре ключа. Нет касательных/pinch/advanced snapping.
+Нет HDR-палитры, docking editor и общего production property registry.
+Проверен QQuickView resize; Android Activity recreation не проверен.
+IME, accessibility, реальные multi-touch, renderer composition UNAVAILABLE.
+Termux kit linux-clang не является доказанным Qt Android APK kit.
+Выбор Qt окончательно НЕ принят: остаются P6-P8 и visual verdict пользователя.
+
+ДОКУМЕНТАЦИЯ И ПРОДОЛЖЕНИЕ
+START_HERE_RU.txt — запуск и владельцы; PLAN_RU.txt — порядок последующих работ.
+V2_DESIGN_RU.txt — актуальный feedback, assets и визуальные ограничения.
+CURRENT_MISSION.txt и LAST_HANDOFF.txt находятся в отдельном UI runtime,
+не в root VFX mission. Там записан NEXT_ACTION: review V2, затем P6.
+Изображения допустимо показывать как промежуточный Qt UI prototype,
+но не как готовый SOLUM Editor или доказанную миграцию Android.
+АКТУАЛЬНО V9 / 2026-11-06
+203/203 connected host checks PASS, QML warnings 0; _work/ui_qt_probe/v9/receipt.json.
+Папки: GridView с горизонтальным переносом вниз; цвет заливки Phosphor SVG,
+не полоска. Long-press меню: open/rename/color/copyPath/trash; confirm/cancel,
+restore после завершённой операции/перезапуска; конфликт имён не затирает данные.
+Проверены точные RGB пиксели SVG, позиции плиток и отсутствие навигации после hold.
+Коллекции: UUID неизменен после rename, confirmed delete не удаляет registry assets.
+Исправлен focus-loss reset текста перед save click. Тесты не ослаблялись.
+Qt offscreen/software и synthetic mouse/clipboard НЕ Android touch/clipboard/IME,
+НЕ Filament interop/target FPS/полный ProjectSession. Crash во время rename/commit
+ещё не покрыт recovery journal; hidden trash не стирается, может требовать ручного recovery.
+Новые 4 кадра доставлены Telegram messages327–330; визуальный verdict за пользователем.
+Ниже — история предыдущих bounded probes, не статус Android migration.
+

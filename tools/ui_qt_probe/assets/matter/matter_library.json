@@ -1,0 +1,735 @@
+{
+ "schema": "solum.matter.library",
+ "version": 1,
+ "accessed": "2026-12-06",
+ "sources": {
+  "density": "https://www.engineeringtoolbox.com/density-solids-d_1265.html",
+  "friction": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html",
+  "textures": "https://ambientcg.com (CC0 1.0)"
+ },
+ "rules": "Values with basis UNKNOWN are not estimated. Engine presets (SolumMatterCore kPresets) are unchanged.",
+ "entries": [
+  {
+   "id": "wood.oak",
+   "label": "Дуб",
+   "symbol": "Дб",
+   "family": "wood",
+   "familyLabel": "Дерево",
+   "physics": {
+    "density_kg_m3": {
+     "value": 720,
+     "basis": "source_value",
+     "source_row": "Oak 0.72",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": 0.48,
+     "basis": "source_kinetic_dry",
+     "static": 0.62,
+     "pair": "oak on oak",
+     "source_row": "Oak | Oak (parallel grain) 0.62 / 0.48",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.wood.oak.dry",
+   "visual": {
+    "textureSet": "Wood049",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Wood049",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Wood049/Wood049_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Wood049/Wood049_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Wood049/Wood049_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/wood.oak.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "wood.planks",
+   "label": "Доски",
+   "symbol": "Дс",
+   "family": "wood",
+   "familyLabel": "Дерево",
+   "physics": {
+    "density_kg_m3": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "pine timber not on the solids page; species unknown",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "wood on wood 0.25–0.5: static/kinetic column unlabelled",
+     "source_row": "Wood | Clean Wood 0.25 - 0.5",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Planks040",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Planks040",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Planks040/Planks040_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Planks040/Planks040_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Planks040/Planks040_1K-JPG_Roughness.jpg",
+     "Metalness": "_work/matter_library_01/textures/Planks040/Planks040_1K-JPG_Metalness.jpg",
+     "AmbientOcclusion": "_work/matter_library_01/textures/Planks040/Planks040_1K-JPG_AmbientOcclusion.jpg"
+    },
+    "swatch": "assets/matter/swatch/wood.planks.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "stone.granite",
+   "label": "Гранит",
+   "symbol": "Гр",
+   "family": "stone",
+   "familyLabel": "Камень",
+   "physics": {
+    "density_kg_m3": {
+     "value": 2700,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      2600,
+      2800
+     ],
+     "source_row": "Granite 2.6 - 2.8",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no granite-on-granite row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.stone",
+   "visual": {
+    "textureSet": "Granite002A",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Granite002A",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Granite002A/Granite002A_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Granite002A/Granite002A_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Granite002A/Granite002A_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/stone.granite.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "stone.marble",
+   "label": "Мрамор",
+   "symbol": "Мр",
+   "family": "stone",
+   "familyLabel": "Камень",
+   "physics": {
+    "density_kg_m3": {
+     "value": 2700,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      2600,
+      2800
+     ],
+     "source_row": "Marble 2.6 - 2.8",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no marble row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Marble012",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Marble012",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Marble012/Marble012_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Marble012/Marble012_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Marble012/Marble012_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/stone.marble.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "stone.brick",
+   "label": "Кирпич",
+   "symbol": "Кр",
+   "family": "stone",
+   "familyLabel": "Камень",
+   "physics": {
+    "density_kg_m3": {
+     "value": 1900,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      1400,
+      2400
+     ],
+     "source_row": "Brick 1.4 - 2.4",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "only brick on wood 0.6, column unlabelled",
+     "source_row": "Brick | Wood 0.6",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Bricks113A",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Bricks113A",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Bricks113A/Bricks113A_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Bricks113A/Bricks113A_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Bricks113A/Bricks113A_1K-JPG_Roughness.jpg",
+     "AmbientOcclusion": "_work/matter_library_01/textures/Bricks113A/Bricks113A_1K-JPG_AmbientOcclusion.jpg"
+    },
+    "swatch": "assets/matter/swatch/stone.brick.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "stone.concrete",
+   "label": "Бетон",
+   "symbol": "Бт",
+   "family": "stone",
+   "familyLabel": "Камень",
+   "physics": {
+    "density_kg_m3": {
+     "value": 2200,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      2000,
+      2400
+     ],
+     "source_row": "Concrete, dense 2.0 - 2.4",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no concrete-on-concrete row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Concrete034",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Concrete034",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Concrete034/Concrete034_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Concrete034/Concrete034_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Concrete034/Concrete034_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/stone.concrete.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "metal.steel",
+   "label": "Сталь",
+   "symbol": "Ст",
+   "family": "metal",
+   "familyLabel": "Металл",
+   "physics": {
+    "density_kg_m3": {
+     "value": 7820,
+     "basis": "source_value",
+     "source_row": "Steel 7.82",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": 0.42,
+     "basis": "source_kinetic_dry",
+     "static": [
+      0.5,
+      0.8
+     ],
+     "pair": "steel on steel",
+     "source_row": "Steel | Steel clean and dry 0.5 - 0.8 / 0.42",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.metal.steel",
+   "visual": {
+    "textureSet": "Metal009",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Metal009",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Metal009/Metal009_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Metal009/Metal009_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Metal009/Metal009_1K-JPG_Roughness.jpg",
+     "Metalness": "_work/matter_library_01/textures/Metal009/Metal009_1K-JPG_Metalness.jpg"
+    },
+    "swatch": "assets/matter/swatch/metal.steel.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "metal.aluminium",
+   "label": "Алюминий",
+   "symbol": "Ал",
+   "family": "metal",
+   "familyLabel": "Металл",
+   "physics": {
+    "density_kg_m3": {
+     "value": 2700,
+     "basis": "source_value",
+     "source_row": "Aluminum 2.7",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": 0.4,
+     "basis": "source_kinetic_dry",
+     "static": [
+      1.05,
+      1.35
+     ],
+     "pair": "aluminium on aluminium",
+     "source_row": "Aluminum | Aluminum clean and dry 1.05 - 1.35 / 0.4",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.metal.aluminium",
+   "visual": {
+    "textureSet": "Metal051A",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Metal051A",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Metal051A/Metal051A_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Metal051A/Metal051A_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Metal051A/Metal051A_1K-JPG_Roughness.jpg",
+     "Metalness": "_work/matter_library_01/textures/Metal051A/Metal051A_1K-JPG_Metalness.jpg"
+    },
+    "swatch": "assets/matter/swatch/metal.aluminium.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "metal.copper",
+   "label": "Медь",
+   "symbol": "Мд",
+   "family": "metal",
+   "familyLabel": "Металл",
+   "physics": {
+    "density_kg_m3": {
+     "value": 8790,
+     "basis": "source_value",
+     "source_row": "Copper 8.79",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "copper on copper 1.6, column unlabelled",
+     "source_row": "Copper | Copper 1.6",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Metal035",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Metal035",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Metal035/Metal035_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Metal035/Metal035_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Metal035/Metal035_1K-JPG_Roughness.jpg",
+     "Metalness": "_work/matter_library_01/textures/Metal035/Metal035_1K-JPG_Metalness.jpg"
+    },
+    "swatch": "assets/matter/swatch/metal.copper.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "glass.common",
+   "label": "Стекло",
+   "symbol": "Сл",
+   "family": "glass",
+   "familyLabel": "Стекло",
+   "physics": {
+    "density_kg_m3": {
+     "value": 2600,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      2400,
+      2800
+     ],
+     "source_row": "Glass, common 2.4 - 2.8",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": 0.4,
+     "basis": "source_kinetic_dry",
+     "static": [
+      0.9,
+      1.0
+     ],
+     "pair": "glass on glass",
+     "source_row": "Glass | Glass clean and dry 0.9 - 1.0 / 0.4",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.glass",
+   "visual": null,
+   "visualNote": "прозрачный материал: процедурный, без текстуры"
+  },
+  {
+   "id": "polymer.rubber",
+   "label": "Резина",
+   "symbol": "Рз",
+   "family": "polymer",
+   "familyLabel": "Полимер",
+   "physics": {
+    "density_kg_m3": {
+     "value": 1100,
+     "basis": "source_value",
+     "source_row": "Rubber, soft commercial 1.1",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "only rubber on asphalt/concrete (pair-specific)",
+     "source_row": "Rubber | Dry Asphalt 0.9 / 0.5 - 0.8",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.rubber",
+   "visual": {
+    "textureSet": "Rubber004",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Rubber004",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Rubber004/Rubber004_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Rubber004/Rubber004_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Rubber004/Rubber004_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/polymer.rubber.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "organic.cork",
+   "label": "Пробка",
+   "symbol": "Пб",
+   "family": "organic",
+   "familyLabel": "Органика",
+   "physics": {
+    "density_kg_m3": {
+     "value": 225,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      200,
+      250
+     ],
+     "source_row": "Cork 0.2 - 0.25",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no cork row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": "solum.cork",
+   "visual": {
+    "textureSet": "Cork004",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Cork004",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Cork004/Cork004_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Cork004/Cork004_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Cork004/Cork004_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/organic.cork.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "organic.leather",
+   "label": "Кожа",
+   "symbol": "Кж",
+   "family": "organic",
+   "familyLabel": "Органика",
+   "physics": {
+    "density_kg_m3": {
+     "value": 860,
+     "basis": "source_value",
+     "source_row": "Leather, dry 0.86",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": 0.52,
+     "basis": "source_kinetic_dry",
+     "static": 0.61,
+     "pair": "leather on oak",
+     "source_row": "Leather | Oak (parallel) 0.61 / 0.52",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Leather037",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Leather037",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Leather037/Leather037_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Leather037/Leather037_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Leather037/Leather037_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/organic.leather.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "organic.fabric",
+   "label": "Ткань",
+   "symbol": "Тк",
+   "family": "organic",
+   "familyLabel": "Органика",
+   "physics": {
+    "density_kg_m3": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "page has bulk cotton 0.08 only, not woven cloth",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no fabric row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Fabric087",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Fabric087",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Fabric087/Fabric087_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Fabric087/Fabric087_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Fabric087/Fabric087_1K-JPG_Roughness.jpg",
+     "Opacity": "_work/matter_library_01/textures/Fabric087/Fabric087_1K-JPG_Opacity.jpg"
+    },
+    "swatch": "assets/matter/swatch/organic.fabric.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "frozen.ice",
+   "label": "Лёд",
+   "symbol": "Лд",
+   "family": "frozen",
+   "familyLabel": "Лёд",
+   "physics": {
+    "density_kg_m3": {
+     "value": 917,
+     "basis": "source_value",
+     "source_row": "Ice 0.917",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": 0.02,
+     "basis": "source_kinetic_dry",
+     "static": 0.1,
+     "pair": "ice on ice at 0 °C",
+     "source_row": "Ice | Ice clean 0 °C 0.1 / 0.02",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Ice003",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Ice003",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Ice003/Ice003_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Ice003/Ice003_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Ice003/Ice003_1K-JPG_Roughness.jpg"
+    },
+    "swatch": "assets/matter/swatch/frozen.ice.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "ground.sand",
+   "label": "Песок",
+   "symbol": "Пс",
+   "family": "ground",
+   "familyLabel": "Грунт",
+   "physics": {
+    "density_kg_m3": {
+     "value": 1500,
+     "basis": "derived_midpoint_of_source_range",
+     "range": [
+      1400,
+      1600
+     ],
+     "source_row": "Sand, dry 1.4 - 1.6",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sand row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Ground054",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Ground054",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Ground054/Ground054_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Ground054/Ground054_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Ground054/Ground054_1K-JPG_Roughness.jpg",
+     "AmbientOcclusion": "_work/matter_library_01/textures/Ground054/Ground054_1K-JPG_AmbientOcclusion.jpg"
+    },
+    "swatch": "assets/matter/swatch/ground.sand.jpg"
+   },
+   "visualNote": null
+  },
+  {
+   "id": "ground.earth",
+   "label": "Земля",
+   "symbol": "Зм",
+   "family": "ground",
+   "familyLabel": "Грунт",
+   "physics": {
+    "density_kg_m3": {
+     "value": 1200,
+     "basis": "source_value",
+     "source_row": "Earth, loose 1.2",
+     "url": "https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+    },
+    "friction": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no earth row",
+     "source_row": "",
+     "url": "https://www.engineeringtoolbox.com/friction-coefficients-d_778.html"
+    },
+    "restitution": {
+     "value": null,
+     "basis": "UNKNOWN",
+     "reason": "no sourced restitution; engine presets keep authored gameplay values"
+    }
+   },
+   "enginePreset": null,
+   "visual": {
+    "textureSet": "Ground048",
+    "license": "CC0-1.0",
+    "source": "https://ambientcg.com/a/Ground048",
+    "maps": {
+     "Color": "_work/matter_library_01/textures/Ground048/Ground048_1K-JPG_Color.jpg",
+     "NormalGL": "_work/matter_library_01/textures/Ground048/Ground048_1K-JPG_NormalGL.jpg",
+     "Roughness": "_work/matter_library_01/textures/Ground048/Ground048_1K-JPG_Roughness.jpg",
+     "AmbientOcclusion": "_work/matter_library_01/textures/Ground048/Ground048_1K-JPG_AmbientOcclusion.jpg"
+    },
+    "swatch": "assets/matter/swatch/ground.earth.jpg"
+   },
+   "visualNote": null
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+U08 — Qt graph boundary / PROBE, не готовый domain editor
+
+Путь команды
+GraphView.qml -> UiGraphBridge C++ -> graph_worker.py (stdio,не HTTP/HTML)
+-> существующий GraphSession -> lower/execute -> существующий authoring owner.
+GraphSession сохраняет единственную принятую source/history/compiled truth.
+Qt хранит только snapshot и временную геометрию drag;нового particle runtime,
+renderer,compiler,recipe store или Undo здесь нет. Все runtime VFX правки вне scope.
+
+Host config
+graph_worker получает явно выбранный project и compiled core. Текущий proof
+использует _work/vfx_core111_java_profiles_02. vfx_author.run проверяет artifact
+SHA и текущие source SHA;не отключать guard и не подменять старым jar.
+Обычная CLI автосборка без compiled_authoring падает на Filament VertexBuffer
+classpath. Причина установлена;использован уже готовый source-matching core,
+не исправление engine source ради UI. Через cwd+samefile сохранены правильные
+пути source manifest между /mnt и /data/data bind aliases.
+Этот Python/JVM транспорт только host proof. Android должен получить in-process
+domain adapter,а не поставлять эти процессы как новый runtime движка.
+
+Команды
+open(): создает в разрешённом UI output project настоящий FIRE preset input и
+GraphSession;семь нод witness графа,не произвольный импорт пользовательского asset.
+number(nodeId,value),move(nodeId,x,y),link(fromPin,toPin),unlink(fromPin,toPin),
+action(undo|redo|save|load): один запрос одновременно,revision из owner snapshot.
+save/load используют qt.vfxgraph только в данном project;owner conflict/path guards.
+Backend проверяет типы/единицы/cycles/unconnected nodes;reject сохраняет принятое.
+Projection pins строится из точного catalogue(),не UI-копии таблицы типов.
+Snapshot:state,nodes,pins,links,compiled_sha256,render_status NOT_CONNECTED_TO_FILAMENT.
+Node move меняет UI source/history,но не compiled execution и не запускает JVM
+при совпадении прежнего command plan — это существующий GraphSession fast path.
+
+Presentation
+Вход слева,выход справа;свободный пин полый,подключённый заполненный. Number/curve
+зелёные,resource/effect/emitter handles синие,Color янтарный. Подтип подписан.
+Два тапa:выход -> вход. Fan-out не дублирует источник;общая точка ветвления.
+Event-driven Canvas проводов,не постоянный animation timer. Промежуточные ноды
+обходятся view-only corridor,не semantic reroute node. Автоматический маршрут
+не является полноценным obstacle router или редактируемым сохранённым reroute.
+Заголовок ноды drag -> один move intent на release,не каждый mouse frame.
+Pan background,wheel/+/- zoom,fit graph/frame selected,Focus и возврат к Assets.
+NumberEditor разделяет controlIdentity (selector) и captured propertyKey (target),
+включая текстовый ввод:retarget не применяет старый draft к новой property.
+
+V13: ЧЕРНОВИК И ПАЛИТРА ПОДКЛЮЧЕНЫ
+draft.begin/draft.apply/draft.cancel:копия UI candidate отдельно от единственной
+принятой GraphSession. В candidate разрешены несвязанные ноды;Apply вызывает
+тот же compiler/session.apply. Reject сохраняет candidate и accepted state.
+Snapshot.state.revision относится к accepted owner;draft.active/revision/dirty
+относятся к UI candidate. DRAFT_UPDATED_NOT_APPLIED не OWNER_ACCEPTED.
+Монотонная draft revision проверяется и после Cancel,не только при active draft:
+запоздалый input не может внезапно примениться к принятому графу.
+draft.add/remove и unit используют точный node catalogue и явные frontend templates,
+не execution implementations. Защищены Root/Output,node/byte budgets и координаты.
+Локальный numeric drag отправляет один итоговый stable node intent на release;
+Apply/Cancel недоступны во время жеста. Cancel gesture отправляет исходное значение.
+GraphPalette.qml:удержание450мс на пустом поле или right click открывают поиск;
+автоматически begin draft,если нужно. Панорамирование>8px подавляет удержание,
+body нод перехватывает нажатия. RU/EN name/kind aliases;показываются только templates,
+готовые к созданию. Unknown templates/resources не имитируются.
+Позиция pointer переводится в graph-space до открытия popup. Добавление на месте
+не центрирует камеру;кнопка Нода размещает ниже текущих узлов и показывает новый.
+Drag/creation bounds теперь совпадают с existing schema ±100000,fit учитывает
+отрицательные координаты. Типы функций/доменов не дописываются ради полноты меню.
+
+НЕ ЗАКРЫТО / следующий обязательный пакет
+1. Полные typed node params для Color/Curve/Emitter/модулей,resource/material picker;
+   сейчас число и units редактируются,но остальные templates не полный inspector.
+2. Реальные открытые документы/tab state,dirty navigation/recovery.
+3. Дальнейшее взаимодействие графа:
+   drag-wire/pinch,editable reroutes/selection и подсветка совместимых входов.
+4. Другие domain adapters (Material/Blueprint/Animation/Widget/Audio/Character),
+   полные fundamental types/RU-EN/HDR/curves. Текущий witness только VFX schema.
+5. Durable worker-loss/reopen/recovery,stale intent/multi-client API/MCP и target
+   Android/Filament proof. Текущий open не восстанавливает потерянную живую session.
+До этого U08 ACTIVE,не DONE;красивый граф не доказывает AAA/runtime качество.

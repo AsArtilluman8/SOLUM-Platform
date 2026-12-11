@@ -1,0 +1,63 @@
+U03 — настройки оформления, Qt/C++ prototype
+
+ОБНОВЛЕНИЕ2026-11-14: тот же UiPreferences теперь владеет scoped styles.
+Приоритет: values → components[тип] → elements[stableId].
+setStyle("component","button","radius",10)
+setStyle("element","file.save","radius",2)
+clearStyle("element","file.save","radius") — снова наследует тип.
+resolveStyle("button","file.save") — эффективные tokens; styles — копия таблиц,
+styleRevision/changed — live invalidation. Scope IDs до128 ASCII-знаков без пробелов,
+до64 типов/256 элементов; разрешены только существующие16 tokens, прежние bounds/types.
+Настройки v2 сохраняют values/components/elements через QSaveFile (≤256KiB);
+v1 читается, scopes пустые. Неверный документ не изменяет текущие значения/таблицы.
+Если валидные отдельно overrides вместе портят contrast — resolve возвращает global
+с styleReason=STYLE_COMBINATION_INVALID_KEEP_GLOBAL, не мутирует и не emit из getter.
+Это не полный CSS: нет новых arbitrary tokens/селекторов/parent cascade.
+ScopedTheme.qml — reusable facade над тем же owner; любой компонент можно вызывать
+с ним через прежний theme API. Автоматически wired button/field/slider по objectName,
+новая оболочка дополнительно panel/editor.shell. Остальные компоненты пока не получили
+автоматическое type/id mapping: не заявлять полное покрытие всех элементов движка.
+Проверки _work/ui_style_scopes/receipt.json:25Cpp+11liveQML PASS, без Android proof.
+
+Владелец: UiPreferences.h, отдельный QObject uiPrefs, НЕ ProbeModel/Scene.
+Схема доступна через uiPrefs.schema; значения через uiPrefs.values.
+QML компоненты получают Theme и не создают свои независимые настройки.
+
+Примеры действующего API:
+uiPrefs.setValue("radius", 16)
+uiPrefs.setValue("fontWeight", 600)
+uiPrefs.setValue("borderWidth", 2)
+uiPrefs.setValue("accent", "#70dce1")
+uiPrefs.setValue("reducedMotion", true)
+uiPrefs.save(); uiPrefs.load(); uiPrefs.reset()
+
+Обычные настройки: размер текста 12–20px, скругление 0–20px,
+HEX акцента, уменьшение анимации, высота контролов 32–64px.
+Расширенные: жирность 400–700, рамка 0–3px с шагом 0.5,
+отступы 4–20px, иконки 16–28px,
+переходы 0–300мс, цвета фона/панелей/полей/текста/выделения.
+Логотип имеет собственный размер; текстовые роли используют размер темы.
+Compact по умолчанию: 13px текст / 36px контролы / 18px иконки / 8px отступы.
+Плотность можно увеличить для удобства касания; 36px не выдаётся за доказанную
+Android accessibility target. Старые сохранённые настройки сохраняют свой размер;
+Reset применяет новый compact default, Save закрепляет его.
+
+Числа проверяются по типу, диапазону и шагу; bool не принимается как 0/1.
+Цвет — #RRGGBB. Нечитаемые комбинации текста не применяются.
+При отказе значения не мутируют; reason — код для API, message — русский
+текст для человека. Это ограниченная проверка контраста, не полный a11y proof.
+
+Save — атомарный QSaveFile, только UI JSON с owner SOLUM_UI_PREFERENCES.
+Reset меняет оформление в памяти; сохранить его на диск — отдельное действие.
+Интерактивный runner читает ui_preferences.json; suite использует отдельно
+test_preferences.json, чтобы не перезаписывать настройки пользователя.
+Настройки сцены и кривой сохраняются отдельно. Scene/Undo не сбрасываются.
+
+Непрозрачность: AlphaSlider.qml — выбранный RGB поверх checkerboard,
+слева alpha 0, справа 1; точный ввод 0–100%. ColorSwatch показывает ту же
+alpha на шахматной подложке. Иллюстрация шара удалена из viewport по запросу.
+Светлая тема исключена; исторические V1/V2 evidence не удалены.
+
+Проверено: v3/receipt.json, 47/47 checks, 0 QML warnings; mouse input,
+сохранение/сброс через настоящие кнопки и отказ от повреждённого JSON.
+Здесь не доказана Android Activity/IME/GPU/Filament интеграция.

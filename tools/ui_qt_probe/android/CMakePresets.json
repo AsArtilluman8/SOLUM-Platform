@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "android-termux-arm64",
+      "displayName": "Isolated Qt Android host; configure only, no engine changes",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../../../_work/ui_android_cmake_preflight/v3",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_WARN_DEPRECATED": "OFF",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/../../../_work/toolchains/qt_android_6.11.1/kit/lib/cmake/Qt6/qt.toolchain.cmake",
+        "QT_TOOLCHAIN_INCLUDE_FILE": "${sourceDir}/TermuxCompilerOverrides.cmake",
+        "ANDROID_NDK_ROOT": "/data/data/com.termux/files/home/android-sdk/ndk/25.1.8937393",
+        "ANDROID_SDK_ROOT": "/data/data/com.termux/files/home/android-sdk",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-28",
+        "QT_HOST_PATH": "/data/data/com.termux/files/usr",
+        "SOLUM_ANDROIDDEPLOYQT_EXECUTABLE": "${sourceDir}/../../../_work/toolchains/qt_android_6.11.1/host_tools/androiddeployqt"
+      }
+    }
+  ]
+}

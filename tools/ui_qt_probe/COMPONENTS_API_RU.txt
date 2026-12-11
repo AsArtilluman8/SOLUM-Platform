@@ -1,0 +1,55 @@
+U04 — общий редактор свойств / Qt Quick + C++
+
+PropertyRow.qml получает descriptor, value и Theme; выдаёт commit(value).
+PropertyInspector.qml создаёт строки по schema/values, выдаёт commit(id,value).
+Компоненты не хранят authoritative value и не создают новый Undo/document.
+SettingsPanel использует тот же PropertyRow, что и каталог разных типов.
+
+Descriptor v1: id, label, type, valueType, owner, operationId, unit,
+min/max/step, readOnly/readOnlyReason, choices, presentations.
+Поддержанные UI type: number, bool, enum, vector3, color, asset, text.
+Color — inline HEX + ColorSwatch; полная палитра отдельная.
+Bool — switch/check, number — slider/число; смена вида не меняет value/revision.
+Unknown type/missing value отключаются и явно обозначаются, не становятся 0.
+Окончательную проверку диапазона/типа/readOnly всегда делает backend owner.
+Ошибка commit отображается по property ID, не молча превращается в PASS.
+
+UiPropertyDescriptor.h — metadata, НЕ второй engine dispatcher.
+ProbeFixture.h — private UI fixture. readProperty/writeProperty служат
+примером boundary; это НЕ подключённый engine API и не renderer binding.
+Проверены правильные/ошибочные типы, bool без 0/1 coercion, enum membership,
+атомарный XYZ, resource ID membership + существование bundled файла,
+отказ для readOnly/unknown, JSON v2 roundtrip; private v1 legacy читается отдельно.
+Примеры asset IDs только preview.reference / preview.icon, не пути на телефон.
+Реальный Project Asset Browser/import/resolver остаётся U06.
+
+Учтён существующий engine контракт SolumAuthoringOperationV1:
+PropertyKey, EditorHint и ValueType STRING/FLOAT/FLOAT3/BOOLEAN/ASSET_ID/ENTITY_ID.
+Будущий adapter использует существующий dispatcher и domain owners.
+UI enum — ограниченная STRING; UI color не является автоматически новым
+engine ValueType: требуется явный domain mapping, не догадка о RGB/alpha.
+TRANSFORM_SET stable IDs/units уже есть в SolumAdaptiveWorkbenchV1;
+нового Transform/Scene/Undo owner здесь не создавали. Engine код не менялся.
+
+NUMBEREDITOR — запрос пользователя
+Прямой ввод (включая десятичную запятую), шаговые SVG стрелки с auto-repeat,
+отдельный drag grip высотой/шириной controlHeight (36px compact по умолчанию).
+Удержание + сдвиг относительно точки захвата:
+deadzone 10px; дальше влево/вправо — быстрее убывание/рост (квадратичная rate).
+Возврат к центру останавливает скорость, release останавливает timer,
+Escape возвращает исходное значение. Bounds/step сохраняются.
+Gesture captures propertyKey, emit hooks для будущего transaction grouping;
+собственного Undo нет. Android interruption/physical touch ещё U11.
+Timer 40ms работает только во время ненулевого hold-drag, не в idle.
+
+ПРОВЕРКИ
+v4/receipt.json: 76/76 PASS, 0 QML warnings.
+Реальные synthetic window events: stepper, typed invalid value + error,
+near/far rate, left, upper bound, release, Escape; bool/check, enum, XYZ,
+asset, readonly; old settings/save/reset/alpha tests остаются PASS.
+Near/far numerical deltas записаны в receipt, это НЕ performance/FPS claim.
+PNG включают 360x800, landscape и прокрученный каталог.
+
+В текущем V5 сфера-иллюстрация удалена. Viewport пустой, Filament не подключён.
+Пакет доказывает reusable UI presenter и owner boundary в probe;
+production engine/Android/Filament integration не подменяется этим результатом.

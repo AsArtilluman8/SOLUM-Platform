@@ -1,0 +1,168 @@
+SOLUM UI — рабочий план, отдельно от VFX
+
+АКТУАЛЬНО 2026-11-14 — ВОЗОБНОВЛЕНО ВЛАДЕЛЬЦЕМ
+Владелец принял HTML Ink II как основу (не как готовый Android UI) и разрешил
+согласованное подключение. Старый STOP/V15 ниже — история, не активная очередь.
+Текущий единый маршрут: EDITOR_INTEGRATION_RU.md. Не ограничивать задачу графом:
+общая оболочка, вкладки, панели, сцена/ресурсы/свойства и Blueprint нужны вместе.
+Существующие Qt компоненты переиспользовать, не переносить HTML VM в движок.
+Android kit/packaging ещё не подтверждены; установки/большие SDK/APK builds
+требуют отдельной authority. До этого разрешены source contracts и CHECK_FAST.
+
+ПАУЗА ПО ПРОСЬБЕ ПОЛЬЗОВАТЕЛЯ ПОСЛЕ ЧАСТИЧНОГО V15
+UI визуально не принят. Ничего автоматически не продолжать:ни оболочку,ни
+граф,ни Android integration. Дождаться выбора другой задачи. Позднее делать
+UI по конкретным описаниям пользователя,постепенно согласовывать общие
+компоненты и переиспользовать их везде. V15 сохранён dirty,его тест прерван
+с выявленными регрессиями;не считать готовым. Исторические планы ниже
+сохраняют требования,но не являются разрешением возобновить работу.
+
+ПРИОРИТЕТ ПОЛЬЗОВАТЕЛЯ ПОСЛЕ V14 (2026-11-06)
+Сначала общая оболочка Editor:документные вкладки,Файл/Правка/Вид/Окно,
+опции и availability через существующих owners. Затем bounded подключение
+к SOLUM/Android/Filament. Не углублять VFX ноды,ресурсный picker или кривые
+до этой границы. V14 RGBA-строки и curve-key поля — технический probe,
+НЕ принятый профессиональный UX. Переиспользовать существующую палитру,
+а полноценный curve editor делать позже. Не объявлять U05 завершённым
+полным Editor:его DONE ограничен ранее проверенными окнами/раскладками.
+Вкладка — документ;Ассеты/Настройки — инструменты,не фальшивые документы.
+
+АКТИВНАЯ РЕВИЗИЯ 2026-11-06 / R2: канонический список — UI_PROGRESS.json,
+12 пакетов U01–U12. Текущий статус/счётчик/evidence брать только из
+UI_PROGRESS.json; здесь не дублируется меняющийся прогресс. Это число пакетов,
+не оценка времени и не процент готовности полного Editor по трудозатратам.
+Старые P1–P8 ниже — только исторический Qt feasibility checklist.
+
+ПАКЕТЫ В ПОРЯДКЕ
+U01 Preview без APK: выполнен, не повторять с нуля.
+U02 Базовые контролы и C++ input: выполнен в bounded scope V2.
+U03 Внешний вид + обычные/расширенные настройки.
+U04 PropertyDescriptor/EditorHint и общий каталог компонентов.
+U05 Окна/вкладки/панели/раскладки/контекст и сохранение рабочего места.
+U06 Project Home, Assets, папки, поиск, фильтры, импорт/очередь/ошибки.
+U07 Общие действия, toolbar, context menu, dropdown, modal/popover, focus.
+U08 Профессиональные палитра/HDR/кривые/precision/gesture editors.
+U09 Общие API/MCP и документация компонентов/стилей/операций с примерами.
+U10 Android Qt + Filament: proof перед migration, SOURCE остаётся fallback.
+U11 Реальная проверка телефона, orientation/IME/restore/input/performance.
+U12 HARDENING, визуальная приёмка пользователя и финальная документация.
+
+ПРИНЯТЫЙ ОРИЕНТИР R2 (пользователь 2026-11-06)
+Концепты Telegram335–338 приняты как приблизительное направление, не как
+окончательный pixel-perfect макет. Нюансы пользователь уточнит в работе.
+Источники: _work/ui_qt_probe/concepts_r2_20261106/CONCEPTS_RU.txt и PNG.
+Не копировать ошибки imagegen: текстуры не M, свободные пины не заполнены,
+широкая раскладка не переносится в портрет без адаптации, .uasset не наш формат.
+
+Порядок реализации общими пакетами, без нового знаменателя:
+A. U05/U07: компактная оболочка, шестерёнка размещения/скрытия, сворачивание,
+   обнаружимый возврат, Focus без изменения layout/document, контекст/поворот.
+   Использовать существующий UiWorkspace, не переписывать доказанные операции.
+B. U06/U07: Project Home/Content Browser через существующих owners; root Content,
+   отдельные read-only Engine ресурсы, стартовые папки проекта, поиск/preview,
+   типовые badges M/MI/Texture и прочие на превью, не на лице папки; source и
+   зарегистрированный asset не смешивать. Полноценная привязка к ProjectSession
+   требуется отдельно; standalone файловый root не считать проектом.
+C. U08/U09: общий graph presentation/interaction adapter: typed sockets/wires,
+   hollow/filled по подключению, reroute/fan-out, явный exec/branch порядок,
+   запрет несовместимых связей с причиной, tap-tap и drag, pan/zoom/selection.
+   Найти и использовать существующие domain schemas/operations, не новый runtime.
+   Вкладки открывают документы, chooser — редактор. В портрете properties sheet,
+   в wide dock. Material/VFX/Blueprint/Widget/Audio — разные domain owners.
+   Animation: hierarchy/clips/timeline/state. World/Character прежде всего 3D.
+   Build/Platform прежде всего настройки/задачи. RU/EN labels/search, ID стабильны.
+   Довести профессиональные HDR/curves и общий action/API контракт.
+   Известные точки повторного использования (прочитаны, не переделывать вслепую):
+   tools/vfx_graph.py::catalogue() — та же таблица типов/единиц, что у compiler;
+   tools/vfx_graph_interactions.js — cold link validation/reconnect/fan-out/zoom;
+   tools/vfx_native_studio_session.py — существующая projection и revision-guarded
+   native intents. Их нынешние палитра/индексы не конечный UI контракт.
+   Qt presentation должен получать domain snapshot и отправлять revisioned intent,
+   не делать второй compiler/graph session ради красивой демонстрации.
+D. U10/U11: отдельный bounded AndroidQt/Filament proof и реальная device validation.
+   Наличие host kit не доказывает Android kit. Если нужны packages/SDK/APK install
+   или расширение source scope — сначала точный blocker и согласование.
+E. U12: hardening, recovery/gestures/accessibility, финальная visual приёмка.
+
+На каждый общий пакет: один связанный patch → релевантный проверочный прогон →
+реальные PNG/видео в ЛС Telegram → ledger/checkpoint. Не генерировать концепт
+вместо рабочего UI. В Telegram промежуточный текст только подпись к изображению.
+Счётчик U01–U12 сохраняется: внутренние тесты и изменения вида не отдельные этапы.
+
+СТРОГИЕ ПРАВИЛА
+Светлая тема снята с текущего scope по пользователю; исторические кадры
+не удалять, новые светлые кадры не делать. Настройки — не новая theme pack.
+Opacity показывать градиентом выбранного цвета поверх шахматной подложки:
+слева 0%, справа 100%. Точное числовое значение тоже доступно.
+Пробную intensity не выдавать за настоящий material/renderer parameter.
+Настройки оформления отделены от данных документа и параметров сцены.
+Не возвращаться только к одной панели/полировке вместо следующего пакета.
+Каждый пакет имеет acceptance в JSON; DONE только с исполнением/evidence.
+Дефекты/UNAVAILABLE фиксировать в handoff; не менять требования ради PASS.
+Новые PNG/видео по логическому результату отправлять в Telegram private,
+не засорять его текстовыми промежуточными статусами без изображения.
+Не устанавливать SDK/packages и не менять overlapping engine owners без
+явной authority и проверки dirty/ownership; не делать commit/push/APK install.
+
+Ниже сохранено прежнее архитектурное направление; NEXT_ACTION берётся
+только из текущей UI mission и UI_PROGRESS.json, не из исторических P-гейтов.
+
+Цель: красивый, понятный mobile-first Editor с общей системой компонентов,
+стилей, API и сохраняемых раскладок. Ручное создание и MCP — разные входы
+в те же операции, не разные владельцы данных. Текущий кандидат Qt Quick/QML
++ C++, запасной RmlUi. Выбор ещё не принят по одному красивому изображению.
+
+ПОРЯДОК РАБОТЫ
+1. Ограниченный Qt PROBE P1–P8 (список ниже).
+2. После доказательства — отдельная ENGINEERING mission:
+   PropertyDescriptor/EditorHint + адаптер существующих engine operations;
+   ThemeTokens + варианты/состояния общих контролов; каталог компонентов.
+   Не делать новую модель Scene или второй Undo.
+3. Общий workbench: viewport, selection, inspector, navigation, docking;
+   сохранение UI preferences отдельно от project document; reset layout.
+   Portrait/landscape, IME/insets/font-scale и возврат в прежний контекст.
+4. Подключать настоящие Project/Assets/Search/Jobs/Problems workflows
+   к общим компонентам. Пустые/ошибочные состояния тоже рабочие.
+5. Профессиональные редакторы: цвет RGB/HSV/HEX+alpha и отдельно HDR;
+   кривые с ключами/касательными/zoom/snap; затем domain workspaces.
+   Blueprint/VFX/Physics не переписывать ради новой оболочки.
+6. Документация компонентов/API для агентов и пользователей;
+   реальные примеры вызова, допустимые presentations, ограничения.
+7. HARDENING и пользовательский визуальный приём на телефоне.
+
+Этот список — направление последующих missions. Детальный implementation
+baseline фиксировать после P8, а не выдумывать процент всего UI сейчас.
+
+ОГРАНИЧЕННЫЙ PROBE: ФИКСИРОВАННЫЕ 8 ПУНКТОВ
+P1 Окружение и изоляция от VFX/production.
+P2 Реальные переиспользуемые компоненты и ThemeTokens.
+P3 Один пробный C++ value/validation owner; slider/число без смены логики.
+P4 Настоящие Qt PNG без APK; одни QML компоненты portrait/landscape.
+P5 Ввод в палитру и drag ключа; локальный save/restore, повреждённый файл.
+P6 Android: ввод/IME, поворот/восстановление/lifecycle, accessibility.
+P7 Filament interop, input ownership, threading/lifetime и замер нагрузки.
+P8 Визуальный verdict пользователя + go/no-go Qt либо RmlUi.
+
+НЕ ПУТАТЬ
+Host/offscreen mouse events != проверка физических Android-жестов.
+Resize QQuickView != Activity recreation после поворота.
+Software Canvas-схема != 3D Filament viewport.
+Пробный C++ QObject != готовый engine property registry/API/MCP.
+Локальный JSON != существующее сохранение проекта.
+Тесты механики != доказательство красоты/готовности Editor.
+Termux linux-clang Qt kit != автоматически готовый Qt Android APK kit.
+
+ПРОВЕРЯЕМОСТЬ БУДУЩИХ ПРАВОК
+Тема меняется в ThemeTokens, компонент — в одном reusable component,
+положение панели — в WorkspacePreferences, функция — у существующего
+owner движка. Не создавать отдельный UI preview, который дублирует
+компоненты приложения. Не внедрять новый renderer вместо Filament.
+
+CHECKPOINT
+Канонический UI runtime:
+/root/.local/state/solum-codex/644af050bc09e8fe/ui_editor_qt_probe_20261105/
+CURRENT_MISSION.txt и LAST_HANDOFF.txt. Root VFX mission не трогать.
+Изменять статус после доказательства, указывать текущий этап/остаток.
+Дефекты записывать с конкретной причиной; выполненные проверки не
+повторять без изменения зависимости. Не уходить в VFX или косметическую
+полировку одного контрола вместо ближайшего gate.

@@ -1,0 +1,42 @@
+SOLUM UI V2 — уточнение пользователя и границы
+
+Пользователь не против SVG и предпочитает готовые лицензированные иконки
+самодельным примитивным значкам. Реплика про нелюбовь к векторам уточнена;
+не переносить её дальше как запрет SVG.
+
+Внедрён Phosphor Duotone (MIT), 24 выбранных иконки, pinned commit:
+2b75f3ad12b420c9504ef05df8d2564a28f8500e.
+assets/icons/LICENSE.txt и PROVENANCE.json; original/ — исходные SVG,
+dark/light/accent/light-accent — те же paths с заменой currentColor.
+SolumIcon.qml — один общий компонент. Геометрия не рисовалась агентом.
+Generated raster atlas был кандидатом и НЕ подключён к коду.
+
+Ориентир — пользовательский SOLUM Material concept:
+/storage/emulated/0/Pictures/Telegram/IMG_20261105_104532_878.jpg
+и Screenshot_20261105-104548.jpg в Pictures/Screenshot.
+Перенесены petrol/graphite surfaces, сдержанный cyan, иерархия панелей,
+отдельный material context и мягкие акценты. Не копировать десктопную
+плотность: на portrait инспектор ниже viewport, на landscape — сбоку.
+
+Theme.qml — цвета, высоты, состояния и контраст двух тем.
+SolumButton.qml — иконка/подпись, icon-only и компактная tab presentation.
+SolumSlider.qml — тонкая дорожка, небольшой knob и мягкое кольцо press.
+ValueField.qml — точные значения с видимым focus.
+Шрифт из существующего Android system Source Sans Pro, не новый download.
+Без blur/glass postprocess; нагрузка с Filament ещё не измерена.
+Служебные надписи убраны из рабочего UI, но остаются в receipt и подписях.
+
+Ввод остаётся реальным: C++ intensity, HEX/HSV/alpha и RGB channels,
+перетаскивание curve key. Оформление не подменяет данные.
+Кривая пока линейная, не обещать полный tangent/zoom editor.
+
+ВАЖНО: sphere viewport — QML Image с иллюстрацией из референса пользователя,
+НЕ работа Filament. UI вокруг неё реальный Qt. Цвет/интенсивность меняют
+probe C++ values, но НЕ эту картинку. Не выдавать картинку за реагирующий
+material preview или выполненную миграцию renderer.
+Objects/Assets/transform/settings пока disabled, не полноценные workflows.
+
+Запуск: bash tools/ui_qt_probe/preview.sh
+V2 выход: _work/ui_qt_probe/v2/; V1 evidence сохранён в output/ и Downloads.
+После V2 review — P6/P7 Android+Filament, затем P8 решение Qt/RmlUi.
+Не повторять VFX/KB audit и не заменять UI mission на VFX.

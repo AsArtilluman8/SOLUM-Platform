@@ -129,6 +129,129 @@ inline Stats stats(const Mesh& m) {
     return s;
 }
 
+// ---------------------------------------------------------------- lint (report, never throws, never edits)
+// Codes: EDITMESH_OPEN_EDGE / EDITMESH_NON_MANIFOLD_EDGE (one finding per edge, face = lowest face using it,
+// a/b = edge vertices), EDITMESH_FLIPPED_NORMAL (one per face whose winding disagrees with its connected part;
+// a closed part with negative volume is inside out), EDITMESH_DEGENERATE_FACE (< 3 corners, repeated corner,
+// zero-length edge or zero area), EDITMESH_BELOW_MIN_FEATURE (edge or face width under MinFeature),
+// EDITMESH_FACE_INDEX (corner out of range; such a face is skipped by every other check).
+struct LintFinding {
+    std::string code;
+    std::uint32_t face = UINT32_MAX;
+    std::uint32_t a = UINT32_MAX, b = UINT32_MAX;  // edge vertices for edge findings
+};
+struct LintReport {
+    Stats stats;  // of the faces with valid indices
+    std::vector<LintFinding> findings;
+    bool clean() const { return findings.empty(); }
+    std::size_t count(const std::string& code) const {
+        return std::size_t(std::count_if(findings.begin(), findings.end(), [&](const LintFinding& f) { return f.code == code; }));
+    }
+};
+inline LintReport lint(const Mesh& m) {
+    LintReport r;
+    const std::size_t nf = m.faces.size();
+    std::vector<char> valid(nf, 1);
+    Mesh checked;  // stats() needs in-range indices
+    checked.verts = m.verts;
+    for (std::size_t fi = 0; fi < nf; ++fi) {
+        const auto& f = m.faces[fi];
+        for (auto i : f.v)
+            if (i >= m.verts.size()) valid[fi] = 0;
+        if (!valid[fi]) r.findings.push_back({"EDITMESH_FACE_INDEX", std::uint32_t(fi), UINT32_MAX, UINT32_MAX});
+        else if (!f.v.empty()) checked.faces.push_back(f);
+    }
+    r.stats = stats(checked);
+
+    struct Use { std::uint32_t face; bool forward; };
+    std::map<std::uint64_t, std::vector<Use>> edges;  // ordered: deterministic report
+    for (std::size_t fi = 0; fi < nf; ++fi) {
+        if (!valid[fi]) continue;
+        const auto& f = m.faces[fi];
+        const std::size_t n = f.v.size();
+        bool degenerate = n < 3, small = false;
+        double maxEdge = 0;
+        std::set<std::uint32_t> corners;
+        for (std::size_t j = 0; j < n; ++j) {
+            const auto a = f.v[j], b = f.v[(j + 1) % n];
+            if (!corners.insert(a).second) degenerate = true;
+            const double len = length(m.verts[a] - m.verts[b]);
+            maxEdge = std::max(maxEdge, len);
+            if (len <= 1e-12) degenerate = true;
+            else if (len < MinFeature) small = true;
+            if (a != b) edges[edgeKey(a, b)].push_back({std::uint32_t(fi), a < b});
+        }
+        if (!degenerate) {
+            Vec3 nw{0, 0, 0};  // Newell: |nw| = 2 * area
+            for (std::size_t j = 0; j < n; ++j) {
+                const auto& a = m.verts[f.v[j]];
+                const auto& b = m.verts[f.v[(j + 1) % n]];
+                nw = nw + Vec3{(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])};
+            }
+            const double twiceArea = length(nw);
+            if (twiceArea <= 1e-12 * maxEdge * maxEdge) degenerate = true;
+            else if (twiceArea / maxEdge < MinFeature) small = true;  // sliver: width across the longest edge
+        }
+        if (degenerate) r.findings.push_back({"EDITMESH_DEGENERATE_FACE", std::uint32_t(fi), UINT32_MAX, UINT32_MAX});
+        else if (small) r.findings.push_back({"EDITMESH_BELOW_MIN_FEATURE", std::uint32_t(fi), UINT32_MAX, UINT32_MAX});
+    }
+
+    // Orientation: walk parts across 2-face edges; parity flips across an edge both faces run the same way.
+    std::vector<std::vector<std::pair<std::uint32_t, bool>>> adj(nf);  // (neighbour, consistent)
+    std::vector<char> partOpen(nf, 0);
+    for (const auto& [key, uses] : edges) {
+        const auto a = std::uint32_t(key >> 32), b = std::uint32_t(key & 0xffffffffu);
+        std::uint32_t lowest = uses[0].face;
+        for (const auto& u : uses) lowest = std::min(lowest, u.face);
+        if (uses.size() == 1) r.findings.push_back({"EDITMESH_OPEN_EDGE", lowest, a, b});
+        if (uses.size() > 2) r.findings.push_back({"EDITMESH_NON_MANIFOLD_EDGE", lowest, a, b});
+        if (uses.size() != 2) {
+            for (const auto& u : uses) partOpen[u.face] = 1;
+            continue;
+        }
+        if (uses[0].face == uses[1].face) continue;  // face folded onto itself: already degenerate
+        const bool consistent = uses[0].forward != uses[1].forward;
+        adj[uses[0].face].push_back({uses[1].face, consistent});
+        adj[uses[1].face].push_back({uses[0].face, consistent});
+    }
+    std::vector<int> parity(nf, -1);
+    for (std::size_t seed = 0; seed < nf; ++seed) {
+        if (!valid[seed] || parity[seed] >= 0) continue;
+        std::vector<std::uint32_t> part{std::uint32_t(seed)}, stack{std::uint32_t(seed)};
+        parity[seed] = 0;
+        bool closed = true;
+        while (!stack.empty()) {
+            const auto f = stack.back();
+            stack.pop_back();
+            if (partOpen[f]) closed = false;
+            for (const auto& [g, consistent] : adj[f]) {
+                if (parity[g] >= 0) continue;  // a conflict means non-orientable: nothing sensible to flag
+                parity[g] = consistent ? parity[f] : 1 - parity[f];
+                part.push_back(g);
+                stack.push_back(g);
+            }
+        }
+        std::size_t odd = 0;
+        double volume = 0;  // signed, as if every odd face were turned back
+        for (auto f : part) {
+            odd += std::size_t(parity[f]);
+            const auto& v = m.faces[f].v;
+            double fv = 0;
+            for (std::size_t i = 1; i + 1 < v.size(); ++i)
+                fv += dot(m.verts[v[0]], cross(m.verts[v[i]], m.verts[v[i + 1]])) / 6.0;
+            volume += parity[f] ? -fv : fv;
+        }
+        int flipped = 1;  // open part: the minority disagrees with the rest (tie: the faces unlike the seed)
+        if (closed && volume < 0) flipped = 0;
+        else if (!closed && odd * 2 > part.size()) flipped = 0;
+        for (auto f : part)
+            if (parity[f] == flipped) r.findings.push_back({"EDITMESH_FLIPPED_NORMAL", f, UINT32_MAX, UINT32_MAX});
+    }
+    std::stable_sort(r.findings.begin(), r.findings.end(),
+                     [](const LintFinding& x, const LintFinding& y) { return x.face < y.face; });
+    return r;
+}
+
 // Remove unused vertices (after extrude/merge), remapping faces and creases.
 inline void compact(Mesh& m) {
     std::vector<std::uint32_t> map(m.verts.size(), UINT32_MAX);

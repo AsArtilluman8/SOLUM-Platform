@@ -147,15 +147,41 @@ def _lz4_block(data: bytes, expected_size: int) -> bytes:
     return bytes(out)
 
 
+TOOL_ROOT = Path(__file__).resolve().parents[2]
+OOZ_ADAPTER = TOOL_ROOT / "tools" / "oodle" / "ooz_cli.cpp"
+
+
 def bundled_ooz_source_dir() -> Path | None:
-    candidate = Path(__file__).resolve().parents[2] / "tools" / "ooz"
+    """Open-source ooz checkout fetched by scripts/build_ooz.sh (kept out of git)."""
+    configured = os.environ.get("UEASSET_OOZ_SOURCE")
+    candidate = Path(configured) if configured else TOOL_ROOT / "tools" / "ooz"
     return candidate if (candidate / "kraken.cpp").exists() else None
+
+
+def ooz_build_command(compiler: str, source: Path, adapter: Path, target: Path) -> list[str]:
+    """Compile every upstream translation unit plus our adapter.
+
+    Upstream kraken.cpp carries its own CLI ``main`` (which also pulls in the
+    compressors), so it is renamed to ``ooz_upstream_main`` and all upstream
+    ``.cpp`` files are linked; the adapter ``#undef``s the macro so its own
+    ``main`` is the only entry point.
+    """
+    units = sorted(str(path) for path in source.glob("*.cpp") if path.name != adapter.name)
+    if str(source / "kraken.cpp") not in units:
+        raise UnsupportedError(f"ooz source {source} has no kraken.cpp")
+    return [
+        compiler, "-O2", "-std=c++17", "-msse4.1", "-mssse3", "-fno-strict-aliasing",
+        "-fpermissive", "-w", "-pthread", "-Dmain=ooz_upstream_main", f"-I{source}",
+        *units, str(adapter), "-o", str(target),
+    ]
 
 
 def build_bundled_ooz(*, force: bool = False) -> Path:
     source = bundled_ooz_source_dir()
     if source is None:
-        raise UnsupportedError("bundled ooz source directory is not installed")
+        raise UnsupportedError(
+            "bundled ooz source directory is not installed; run tools/ue_asset_tool/scripts/build_ooz.sh"
+        )
     machine = platform.machine().lower()
     if machine not in ("x86_64", "amd64", "i386", "i686"):
         raise UnsupportedError(
@@ -165,17 +191,19 @@ def build_bundled_ooz(*, force: bool = False) -> Path:
     target = source / "ooz-helper"
     if target.exists() and not force:
         return target
+    failure = source / "ooz-helper.build-error"
+    if failure.exists() and not force:
+        # One failed build per checkout; do not recompile for every texture.
+        raise UnsupportedError(f"ooz build failed earlier (see {failure}; rerun doctor --build-oodle)")
     compiler = shutil.which("g++") or shutil.which("clang++")
     if not compiler:
         raise UnsupportedError("g++/clang++ is required to build the optional ooz backend")
-    command = [
-        compiler, "-O2", "-std=c++17", "-msse4.1", "-fno-strict-aliasing",
-        str(source / "kraken.cpp"), str(source / "bitknit.cpp"), str(source / "lzna.cpp"),
-        str(source / "ooz_cli.cpp"), "-o", str(target),
-    ]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=180)
-    if result.returncode:
+    command = ooz_build_command(compiler, source, OOZ_ADAPTER, target)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+    if result.returncode or not target.is_file():
+        failure.write_text(" ".join(command) + "\n\n" + result.stderr[-20000:], encoding="utf-8")
         raise UnsupportedError(f"ooz build failed: {result.stderr.strip()[-2000:]}")
+    failure.unlink(missing_ok=True)
     return target
 
 

@@ -35,6 +35,34 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(_normalize_texture_source_png(source,'TSF_RGBA16',5,1),(source,None))
         with self.assertRaisesRegex(Exception,'PNG_BGRA_SOURCE_VERSION_UNVERIFIED'):
             _normalize_texture_source_png(source,'TSF_BGRA8',5,7)
+        # 5.2 has no proof of its own; it must not inherit 5.1/5.3.
+        with self.assertRaisesRegex(Exception,'PNG_BGRA_SOURCE_VERSION_UNVERIFIED'):
+            _normalize_texture_source_png(source,'TSF_BGRA8',5,2)
+
+    def test_ue53_internal_bgra_png_synthetic_header_swaps_rb(self):
+        # Synthetic 5.3 header: 2x1 RGBA8 PNG holding BGRA bytes (Z of a
+        # normal map in stored "red"). Decoded RGB must put Z in blue.
+        from PIL import Image
+        import io
+        ihdr=struct.pack('>IIBBBBB',2,1,8,6,0,0,0)
+        source=(b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',ihdr)
+            +png_chunk(b'IDAT',zlib.compress(bytes([0,255,128,127,255,250,120,130,200])))
+            +png_chunk(b'IEND',b''))
+        result,receipt=_normalize_texture_source_png(source,'TSF_BGRA8',5,3)
+        pixels=list(Image.open(io.BytesIO(result)).get_flattened_data())
+        self.assertEqual(pixels,[(127,128,255,255),(130,120,250,200)])
+        self.assertEqual(receipt['transform'],'UE53_INTERNAL_PNG_BGRA8_RB_TO_RGBA')
+        self.assertIn('UE5.3',receipt['authority'])
+        self.assertTrue(receipt['alpha_preserved'])
+
+    def test_bgra_fixture_verdict_rejects_unswapped_normal_map(self):
+        import importlib.util
+        from pathlib import Path
+        script=Path(__file__).resolve().parents[1]/'scripts'/'verify_png_bgra_fixture.py'
+        spec=importlib.util.spec_from_file_location('verify_png_bgra_fixture',script)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        self.assertEqual(module.normal_map_verdict([128,128,250,255],[250,128,128,255]),[])
+        self.assertTrue(module.normal_map_verdict([250,128,128,255],[128,128,250,255]))
 
     def test_internal_png_rb_normalization_preserves_all_five_filter_modes(self):
         from PIL import Image

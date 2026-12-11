@@ -19,6 +19,50 @@ from ueassettool.errors import FormatError
 from ueassettool.hashes import blake3_digest
 
 
+FAKE_KRAKEN = r'''
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
+typedef std::uint8_t byte;
+int Kraken_Decompress(const byte* src, std::size_t src_len, byte* dst, std::size_t dst_len) {
+    if (src_len != dst_len) return -1;
+    std::memcpy(dst, src, dst_len);
+    return (int)dst_len;
+}
+int main(int argc, char** argv) { return 42; }  // upstream CLI main must be renamed
+'''
+
+
+class OozBuildTests(unittest.TestCase):
+    def test_build_links_all_units_with_upstream_main_renamed(self) -> None:
+        from ueassettool.compression import OOZ_ADAPTER, ooz_build_command
+        self.assertIn("#undef main", OOZ_ADAPTER.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td)
+            for name in ("kraken.cpp", "bitknit.cpp", "compress.cpp"):
+                (source / name).write_text("", encoding="utf-8")
+            command = ooz_build_command("g++", source, OOZ_ADAPTER, source / "ooz-helper")
+            self.assertIn("-Dmain=ooz_upstream_main", command)
+            self.assertIn(str(source / "compress.cpp"), command)
+            self.assertEqual(command[-3:], [str(OOZ_ADAPTER), "-o", str(source / "ooz-helper")])
+
+    def test_fake_upstream_builds_and_decodes_through_adapter(self) -> None:
+        import platform
+        import shutil
+        if not (shutil.which("g++") or shutil.which("clang++")):
+            self.skipTest("no C++ compiler")
+        if platform.machine().lower() not in ("x86_64", "amd64", "i386", "i686"):
+            self.skipTest("ooz build is x86-only")
+        from ueassettool.compression import build_bundled_ooz
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "ooz"
+            source.mkdir()
+            (source / "kraken.cpp").write_text(FAKE_KRAKEN, encoding="utf-8")
+            with patch.dict(os.environ, {"UEASSET_OOZ_SOURCE": str(source)}):
+                helper = build_bundled_ooz(force=True)
+                self.assertEqual(_oodle_block(helper, b"abcd", 4, timeout=10), b"abcd")
+
+
 class CompressionTests(unittest.TestCase):
     def test_android_oodle_abi_writes_complete_durable_receipt(self) -> None:
         """Catches swapping Android Oodle's INPUT SIZE OUTPUT ABI or losing its receipt."""

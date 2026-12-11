@@ -67,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     bulk.add_argument("--max-output", type=int, default=2 * 1024 * 1024 * 1024)
     doctor = sub.add_parser("doctor", help="check/build optional native backends")
     doctor.add_argument("--build-oodle", action="store_true")
+    doctor.add_argument("--force-build", action="store_true", help="rebuild the ooz helper even if present")
     graph = sub.add_parser("graph", help="reconstruct Blueprint/Niagara editor node and pin connections")
     graph.add_argument("asset")
     graph.add_argument("-o", "--output", help="write graph contract JSON")
@@ -191,6 +192,8 @@ def build_parser() -> argparse.ArgumentParser:
     project.add_argument("--textures", choices=("water", "all", "none"), default="water",
                          help="which textures get an image export (others are inventoried only)")
     project.add_argument("--budget-seconds", type=float, help="stop starting new assets after this time; rerun resumes")
+    project.add_argument("--retry-errors", action="store_true",
+                         help="decode again assets whose previous result was an error (e.g. after a decoder fix)")
     index = sub.add_parser("project-index", help="write INDEX.md from decode-project output")
     index.add_argument("output_dir")
     index.add_argument("--title", default="Reference project")
@@ -209,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
             from .reference_project import decode_project
             families = tuple(item.strip() for item in args.families.split(",") if item.strip())
             decode_project(args.content_root, args.output_dir, budget_seconds=args.budget_seconds,
-                           families=families, textures=args.textures)
+                           families=families, textures=args.textures, retry_errors=args.retry_errors)
             return 0
         if args.command == "project-index":
             from .reference_project import build_index
@@ -319,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "doctor":
             result: dict[str, object] = {"python": sys.version.split()[0]}
             if args.build_oodle:
-                result["oodle_helper"] = str(build_bundled_ooz())
+                result["oodle_helper"] = str(build_bundled_ooz(force=args.force_build))
             _json_dump(result, None)
             return 0
         if args.command == "graph":

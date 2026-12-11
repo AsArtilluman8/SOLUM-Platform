@@ -354,6 +354,7 @@ def decode_asset(record: dict[str, Any], out: Path, *, textures: str) -> dict[st
 
 def decode_project(content_root: str | Path, out: str | Path, *, budget_seconds: float | None = None,
                    families: tuple[str, ...] = FAMILY_ORDER, textures: str = "water",
+                   retry_errors: bool = False,
                    log: Callable[[str], None] = print) -> dict[str, Any]:
     content_root, out = Path(content_root), Path(out)
     started = time.monotonic()
@@ -368,7 +369,7 @@ def decode_project(content_root: str | Path, out: str | Path, *, budget_seconds:
             try:
                 previous = json.loads(brief.read_text(encoding="utf-8"))
                 if previous.get("source", {}).get("size") == record["size"] and (
-                        "summary" in previous or "error" in previous):
+                        "summary" in previous or ("error" in previous and not retry_errors)):
                     skipped += 1
                     continue
             except (OSError, ValueError):

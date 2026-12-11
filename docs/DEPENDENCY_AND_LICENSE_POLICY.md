@@ -85,6 +85,19 @@ Use them to study:
 
 Do not blindly import whole frameworks.
 
+## Чужие ассеты и доноры (ASSET_REFERENCE_POLICY)
+
+Главный документ: `ASSET_REFERENCE_POLICY` (на сервере: `/opt/solum-hub/relay/ASSET_REFERENCE_POLICY.md`,
+решение владельца от 2026-12-10). Приватный слой описан в `docs/PRIVATE_OVERLAY.md`. Кратко:
+
+- Ассеты UE/Fab/Epic (UDS, ULS, Yellow Parrot, шаблоны UE5.5, `private_*`) — только эталон. Хранятся приватно
+  в `/srv/solum/reference/`, не в git и не в публичном SOLUM-Platform.
+- Производные файлы (`uds_derived`, экспорт мешей и текстур из UE) в git не попадают никогда. В git идут
+  только свой код, свои данные и отчёты сравнения.
+- Когда своя реализация догнала эталон, эталон удаляется полностью, а удаление пишется в журнал:
+  что, когда, каким сравнением подтверждено.
+- Forma (FormFrame) — AGPL-3.0: только идеи, код не копируем.
+
 ## Dependency acceptance checklist
 
 Before accepting dependency:

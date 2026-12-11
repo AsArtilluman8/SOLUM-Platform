@@ -87,8 +87,9 @@ Do not blindly import whole frameworks.
 
 ## Чужие ассеты и доноры (ASSET_REFERENCE_POLICY)
 
-Главный документ: `ASSET_REFERENCE_POLICY` (на сервере: `/opt/solum-hub/relay/ASSET_REFERENCE_POLICY.md`,
-решение владельца от 2026-12-10). Приватный слой описан в `docs/PRIVATE_OVERLAY.md`. Кратко:
+Главный документ: `docs/sources/ASSET_REFERENCE_POLICY.md` в репозитории roadmap — главная копия
+(копия в `/opt/solum-hub/relay/` — только исходная доставка; решение владельца от 2026-12-10).
+Публичные запреты по файлам — `docs/legal/ASSET_POLICY.md` этого репозитория. Приватный слой описан в `docs/PRIVATE_OVERLAY.md`. Кратко:
 
 - Ассеты UE/Fab/Epic (UDS, ULS, Yellow Parrot, шаблоны UE5.5, `private_*`) — только эталон. Хранятся приватно
   в `/srv/solum/reference/`, не в git и не в публичном SOLUM-Platform.

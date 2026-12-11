@@ -71,6 +71,38 @@ inline std::vector<std::uint32_t> selectFaces(const em::Mesh& m, const Json& s) 
     return out;
 }
 
+// {"pairs":[[a,b],..]} | {"min_angle":deg,"box"?:{"min":[..],"max":[..]}} (edge midpoint inside box)
+inline em::EdgeList selectEdges(const em::Mesh& m, const Json& s) {
+    require(s.IsObject(), "RECIPE_EDGE_SELECTOR");
+    em::EdgeList out;
+    if (has(s, "pairs")) {
+        fields(s, {"pairs"});
+        require(s["pairs"].IsArray() && s["pairs"].Size() <= em::MaxFaces, "RECIPE_EDGE_SELECTOR");
+        for (const auto& p : s["pairs"].GetArray()) {
+            require(p.IsArray() && p.Size() == 2, "RECIPE_EDGE_SELECTOR");
+            out.push_back({uint(p[0], 0, UINT32_MAX - 1, "RECIPE_EDGE_SELECTOR"), uint(p[1], 0, UINT32_MAX - 1, "RECIPE_EDGE_SELECTOR")});
+        }
+        return out;
+    }
+    has(s, "box") ? fields(s, {"min_angle", "box"}) : fields(s, {"min_angle"});
+    const double deg = num(s["min_angle"], 1, 179, "RECIPE_EDGE_ANGLE");
+    em::Vec3 lo{-1e9, -1e9, -1e9}, hi{1e9, 1e9, 1e9};
+    if (has(s, "box")) {
+        const auto& b = s["box"];
+        require(b.IsObject(), "RECIPE_SELECTOR_BOX");
+        fields(b, {"min", "max"});
+        lo = vec3(b["min"], 1e5, "RECIPE_SELECTOR_BOX");
+        hi = vec3(b["max"], 1e5, "RECIPE_SELECTOR_BOX");
+    }
+    for (const auto& e : em::edgesByAngle(m, deg)) {
+        const auto c = (m.verts[e.first] + m.verts[e.second]) * 0.5;
+        bool in = true;
+        for (int k = 0; k < 3; ++k) in = in && c[k] >= lo[k] && c[k] <= hi[k];
+        if (in) out.push_back(e);
+    }
+    return out;
+}
+
 // Edge spanning coordinate `at` along `axis` (first in face order): loop cut anchor by geometry.
 inline std::pair<std::uint32_t, std::uint32_t> edgeAcross(const em::Mesh& m, int axis, double at, double& t) {
     for (const auto& f : m.faces)
@@ -216,6 +248,12 @@ inline RecipeResult evalRecipe(const Json& r) {
                 const auto sel = selectFaces(m, op["faces"]);
                 out.selected.push_back({label, sel.size()});
                 em::insetFaces(m, sel, num(op["amount"], 0, 100, "EDITMESH_INSET_AMOUNT"));
+            } else if (name == "bevel") {
+                fields(op, {"op", "edges", "width", "segments"});
+                const auto sel = selectEdges(m, op["edges"]);
+                out.selected.push_back({label, sel.size()});
+                em::bevelEdges(m, sel, num(op["width"], 0, 100, "EDITMESH_BEVEL_WIDTH"),
+                               uint(op["segments"], 1, 16, "EDITMESH_BEVEL_SEGMENTS"));
             } else if (name == "loop_cut") {
                 fields(op, {"op", "axis", "at"});
                 double t = 0;

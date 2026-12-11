@@ -313,11 +313,12 @@ save/reopen with stable IDs; 4 rejects; reuse on a 13-bay balustrade).
 Рецепт `solum.anvil.mesh_recipe` v1 = `base` + `ops` (по порядку) + `modifiers` (без разрушения исходника). C++: `SolumAnvilEditMesh.h`, `SolumAnvilEditRecipe.h`.
 
 - base: `box{size,center}` | `cylinder{radius,height,segments,base}` | `grid{size[2],divisions[2],center}` (метры, **Y вверх** — как SceneDocument и glTF; cylinder вдоль +Y, grid в плоскости XZ).
-- ops: `extrude{faces,distance,individual}`, `inset{faces,amount}`, `loop_cut{axis,at}`, `subdivide{levels}`, `crease_by_angle{degrees}`, `assign_group{faces,group}`, `weld{distance}`.
+- ops: `extrude{faces,distance,individual}`, `inset{faces,amount}`, `loop_cut{axis,at}`, `subdivide{levels}`, `crease_by_angle{degrees}`, `assign_group{faces,group}`, `weld{distance}`, `bevel{edges,width,segments}`.
+- bevel: `edges` = `{pairs:[[a,b],..]}` или `{min_angle:deg, box?:{min,max}}` (рёбра, где грани сходятся круче угла; середина ребра в box). `segments` 1 = фаска, 2–16 = скругление (дуга окружности для прямых углов). Слишком широкая фаска — `EDITMESH_BEVEL_TOO_LARGE_OP<n>`; открытый край — `EDITMESH_BEVEL_OPEN_VERTEX`; сложная вершина, которую не умеем закрыть, — `EDITMESH_BEVEL_VERTEX_UNSUPPORTED` (никогда не обрезаем молча).
 - faces: `{indices:[..]}` или запрос `{normal:[x,y,z], min_dot?, box?:{min,max}}` (центр грани в box). Запросы предпочтительнее: не ломаются при правке ранних шагов.
 - modifiers: `mirror{axis}`, `array{count,offset}`, `array_path{path,count,spacing,closed}`, `solidify{thickness}`, `subdivide{levels}`, `weld{distance}`; `enabled:false` оставляет модификатор в стеке.
 - Ответ: verts/faces/triangles, closed, euler, volume, bounds, `selected` (сколько граней нашёл каждый шаг — проверка запроса), eval_ms; `with_mesh:true` добавляет треугольники.
 - Ошибка называет шаг: `EDITMESH_INSET_TOO_LARGE_OP1`, `..._MODIFIERS`, `..._BASE`.
 - Пример: `tools/creator_core/check_anvil_mesh_recipe.py` (стол, стул, карниз).
 - Сохранение: `anvil.apply` операции `model_set{model:{id(entity:uuid), role?, origin, yaw_degrees, recipe}}` и `model_erase{entity}`; документ v3 хранит `models` (рецепты). `instance` по роли размножает и модели. `anvil.inspect` выдаёт их как обычные объекты (face = 3 + group). Пример: `tools/creator_core/check_anvil_scene_models.py`.
-- Пока НЕТ: окно редактора, bevel рёбер, UV, boolean.
+- Пока НЕТ: окно редактора, UV, boolean. Bevel пока не умеет вершины на открытом крае и «плоские» вершины валентности 4+, где скошено одно ребро.

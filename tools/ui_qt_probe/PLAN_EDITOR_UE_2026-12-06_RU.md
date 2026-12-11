@@ -21,26 +21,29 @@ DEVICE_VERIFIED · OWNER_ACCEPTED · GAP · UNKNOWN.
 ---------------------------------------------------------------------------------------------------
 ## 1. Аудит: что реально есть
 
+Отметки в колонке «Статус» даны по [таблице соответствий в 04_EVIDENCE_POLICY.md](../../../roadmap/docs/04_EVIDENCE_POLICY.md#соответствие-техническим-статусам-отметок-владельца).
+Для сокращённых и описательных статусов отметка отражает только уровень доказательств, указанный в строке.
+
 | Область (UE аналог) | Что есть в SOLUM | Статус | Главный дефект/разрыв |
 |---|---|---|---|
-| Launcher / Project Browser | Home-сетка, Create (revision4), UiProjectSession/Store, обложки-шаблоны, видео загрузки | BUILD_PASS 18.11, OWNER_ACCEPTED revision4 | обложки «слишком солнечные»; реальных превью карт нет |
-| Splash / загрузка | LoadingScreen.qml + видео + ранний Android poster (19.11) | 19.11 только SOURCE | серый экран до Qt; заставка при смене карты не видна (см. §2) |
-| Level Editor viewport | прозрачный Qt поверх Filament SurfaceView | BUILD_PASS | white на host — норма; инструменты рельса только для фикстур |
-| Toolbar (Play/Save/Undo) | header: ▷, ⋯, вкладки документов, undo/redo/save | HOST | Play есть, но нет Stop-состояния в шапке/индикатора PIE, нет «Simulate» |
-| World Outliner | objectTree: фиксированные фикстуры Coliseum | HOST/PARTIAL | нет create/duplicate/delete/reparent сущностей в production owner |
-| Details | objectInspector + PropertyInspector (typed) | HOST | только фикстуры |
-| World Settings | «Мир»: 22 настройки (Рендер/PostFX/Свет/Окружение/Камера/VFX) | BUILD_PASS | Окружение = только время+пауза; UDS/UDW (небо, погода, ветер, луна) не выведены, хотя owner есть |
-| Content Browser | Проект/Библиотека/Карты, дерево папок, цвета, SVG, плитки | HOST 19.11 | создать можно только Folder/Blueprint; типы — бейджи без фабрик |
-| Blueprint Editor | GraphView, My Blueprint, функции/переменные/события, history, wire→node, preview | HOST | только GAME-граф; удаление жестом — маленькая зона |
-| Data assets (Enum/Struct/DataTable) | DataDocumentList.qml | SCAFFOLD | не сохраняется (backend нет) |
-| Niagara (VFX) | UiGraphBridge/GraphSession, native VFX | отдельный домен | UI-редактора VFX в shell нет |
-| Material Editor | — | GAP | owner материалов есть в C++ (Anvil material), UI нет |
-| Play In Editor | scene.play.start/stop → enterP63PlayMode | 19.11 SOURCE | только Meadow/Lab маршрут, не generic world |
-| Project Settings | name/mainMap (19.11), Settings page | 19.11 SOURCE | target/platform/advanced не все |
-| Output Log / Message Log | toast + command result | PARTIAL | журнала/консоли нет |
-| Sky/Weather (UDS) editor | Java P63CelestialControlsView (старый), owner SolumEnvironmentController | EXISTS_SOURCE | в Qt shell не выведен |
-| Anvil (персонаж/3D) | MCP tools anvil.base.* + C++ owners | MCP only | UI нет; персонаж отложен владельцем |
-| Water (Fluxter) | docs/FLUXTER_LIQUIDS_PLAN.md | PLAN | runtime-owner жидкости не найден в shell → только план |
+| Launcher / Project Browser | Home-сетка, Create (revision4), UiProjectSession/Store, обложки-шаблоны, видео загрузки | BUILD_PASS 18.11 🛠, OWNER_ACCEPTED revision4 ✅ | обложки «слишком солнечные»; реальных превью карт нет |
+| Splash / загрузка | LoadingScreen.qml + видео + ранний Android poster (19.11) | 19.11 только SOURCE 🛠 | серый экран до Qt; заставка при смене карты не видна (см. §2) |
+| Level Editor viewport | прозрачный Qt поверх Filament SurfaceView | BUILD_PASS 🛠 | white на host — норма; инструменты рельса только для фикстур |
+| Toolbar (Play/Save/Undo) | header: ▷, ⋯, вкладки документов, undo/redo/save | HOST 🛠 | Play есть, но нет Stop-состояния в шапке/индикатора PIE, нет «Simulate» |
+| World Outliner | objectTree: фиксированные фикстуры Coliseum | HOST/PARTIAL 🛠 | нет create/duplicate/delete/reparent сущностей в production owner |
+| Details | objectInspector + PropertyInspector (typed) | HOST 🛠 | только фикстуры |
+| World Settings | «Мир»: 22 настройки (Рендер/PostFX/Свет/Окружение/Камера/VFX) | BUILD_PASS 🛠 | Окружение = только время+пауза; UDS/UDW (небо, погода, ветер, луна) не выведены, хотя owner есть |
+| Content Browser | Проект/Библиотека/Карты, дерево папок, цвета, SVG, плитки | HOST 19.11 🛠 | создать можно только Folder/Blueprint; типы — бейджи без фабрик |
+| Blueprint Editor | GraphView, My Blueprint, функции/переменные/события, history, wire→node, preview | HOST 🛠 | только GAME-граф; удаление жестом — маленькая зона |
+| Data assets (Enum/Struct/DataTable) | DataDocumentList.qml | SCAFFOLD 🛠 | не сохраняется (backend нет) |
+| Niagara (VFX) | UiGraphBridge/GraphSession, native VFX | отдельный домен 🛠 | UI-редактора VFX в shell нет |
+| Material Editor | — | GAP 💡 | owner материалов есть в C++ (Anvil material), UI нет |
+| Play In Editor | scene.play.start/stop → enterP63PlayMode | 19.11 SOURCE 🛠 | только Meadow/Lab маршрут, не generic world |
+| Project Settings | name/mainMap (19.11), Settings page | 19.11 SOURCE 🛠 | target/platform/advanced не все |
+| Output Log / Message Log | toast + command result | PARTIAL 🛠 | журнала/консоли нет |
+| Sky/Weather (UDS) editor | Java P63CelestialControlsView (старый), owner SolumEnvironmentController | EXISTS_SOURCE 🛠 | в Qt shell не выведен |
+| Anvil (персонаж/3D) | MCP tools anvil.base.* + C++ owners | MCP only 🛠 | UI нет; персонаж отложен владельцем |
+| Water (Fluxter) | docs/FLUXTER_LIQUIDS_PLAN.md | PLAN 💡 | runtime-owner жидкости не найден в shell → только план |
 
 ## 2. Найденные причины (факты, не гипотезы)
 

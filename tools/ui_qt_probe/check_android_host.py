@@ -109,7 +109,7 @@ def main():
         for item in style.iter('item'))
     background=background and ET.parse(STARTUP_RES/'drawable/solum_boot_background.xml').getroot().tag=='layer-list'
     record('STARTING_WINDOW_ACCEPTED_ASSETS',background
-        and sha(STARTUP_RES/'drawable-nodpi/solum_boot_poster.png')==sha(SOURCE.parent/'assets/brand/loading-poster.png')
+        and sha(STARTUP_RES/'drawable-nodpi/solum_boot_poster.png')==sha(SOURCE.parent/'assets/brand/project-alpine-concept.png')
         and sha(STARTUP_RES/'drawable-nodpi/solum_boot_logo.png')==sha(SOURCE.parent/'assets/brand/solum-lockup-teal.png'),
         note='Exact accepted assets, not Android first-frame/lifecycle evidence')
     if options.presentation_only:

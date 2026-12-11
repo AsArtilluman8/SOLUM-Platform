@@ -377,6 +377,251 @@ inline void loopCut(Mesh& m, std::uint32_t a, std::uint32_t b, double t) {
     m.validate();
 }
 
+// ---------------------------------------------------------------- bevel (chamfer / rounded edges)
+using EdgeList = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+
+// Edges whose two faces meet at more than `degrees` (the hard edges of a blockout), in face order.
+inline EdgeList edgesByAngle(const Mesh& m, double degrees) {
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> ef;
+    std::vector<Vec3> fn(m.faces.size());
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+        fn[fi] = faceNormal(m, m.faces[fi]);
+        const auto& v = m.faces[fi].v;
+        for (std::size_t i = 0; i < v.size(); ++i) ef[edgeKey(v[i], v[(i + 1) % v.size()])].push_back(fi);
+    }
+    const double c = std::cos(degrees * kPi / 180);
+    EdgeList out;
+    std::unordered_set<std::uint64_t> seen;
+    for (const auto& f : m.faces)
+        for (std::size_t i = 0; i < f.v.size(); ++i) {
+            const auto a = f.v[i], b = f.v[(i + 1) % f.v.size()];
+            const auto& fs = ef[edgeKey(a, b)];
+            if (fs.size() == 2 && dot(fn[fs[0]], fn[fs[1]]) < c && seen.insert(edgeKey(a, b)).second) out.push_back({a, b});
+        }
+    return out;
+}
+
+inline Vec3 newellSum(const Mesh& m, const std::vector<std::uint32_t>& fv) {  // unnormalised: length = 2 * area
+    Vec3 n{0, 0, 0};
+    for (std::size_t i = 0; i < fv.size(); ++i) {
+        const auto& a = m.verts[fv[i]];
+        const auto& b = m.verts[fv[(i + 1) % fv.size()]];
+        n = n + Vec3{(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])};
+    }
+    return n;
+}
+
+// Each selected edge becomes a strip of `segments` quads; its two faces shrink by `width`, measured in each face
+// perpendicular to the edge. segments=1 is a flat chamfer, more give a rounded profile (a circular arc where the
+// faces meet at 90 degrees). Where bevelled edges meet, the vertex becomes a cap n-gon; where an unbevelled edge
+// leaves a bevelled corner, its end slides along it (slides wanted by both neighbour faces are averaged: exact for
+// right angles). Limits, as stable codes: bevelled edges need two faces and their vertices one closed fan; a width
+// that collapses or flips any face edge is EDITMESH_BEVEL_TOO_LARGE. On any error the mesh is left untouched.
+inline void bevelEdges(Mesh& target, const EdgeList& edges, double width, unsigned segments) {
+    need(!edges.empty(), "EDITMESH_SELECTION_EMPTY");
+    need(std::isfinite(width) && width >= MinFeature && width <= 100, "EDITMESH_BEVEL_WIDTH");
+    need(segments >= 1 && segments <= 16, "EDITMESH_BEVEL_SEGMENTS");
+    target.validate();  // unique directed edges: each side of an edge belongs to exactly one face corner
+    Mesh m = target;
+    auto dkey = [](std::uint32_t a, std::uint32_t b) { return (std::uint64_t(a) << 32) | b; };
+    std::unordered_map<std::uint64_t, std::pair<std::uint32_t, std::uint32_t>> side;  // a->b : (face, corner of a)
+    std::vector<std::uint32_t> cornersAt(m.verts.size(), 0);
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+        const auto& v = m.faces[fi].v;
+        for (std::uint32_t i = 0; i < v.size(); ++i) {
+            side[dkey(v[i], v[(i + 1) % v.size()])] = {fi, i};
+            ++cornersAt[v[i]];
+        }
+    }
+    std::unordered_set<std::uint64_t> bev;
+    std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> touched;  // vertex -> a corner to start its fan
+    for (const auto& e : edges) {
+        const auto a = e.first, b = e.second;
+        need(a != b && side.count(dkey(a, b)) && side.count(dkey(b, a)), "EDITMESH_BEVEL_EDGE");
+        need(bev.insert(edgeKey(a, b)).second, "EDITMESH_BEVEL_EDGE");
+        touched.emplace(a, side[dkey(a, b)]);
+        touched.emplace(b, side[dkey(b, a)]);
+    }
+    need(m.faces.size() + bev.size() * segments + touched.size() <= MaxFaces, "EDITMESH_BUDGET");
+
+    // chain[f][i]: what replaces corner i of face f (one or two points, in face order)
+    std::vector<std::vector<std::vector<std::uint32_t>>> chain(m.faces.size());
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi)
+        for (auto v : m.faces[fi].v) chain[fi].push_back({v});
+    std::unordered_map<std::uint64_t, std::uint32_t> slid;                  // unbevelled edge end v->u : new end
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> profile;  // bevelled edge end v->u : R_0..R_s
+    std::vector<Face> added;
+    auto newVert = [&](const Vec3& p) {
+        m.verts.push_back(p);
+        return std::uint32_t(m.verts.size() - 1);
+    };
+
+    for (const auto& tv : touched) {
+        const auto v = tv.first;
+        // corners around v; fan[k+1] is the face across the outgoing edge E_k = (v, next of fan[k])
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> fan;
+        auto cur = tv.second;
+        do {
+            need(fan.size() < cornersAt[v], "EDITMESH_BEVEL_NONMANIFOLD");
+            fan.push_back(cur);
+            const auto& f = m.faces[cur.first].v;
+            const auto it = side.find(dkey(f[(cur.second + 1) % f.size()], v));
+            need(it != side.end(), "EDITMESH_BEVEL_OPEN_VERTEX");
+            cur = {it->second.first, std::uint32_t((it->second.second + 1) % m.faces[it->second.first].v.size())};
+        } while (cur != tv.second);
+        need(fan.size() == cornersAt[v], "EDITMESH_BEVEL_NONMANIFOLD");
+        const std::size_t K = fan.size();
+        auto nextOf = [&](std::size_t k) {
+            const auto& f = m.faces[fan[k].first].v;
+            return f[(fan[k].second + 1) % f.size()];
+        };
+        auto prevOf = [&](std::size_t k) {
+            const auto& f = m.faces[fan[k].first].v;
+            return f[(fan[k].second + f.size() - 1) % f.size()];
+        };
+        const Vec3 P = m.verts[v];
+        std::vector<char> bevE(K);
+        for (std::size_t k = 0; k < K; ++k) bevE[k] = bev.count(edgeKey(v, nextOf(k))) ? 1 : 0;
+
+        // ends of unbevelled edges that touch a bevelled corner slide so the new edge sits `width` away
+        std::vector<std::uint32_t> Q(K, v);
+        for (std::size_t k = 0; k < K; ++k) {
+            if (bevE[k]) continue;
+            const auto kp = (k + K - 1) % K, kn = (k + 1) % K;
+            const Vec3 d = normalized(m.verts[nextOf(k)] - P);
+            double sum = 0;
+            int cnt = 0;
+            if (bevE[kp]) {  // face fan[k]: its other edge goes to prevOf(k)
+                const double s = length(cross(d, normalized(m.verts[prevOf(k)] - P)));
+                need(s > .05, "EDITMESH_BEVEL_SHARP_CORNER");
+                sum += width / s;
+                ++cnt;
+            }
+            if (bevE[kn]) {  // face fan[k+1]: its other edge goes to nextOf(k+1)
+                const double s = length(cross(d, normalized(m.verts[nextOf(kn)] - P)));
+                need(s > .05, "EDITMESH_BEVEL_SHARP_CORNER");
+                sum += width / s;
+                ++cnt;
+            }
+            if (cnt) {
+                Q[k] = newVert(P + d * (sum / cnt));
+                slid[dkey(v, nextOf(k))] = Q[k];
+            }
+        }
+        for (std::size_t k = 0; k < K; ++k) {
+            const auto kp = (k + K - 1) % K;
+            auto& ch = chain[fan[k].first][fan[k].second];
+            if (bevE[kp] && bevE[k]) {  // both edges bevelled: offset-lines intersection, as in inset
+                const Vec3 nrm = faceNormal(m, m.faces[fan[k].first]);
+                const Vec3 d0 = normalized(cross(nrm, P - m.verts[prevOf(k)]));
+                const Vec3 d1 = normalized(cross(nrm, m.verts[nextOf(k)] - P));
+                const Vec3 bis = normalized(d0 + d1);
+                const double c = dot(bis, d0);
+                need(c > .05, "EDITMESH_BEVEL_SHARP_CORNER");
+                ch = {newVert(P + bis * (width / c))};
+            } else if (bevE[kp]) {
+                ch = {Q[k]};
+            } else if (bevE[k]) {
+                ch = {Q[kp]};
+            } else if (Q[kp] == Q[k]) {
+                ch = {Q[k]};
+            } else {
+                ch = {Q[kp], Q[k]};
+            }
+        }
+        // profile points at v for each bevelled edge: from fan[k]'s corner (A) to fan[k+1]'s corner (B)
+        for (std::size_t k = 0; k < K; ++k) {
+            if (!bevE[k]) continue;
+            const auto kn = (k + 1) % K;
+            const auto A = chain[fan[k].first][fan[k].second].back();
+            const auto B = chain[fan[kn].first][fan[kn].second].front();
+            std::vector<std::uint32_t> r;
+            for (std::size_t j = 0; j < k && r.empty(); ++j) {  // straight edge through v: share the same arc
+                if (!bevE[j]) continue;
+                const auto& o = profile[dkey(v, nextOf(j))];
+                if (o.front() == B && o.back() == A) r.assign(o.rbegin(), o.rend());
+            }
+            if (r.empty()) {
+                r.push_back(A);
+                const Vec3 d = normalized(m.verts[nextOf(k)] - P);
+                const Vec3 a3 = m.verts[A], b3 = m.verts[B];
+                const Vec3 knee = P + d * (0.5 * (dot(a3 - P, d) + dot(b3 - P, d)));
+                const Vec3 la = a3 - knee, lb = b3 - knee;
+                for (unsigned s = 1; s < segments; ++s) {
+                    const double t = 0.5 * kPi * s / segments;
+                    r.push_back(newVert(knee + la * (1 - std::sin(t)) + lb * (1 - std::cos(t))));
+                }
+                r.push_back(B);
+            }
+            profile[dkey(v, nextOf(k))] = std::move(r);
+        }
+        // the hole left at v, walked fan-forward; the cap is its reverse
+        std::vector<std::uint32_t> cyc;
+        for (std::size_t k = 0; k < K; ++k) {
+            for (auto x : chain[fan[k].first][fan[k].second])
+                if (cyc.empty() || cyc.back() != x) cyc.push_back(x);
+            if (bevE[k]) {
+                const auto& r = profile[dkey(v, nextOf(k))];
+                for (std::size_t s = 1; s + 1 < r.size(); ++s) cyc.push_back(r[s]);
+            }
+        }
+        while (cyc.size() > 1 && cyc.front() == cyc.back()) cyc.pop_back();
+        if (cyc.size() < 3) continue;  // the two sides already meet edge to edge
+        std::set<std::uint64_t> de;
+        for (std::size_t i = 0; i < cyc.size(); ++i) de.insert(dkey(cyc[i], cyc[(i + 1) % cyc.size()]));
+        std::size_t cancelled = 0;
+        for (std::size_t i = 0; i < cyc.size(); ++i) cancelled += de.count(dkey(cyc[(i + 1) % cyc.size()], cyc[i]));
+        if (cancelled == cyc.size()) continue;  // e.g. a loop-cut vertex on a straight bevelled edge: no cap needed
+        need(cancelled == 0, "EDITMESH_BEVEL_VERTEX_UNSUPPORTED");
+        Face cap{std::vector<std::uint32_t>(cyc.rbegin(), cyc.rend()), m.faces[fan[0].first].group};
+        need(length(newellSum(m, cap.v)) > MinFeature * MinFeature, "EDITMESH_BEVEL_VERTEX_UNSUPPORTED");
+        added.push_back(std::move(cap));
+    }
+
+    // rebuild faces; every original edge must keep its direction and a real length
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+        auto& f = m.faces[fi];
+        const auto n = f.v.size();
+        bool changed = false;
+        for (std::size_t i = 0; i < n; ++i) changed = changed || chain[fi][i].size() != 1 || chain[fi][i][0] != f.v[i];
+        if (!changed) continue;
+        const Vec3 nrm = faceNormal(m, f);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto j = (i + 1) % n;
+            const Vec3 ne = m.verts[chain[fi][j].front()] - m.verts[chain[fi][i].back()];
+            const Vec3 oe = m.verts[f.v[j]] - m.verts[f.v[i]];
+            need(length(ne) >= MinFeature && dot(ne, oe) > 0, "EDITMESH_BEVEL_TOO_LARGE");
+        }
+        std::vector<std::uint32_t> nv;
+        for (std::size_t i = 0; i < n; ++i)
+            for (auto x : chain[fi][i])
+                if (nv.empty() || nv.back() != x) nv.push_back(x);
+        while (nv.size() > 1 && nv.front() == nv.back()) nv.pop_back();
+        need(nv.size() >= 3 && dot(newellSum(m, nv), nrm) > 1e-10, "EDITMESH_BEVEL_TOO_LARGE");
+        f.v = std::move(nv);
+    }
+    // strips, in input order (deterministic face order)
+    for (const auto& e : edges) {
+        const auto& fs = side[dkey(e.first, e.second)];
+        const auto& Rv = profile.at(dkey(e.first, e.second));  // at first: R_0 in the face with first->second
+        const auto& Ru = profile.at(dkey(e.second, e.first));  // at second: R_0 in the other face
+        for (unsigned r = 0; r < segments; ++r)
+            added.push_back({{Ru[segments - r], Rv[r], Rv[r + 1], Ru[segments - r - 1]}, m.faces[fs.first].group});
+    }
+    for (auto& f : added) m.faces.push_back(std::move(f));
+    std::set<std::uint64_t> sharp;  // bevelled creases disappear; others follow their slid ends
+    for (auto k : m.sharp) {
+        if (bev.count(k)) continue;
+        const auto a = std::uint32_t(k >> 32), b = std::uint32_t(k & 0xffffffffu);
+        const auto ia = slid.find(dkey(a, b)), ib = slid.find(dkey(b, a));
+        sharp.insert(edgeKey(ia != slid.end() ? ia->second : a, ib != slid.end() ? ib->second : b));
+    }
+    m.sharp = std::move(sharp);
+    compact(m);
+    m.validate();
+    target = std::move(m);
+}
+
 // ---------------------------------------------------------------- Catmull-Clark with creases
 inline void subdivide(Mesh& m, unsigned levels) {
     need(levels >= 1 && levels <= 4, "EDITMESH_SUBDIVIDE_LEVELS");

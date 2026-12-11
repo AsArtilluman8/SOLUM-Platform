@@ -193,6 +193,85 @@ int main(int argc, char** argv) {
             try { insetFaces(m, {0}, 0.6); } catch (const std::invalid_argument& e) { threw = std::string(e.what()).rfind("EDITMESH_INSET", 0) == 0; }
             check(threw, "too-large inset rejected with code");
         }
+        // 10. Bevel, chamfer of every cube edge: 6 shrunk faces + 12 strips + 8 corner triangles, exact volume
+        //     L^3 - 6 L w^2 + 16/3 w^3 (L = 1, w = 0.1).
+        {
+            Mesh m;
+            const double ms = timed([&] {
+                m = box({1, 1, 1});
+                bevelEdges(m, edgesByAngle(m, 45), 0.1, 1);
+            });
+            record("10_bevel_chamfer_cube", m, ms, dir, true);
+            const auto s = stats(m);
+            check(s.faces == 26 && s.verts == 24 && s.euler == 2, "chamfer cube: 26 faces, 24 verts, euler 2");
+            check(std::abs(s.volume - (1 - 6 * .01 + 16.0 / 3 * .001)) < 1e-9, "chamfer cube volume exact");
+        }
+        // 11. Rounded bevel, 3 segments: 6 + 12*3 + 8 faces, volume between the chamfered cube and the cube.
+        {
+            Mesh m;
+            const double ms = timed([&] {
+                m = box({1, 1, 1});
+                bevelEdges(m, edgesByAngle(m, 45), 0.1, 3);
+            });
+            record("11_bevel_round_cube", m, ms, dir, true);
+            const auto s = stats(m);
+            check(s.faces == 6 + 12 * 3 + 8 && s.euler == 2, "round bevel cube: 50 faces, euler 2");
+            check(s.volume > 1 - 6 * .01 + 16.0 / 3 * .001 + 1e-3 && s.volume < 1, "round bevel volume in range");
+        }
+        // 12. One edge only: its ends split onto the neighbour edges; closed 7-face solid, prism w^2/2 removed.
+        {
+            Mesh m;
+            const double ms = timed([&] {
+                m = box({1, 1, 1});
+                bevelEdges(m, {{0, 1}}, 0.1, 1);
+            });
+            record("12_bevel_one_edge", m, ms, dir, true);
+            const auto s = stats(m);
+            check(s.faces == 7 && s.verts == 10, "one-edge bevel: 7 faces, 10 verts");
+            check(std::abs(s.volume - (1 - .005)) < 1e-9, "one-edge bevel volume exact");
+        }
+        // 13. Bevel through a loop-cut vertex (straight edge split in two): arc shared, no cap there,
+        //     same solid as the uncut 2-segment bevel.
+        {
+            Mesh plain = box({1, 1, 1});
+            bevelEdges(plain, edgesByAngle(plain, 45), 0.1, 2);
+            const double roundUncut = stats(plain).volume;
+            Mesh m;
+            const double ms = timed([&] {
+                m = box({1, 1, 1});
+                cutAt(m, 0, 0.0);
+                bevelEdges(m, edgesByAngle(m, 45), 0.1, 2);
+            });
+            record("13_bevel_through_cut", m, ms, dir, true);
+            const auto s = stats(m);
+            check(s.faces == 10 + 16 * 2 + 8, "bevel through cut: 50 faces");
+            check(std::abs(s.volume - roundUncut) < 1e-9, "bevel through cut keeps the uncut volume");
+        }
+        // 14. Bevel errors: stable codes, and the mesh is left untouched (no half-applied edit).
+        {
+            Mesh m = box({1, 1, 1});
+            const auto sharpEdges = edgesByAngle(m, 45);
+            check(sharpEdges.size() == 12, "cube has 12 hard edges");
+            auto code = [&](const EdgeList& e, double w, unsigned seg) {
+                try { bevelEdges(m, e, w, seg); } catch (const std::invalid_argument& ex) { return std::string(ex.what()); }
+                return std::string("OK");
+            };
+            for (double w : {0.5, 0.8}) {
+                const auto c = code(sharpEdges, w, 2);
+                check(c == "EDITMESH_BEVEL_TOO_LARGE", "bevel width " + std::to_string(w) + " -> EDITMESH_BEVEL_TOO_LARGE, got " + c);
+            }
+            check(code(sharpEdges, 0, 1) == "EDITMESH_BEVEL_WIDTH", "zero width -> EDITMESH_BEVEL_WIDTH");
+            check(code(sharpEdges, .1, 0) == "EDITMESH_BEVEL_SEGMENTS", "0 segments -> EDITMESH_BEVEL_SEGMENTS");
+            check(code({{0, 7}}, .1, 1) == "EDITMESH_BEVEL_EDGE", "non-edge -> EDITMESH_BEVEL_EDGE");
+            check(code({}, .1, 1) == "EDITMESH_SELECTION_EMPTY", "empty -> EDITMESH_SELECTION_EMPTY");
+            check(m.faces.size() == 6 && m.verts.size() == 8 && stats(m).closed, "failed bevel leaves mesh untouched");
+            Mesh open = grid(1, 1, 2, 2);
+            const auto openVerts = open.verts.size();
+            std::string c = "OK";  // inner edge 1-4 of a 2x2 grid: vertex 1 lies on the open border
+            try { bevelEdges(open, {{1, 4}}, .1, 1); } catch (const std::invalid_argument& ex) { c = ex.what(); }
+            check(c == "EDITMESH_BEVEL_OPEN_VERTEX", "open-border vertex -> EDITMESH_BEVEL_OPEN_VERTEX, got " + c);
+            check(open.verts.size() == openVerts, "rejected open bevel leaves mesh untouched");
+        }
     } catch (const std::exception& e) {
         std::cerr << "EXCEPTION " << e.what() << "\n";
         ++failures;

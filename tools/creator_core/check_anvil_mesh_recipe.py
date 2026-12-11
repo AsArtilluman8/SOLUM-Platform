@@ -58,6 +58,10 @@ CASES = {  # Y up, metres (same frame as SceneDocument / glTF)
         dict(op="extrude", faces=dict(normal=[0, 1, 0], box=dict(min=[-9, -9, 0.19], max=[9, 9, 9])), distance=0.5, individual=False),
         dict(op="crease_by_angle", degrees=60),
     ], [dict(kind="subdivide", levels=1)]),
+    # Crate: every hard edge rounded (2-segment bevel), so the blockout catches light on its edges.
+    "crate": recipe(dict(primitive="box", size=[0.6, 0.4, 0.4], center=[0, 0.2, 0]), [
+        dict(op="bevel", edges=dict(min_angle=45), width=0.02, segments=2),
+    ]),
     # Cornice dentils on a curved wall: one dentil + path array.
     "cornice": recipe(dict(primitive="box", size=[0.04, 0.06, 0.05], center=[0, 0, 0]), [],
                       [dict(kind="array_path", path=[[2 * math.cos(a / 24 * math.pi), 3.0, 2 * math.sin(a / 24 * math.pi)] for a in range(25)],

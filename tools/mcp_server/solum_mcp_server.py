@@ -359,8 +359,9 @@ for _name,_props in (
             'base':{'type':'object','description':'box{size,center} | cylinder{radius,height,segments,base} | grid{size[2],divisions[2],center}; metres, Y up (same as SceneDocument/glTF)'},
             'ops':{'type':'array','maxItems':256,'items':{'type':'object','description':
                 'extrude{faces,distance,individual} | inset{faces,amount} | loop_cut{axis,at} | subdivide{levels} | '
-                'crease_by_angle{degrees} | assign_group{faces,group} | weld{distance}. '
-                'faces = {indices:[..]} or {normal:[x,y,z],min_dot?,box?:{min,max}} (face centre inside box)'}},
+                'crease_by_angle{degrees} | assign_group{faces,group} | weld{distance} | bevel{edges,width,segments 1-16}. '
+                'faces = {indices:[..]} or {normal:[x,y,z],min_dot?,box?:{min,max}} (face centre inside box); '
+                'edges = {pairs:[[a,b],..]} or {min_angle:deg,box?:{min,max}} (edge midpoint inside box)'}},
             'modifiers':{'type':'array','maxItems':32,'items':{'type':'object','description':
                 'mirror{axis} | array{count,offset} | array_path{path,count,spacing,closed} | solidify{thickness} | '
                 'subdivide{levels} | weld{distance}; optional enabled:false keeps it in the stack'}}},

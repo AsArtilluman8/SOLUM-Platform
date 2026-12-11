@@ -12,8 +12,18 @@ if ! git -C "$src" cat-file -e "$revision^{commit}" 2>/dev/null; then
 fi
 git -C "$src" checkout -q --detach "$revision"
 # Pass the same options to the NDK if building the Android dependency, with separate build/install roots.
-cmake -S "$src" -B _work/anvil-manifold-build -DMANIFOLD_TEST=OFF -DMANIFOLD_CROSS_SECTION=OFF -DMANIFOLD_STRICT=OFF \
+build=_work/anvil-manifold-build
+# CMake caches absolute paths; the director can copy _work from another checkout.
+fresh=()
+cache="$build/CMakeCache.txt"
+if [[ -f "$cache" ]] && {
+    ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$PWD/$src" "$cache" ||
+    ! grep -Fxq "CMAKE_CACHEFILE_DIR:INTERNAL=$PWD/$build" "$cache"
+}; then
+    fresh=(--fresh)
+fi
+cmake "${fresh[@]}" -S "$src" -B "$build" -DMANIFOLD_TEST=OFF -DMANIFOLD_CROSS_SECTION=OFF -DMANIFOLD_STRICT=OFF \
     -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PWD/_work/anvil-manifold" -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build _work/anvil-manifold-build --parallel 3
-cmake --install _work/anvil-manifold-build
+cmake --build "$build" --parallel 3
+cmake --install "$build"

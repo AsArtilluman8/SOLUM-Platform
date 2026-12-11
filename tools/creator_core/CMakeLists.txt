@@ -1,9 +1,23 @@
 cmake_minimum_required(VERSION 3.22)
 project(solum_creator_core LANGUAGES CXX)
-# Explicit future Android build target; NOT invoked by host checks or the current app Gradle build.
-if(NOT ANDROID)
-    message(FATAL_ERROR "Use an Android NDK toolchain; host unit checks have separate runners")
+
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
 endif()
+include(cmake/Xatlas.cmake)
+
+if(NOT ANDROID)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(check_xatlas check_xatlas.cpp)
+        target_compile_features(check_xatlas PRIVATE cxx_std_17)
+        target_link_libraries(check_xatlas PRIVATE solum_xatlas)
+        add_test(NAME creator_xatlas_smoke COMMAND check_xatlas)
+    endif()
+    return()
+endif()
+
+# Explicit Android target; not invoked by the current app Gradle build.
 set(SOLUM_RAPIDJSON_INCLUDE "" CACHE PATH "Existing licensed RapidJSON include root")
 if(NOT EXISTS "${SOLUM_RAPIDJSON_INCLUDE}/rapidjson/document.h")
     message(FATAL_ERROR "SOLUM_RAPIDJSON_INCLUDE must point to the existing dependency")
@@ -13,6 +27,7 @@ add_library(solum_creator_core SHARED
 target_compile_features(solum_creator_core PRIVATE cxx_std_17)
 target_include_directories(solum_creator_core SYSTEM PRIVATE "${SOLUM_RAPIDJSON_INCLUDE}")
 target_compile_options(solum_creator_core PRIVATE -Wall -Wextra)
+target_link_libraries(solum_creator_core PRIVATE solum_xatlas)
 set(SOLUM_CREATOR_PACKAGING_DIR "${CMAKE_BINARY_DIR}/packaging" CACHE PATH "Explicit native package staging root")
 set_target_properties(solum_creator_core PROPERTIES
     CXX_VISIBILITY_PRESET hidden

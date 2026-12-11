@@ -1,0 +1,12 @@
+Original SOLUM ignition art, generated 2026-09-20 with built-in imagegen.
+Not an Effekseer asset. No external reference imagery supplied.
+Prompt: regular 4x4 transparent flipbook of photorealistic turbulent flame burst,
+ignition to thin dissipating wisps; fine curling sheets, negative space, no backdrop/text.
+Original 1254x1254 RGBA image normalized to 1024x1024 with ffmpeg scale.
+Source SHA256: 269f287a23028c31358710338133d5aec4ed40994d0b21eb7ac6513f54c68a29
+Runtime SHA256: 3edcad867d8d4d027c056c72ed2aec420cafb71f0dfecaeabf5461e0669c5393
+Technical normalization also applies a 4-pixel alpha gutter per cell to eliminate
+stray generated pixels at frame boundaries; RGB is unchanged, renderer is unchanged.
+4x4 cells, 256px each. RGB=sRGB color; alpha=straight opacity.
+AI-authored artistic sequence, not a physically simulated flame or measured volumetric field.
+Animation coherence must be reviewed in the engine, not inferred from this atlas.

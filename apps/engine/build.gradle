@@ -2,9 +2,176 @@ plugins {
     id 'com.android.application'
 }
 
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+def solumBuildIdentityDir = file("$buildDir/generated/solumBuildIdentity/assets")
+def solumBuildIdentityFile = file("$solumBuildIdentityDir/solum_build_identity.json")
+// Opt-in integration candidate. SOURCE remains available on API26/27 and if Qt fails.
+def solumQtEditor = (System.getenv("SOLUM_QT_EDITOR") ?: "false").toBoolean()
+def solumQtPackage = file("${rootProject.projectDir}/_work/qt_editor_engine_package")
+def solumQtStage = file("${solumQtPackage}/stage")
+def solumQtKit = file("${rootProject.projectDir}/_work/toolchains/qt_android_6.11.1/kit")
+// Private author-supplied demo, deliberately excluded from public/source-only builds.
+def solumA08 = (System.getenv("SOLUM_APK_A08") ?: "false").toBoolean()
+def solumOrreryDome = (System.getenv("SOLUM_APK_ORRERY_DOME") ?: "false").toBoolean()
+def solumA08Dir = file("${rootProject.projectDir}/_work/anvil_3d_20261121/gothic_street_01/ue_yellow_parrot_01")
+def solumA08Stage = file("$buildDir/generated/solumA08/assets")
+// Calibration is deliberately opt-in per build. Normal SOLUM builds embed false and never
+// start Device Twin work from an ordinary user session.
+def solumDeviceTwinAutoCapture =
+    (System.getenv("SOLUM_DEVICE_TWIN_AUTO_CAPTURE") ?: "false").toBoolean()
+// Include existing physics in normal APK builds. Keep the old opt-in name as
+// an explicit compatibility override for SOURCE-only diagnostic builds.
+def solumP2JoltFixtureNative =
+    (System.getenv("SOLUM_PHYSICS_NATIVE") ?: System.getenv("SOLUM_P2_JOLT_FIXTURE_NATIVE") ?: "true").toBoolean()
+def solumP2JoltFixtureDir = file("${rootProject.projectDir}/_work/jolt_p2_artifacts")
+def solumP2JoltFixturePackagingDir = file("${solumP2JoltFixtureDir}/packaging")
+def solumP2JoltFixtureLibrary = file("${solumP2JoltFixturePackagingDir}/arm64-v8a/libsolum_jolt_physics.so")
+
+def solumSha256Bytes = { byte[] data ->
+    MessageDigest digest = MessageDigest.getInstance("SHA-256")
+    digest.update(data == null ? new byte[0] : data)
+    digest.digest().collect { String.format(Locale.US, "%02x", it & 0xff) }.join()
+}
+
+def solumSha256File = { File source ->
+    MessageDigest digest = MessageDigest.getInstance("SHA-256")
+    source.withInputStream { input ->
+        byte[] buffer = new byte[64 * 1024]
+        int count
+        while ((count = input.read(buffer)) != -1) {
+            digest.update(buffer, 0, count)
+        }
+    }
+    digest.digest().collect { String.format(Locale.US, "%02x", it & 0xff) }.join()
+}
+
+def solumGitBytes = { List<String> arguments ->
+    try {
+        List<String> command = ["git"]
+        command.addAll(arguments)
+        Process process = new ProcessBuilder(command)
+            .directory(rootProject.projectDir)
+            .redirectErrorStream(true)
+            .start()
+        byte[] output = process.inputStream.bytes
+        return process.waitFor() == 0 ? output : null
+    } catch (Throwable ignored) {
+        return null
+    }
+}
+
+if (solumA08) {
+    def sources = [
+        "scene.ypa08": ["apk_a08_sealed_02/YellowParrot_A08.glb",
+            "32bbc00e60850746959b0817f63c8c51269951bfbdf1ba7fd90ef7b15d9da8de"],
+        "environment.ktx": ["hdr_environment_02/SourceCourtyardIbl.ktx",
+            "2b66806a368d79ed623d658a652ca3933f144185593e4cca5fab37934fdd1bb4"]
+    ]
+    tasks.register("stageSolumA08") {
+        sources.values().each { inputs.file(new File(solumA08Dir, it[0])) }
+        inputs.property("assetHashes", sources.collect { key, spec -> key + ":" + spec[1] }.join(","))
+        outputs.dir(solumA08Stage)
+        doLast {
+            sources.each { key, spec ->
+                File input = new File(solumA08Dir, spec[0])
+                if (solumSha256File(input) != spec[1])
+                    throw new GradleException("SOLUM_A08_SOURCE_HASH_MISMATCH: " + key)
+                // Link sealed input; mergeDebugAssets produces the actual APK inputs.
+                File output = new File(solumA08Stage, "demos/yellow_parrot/" + key)
+                java.nio.file.Files.createDirectories(output.parentFile.toPath())
+                java.nio.file.Files.deleteIfExists(output.toPath())
+                java.nio.file.Files.createSymbolicLink(output.toPath(), input.toPath().toAbsolutePath())
+            }
+        }
+    }
+    tasks.named("preBuild").configure { dependsOn("stageSolumA08") }
+}
+
+tasks.register("generateSolumBuildIdentity") {
+    outputs.file(solumBuildIdentityFile)
+    outputs.upToDateWhen { false }
+    doLast {
+        byte[] branchBytes = solumGitBytes(["branch", "--show-current"])
+        byte[] commitBytes = solumGitBytes(["rev-parse", "HEAD"])
+        byte[] statusBytes = solumGitBytes(["status", "--porcelain=v1", "-z"])
+        byte[] diffBytes = solumGitBytes(["diff", "--binary", "--no-ext-diff"])
+        byte[] stagedDiffBytes =
+            solumGitBytes(["diff", "--binary", "--cached", "--no-ext-diff"])
+        String branch = branchBytes == null
+            ? "UNKNOWN" : new String(branchBytes, "UTF-8").trim()
+        String commit = commitBytes == null
+            ? "UNKNOWN" : new String(commitBytes, "UTF-8").trim()
+        String statusHash = statusBytes == null
+            ? "UNKNOWN" : solumSha256Bytes(statusBytes)
+        String diffHash = diffBytes == null
+            ? "UNKNOWN" : solumSha256Bytes(diffBytes)
+        String stagedDiffHash = stagedDiffBytes == null
+            ? "UNKNOWN" : solumSha256Bytes(stagedDiffBytes)
+        String worktreeFingerprint = solumSha256Bytes(
+            (branch + "|" + commit + "|" + statusHash + "|"
+                + diffHash + "|" + stagedDiffHash).getBytes("UTF-8"))
+        String timestamp = DateTimeFormatter.ISO_INSTANT
+            .withZone(ZoneOffset.UTC).format(Instant.now())
+        String compactTimestamp = timestamp.replaceAll("[^0-9]", "")
+        String commitPart = commit == "UNKNOWN"
+            ? "unknown" : commit.substring(0, Math.min(12, commit.length()))
+        String buildId = "p63-" + commitPart + "-" +
+            worktreeFingerprint.substring(0, 12) + "-" + compactTimestamp
+
+        Map<String, String> packages = new TreeMap<>()
+        List<File> packageRoots = [
+            file("src/main/assets/env/p63"),
+            file("src/main/materials")
+        ]
+        packageRoots.findAll { it.isDirectory() }.each { root ->
+            fileTree(root).matching {
+                include "**/*.filamat"
+                include "**/*MANIFEST*.json"
+                include "**/*.mat"
+                include "**/*.slpk"
+            }.files.sort { it.absolutePath }.each { source ->
+                String relative = rootProject.projectDir.toPath()
+                    .relativize(source.toPath()).toString().replace(File.separator, "/")
+                packages.put(relative, solumSha256File(source))
+            }
+        }
+
+        Map<String, Object> identity = [
+            schema: "solum.build_identity/v1",
+            status: branchBytes != null && commitBytes != null
+                && statusBytes != null && diffBytes != null
+                && stagedDiffBytes != null ? "VERIFIED" : "PARTIAL_GIT_UNAVAILABLE",
+            branch: branch.isEmpty() ? "DETACHED_OR_UNKNOWN" : branch,
+            commit: commit,
+            dirty: statusBytes == null ? null : statusBytes.length > 0,
+            statusSha256: statusHash,
+            trackedDiffSha256: diffHash,
+            stagedDiffSha256: stagedDiffHash,
+            worktreeFingerprint: worktreeFingerprint,
+            buildTimestampUtc: timestamp,
+            buildId: buildId,
+            packageHashes: packages
+        ]
+        solumBuildIdentityDir.mkdirs()
+        solumBuildIdentityFile.setText(
+            JsonOutput.prettyPrint(JsonOutput.toJson(identity)) + "\n", "UTF-8")
+    }
+}
+
 android {
     namespace 'com.solum.engine'
     compileSdk 34
+
+    aaptOptions {
+        // SLPK v3 is page-aligned and mapped directly from the APK. Deflate would force a
+        // cache extraction and defeat the exact package route.
+        noCompress "slpk", "ypa08"
+    }
 
     defaultConfig {
         applicationId 'com.solum.engine'
@@ -13,6 +180,15 @@ android {
         versionCode 4
         versionName '0.4.0'
         testInstrumentationRunner 'com.solum.engine.P63CelestialControlsViewTest'
+        buildConfigField "boolean", "SOLUM_DEVICE_TWIN_AUTO_CAPTURE",
+            solumDeviceTwinAutoCapture.toString()
+        buildConfigField "boolean", "SOLUM_QT_EDITOR", solumQtEditor.toString()
+        buildConfigField "boolean", "SOLUM_A08_MAP", solumA08.toString()
+        buildConfigField "boolean", "SOLUM_ORRERY_DOME_DEFAULT", solumOrreryDome.toString()
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     sourceSets {
@@ -20,13 +196,87 @@ android {
             // Optional private P62B hit WAVs are packaged locally when present, but are never
             // copied into public source. P63 always has SOLUM-native procedural audio fallback.
             assets.srcDir "${rootProject.projectDir}/generated_local/uds_visual_preview/assets"
+            assets.srcDir solumBuildIdentityDir
+            if (solumA08) assets.srcDir solumA08Stage
+            if (solumQtEditor) {
+                java.srcDir "${rootProject.projectDir}/tools/ui_qt_probe/android"
+                jniLibs.srcDir file("${solumQtPackage}/native")
+                assets.srcDir file("${solumQtStage}/assets")
+                res.srcDir file("${solumQtStage}/res")
+                res.srcDir file("${solumQtKit}/src/android/java/res")
+            }
+            if (solumP2JoltFixtureNative) {
+                jniLibs.srcDir solumP2JoltFixturePackagingDir
+            }
         }
     }
 }
 
+def verifySolumP2JoltFixtureNative = tasks.register("verifySolumP2JoltFixtureNative") {
+    onlyIf { solumP2JoltFixtureNative }
+    inputs.file(solumP2JoltFixtureLibrary)
+    doLast {
+        if (!solumP2JoltFixtureLibrary.isFile() || solumP2JoltFixtureLibrary.length() == 0L) {
+            throw new GradleException("P2_JOLT_NATIVE_REQUIRED_BUT_MISSING: "
+                + solumP2JoltFixtureLibrary)
+        }
+        File provenance = file("${solumP2JoltFixtureDir}/provenance.sha256")
+        if (!provenance.isFile()) throw new GradleException("PHYSICS_NATIVE_PROVENANCE_REQUIRED")
+        Map<String,String> pins = [:]
+        provenance.eachLine("UTF-8") { line ->
+            int split = line.indexOf('  ')
+            if (split > 0) pins[file(line.substring(split + 2)).canonicalPath] = line.substring(0, split)
+        }
+        File canonical = file("${solumP2JoltFixtureDir}/libsolum_jolt_physics.so")
+        if (!canonical.isFile() || pins[canonical.canonicalPath] != solumSha256File(canonical)
+                || solumSha256File(solumP2JoltFixtureLibrary) != solumSha256File(canonical))
+            throw new GradleException("PHYSICS_NATIVE_PACKAGE_PROVENANCE_MISMATCH")
+        pins.each { path, expected ->
+            File input = file(path)
+            if (!input.isFile() || solumSha256File(input) != expected)
+                throw new GradleException("PHYSICS_NATIVE_SOURCE_OR_INPUT_CHANGED: " + input.name)
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn tasks.named("generateSolumBuildIdentity")
+    if (solumP2JoltFixtureNative) {
+        dependsOn verifySolumP2JoltFixtureNative
+    }
+    if (solumQtEditor) {
+        doFirst {
+            File receiptFile = file("${solumQtPackage}/receipt.json")
+            if (!receiptFile.isFile()) throw new GradleException("QT_PACKAGE_RECEIPT_MISSING")
+            def receipt = new groovy.json.JsonSlurper().parse(receiptFile)
+            if (receipt.status != "PASS_STAGING_NOT_APK_RUNTIME") throw new GradleException("QT_PACKAGE_NOT_VERIFIED")
+            if (!(receipt.source_sha256 instanceof Map) || !(receipt.package_sha256 instanceof Map))
+                throw new GradleException("QT_PACKAGE_INPUT_MANIFEST_MISSING")
+            receipt.source_sha256.each { path, hash ->
+                File source = rootProject.file(path)
+                if (!source.isFile() || solumSha256File(source) != hash)
+                    throw new GradleException("QT_PACKAGE_SOURCE_STALE: " + path)
+            }
+            receipt.package_sha256.each { path, hash ->
+                File payload = file("${solumQtPackage}/${path}")
+                if (!payload.isFile() || solumSha256File(payload) != hash)
+                    throw new GradleException("QT_PACKAGE_PAYLOAD_STALE: " + path)
+            }
+            File binary = file("${solumQtPackage}/native/arm64-v8a/libsolum_editor_probe_arm64-v8a.so")
+            if (!binary.isFile() || solumSha256File(binary) != receipt.binary_sha256)
+                throw new GradleException("QT_PACKAGE_BINARY_STALE")
+            if (solumSha256File(file("src/main/jniLibs/arm64-v8a/libc++_shared.so")) != receipt.stl_sha256)
+                throw new GradleException("QT_PACKAGE_STL_OWNER_CHANGED")
+        }
+    }
+}
 
 dependencies {
-    implementation "com.solum.filament:filament-android:1.71.4-ci-perf-r24-shadow-history-v1"
-    implementation "com.solum.filament:gltfio-android:1.71.4-ci-perf-r24-shadow-history-v1"
-    implementation "com.solum.filament:filament-utils-android:1.71.4-ci-perf-r24-shadow-history-v1"
+    if (solumQtEditor) {
+        implementation fileTree(dir: "${solumQtStage}/libs", include: ["*.jar"])
+    }
+    // JNI-only shadow slope forwarding fix (Filament patch 0028); companion payloads are unchanged.
+    implementation "com.solum.filament:filament-android:1.71.4-ci-source-runtime-155bfb72b121-shadow-slope-75be9d640d85"
+    implementation "com.solum.filament:gltfio-android:1.71.4-ci-source-runtime-155bfb72b121"
+    implementation "com.solum.filament:filament-utils-android:1.71.4-ci-source-runtime-155bfb72b121"
 }

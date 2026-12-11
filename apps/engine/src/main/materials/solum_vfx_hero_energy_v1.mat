@@ -1,0 +1,227 @@
+// SOLUM-owned compact Hero VFX material. The atlas contains authored core, streak, shard and
+// wisp shapes; geometry and vertex color select the physical Sprite/Ribbon/Mesh response.
+material {
+    name : SolumVfxHeroEnergyV1,
+    parameters : [
+        { type : sampler2d, name : heroAtlas },
+        { type : sampler2d, name : erosionMask },
+        { type : sampler2d, name : opacityMap },
+        { type : sampler2d, name : emissiveMap },
+        { type : sampler2d, name : alphaRemapMap },
+        { type : sampler2d, name : normalMap },
+        { type : sampler2d, name : flowMap },
+        { type : float4, name : maskUv },
+        { type : float2, name : maskOptions },
+        { type : float4, name : vfxChannelFlags },
+        { type : float4, name : vfxChannelStrengths },
+        { type : float4, name : vfxFlowControls },
+        { type : float, name : vfxTime },
+        { type : float4, name : vfxControls },
+        { type : float4, name : vfxAtlas },
+        { type : float, name : vfxTextureSemantic }
+    ],
+    requires : [ uv0, uv1, color, custom0 ],
+    variables : [ surfaceControls ],
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.surfaceControls = getCustom0();
+    }
+}
+fragment {
+    highp vec2 featureFlowUv(highp vec2 uv) {
+        if (materialParams.vfxFlowControls.x < 0.5) return uv;
+        highp vec2 velocity = materialParams.vfxFlowControls.zw;
+        highp vec2 flow = texture(materialParams_flowMap,
+            uv * vec2(1.7, 2.1) + materialParams.vfxTime * velocity).rg * 2.0 - 1.0;
+        return clamp(uv + flow * materialParams.vfxFlowControls.y, vec2(0.002), vec2(0.998));
+    }
+    highp float featureOpacity(highp float density, highp vec2 uv) {
+        if (materialParams.vfxChannelFlags.x < 0.5) return density;
+        highp float sampled = texture(materialParams_opacityMap, uv).r;
+        highp float weight = min(1.0, materialParams.vfxChannelStrengths.x);
+        highp float value = mix(density, density * sampled, weight);
+        return value * mix(1.0, sampled, max(0.0, materialParams.vfxChannelStrengths.x - 1.0));
+    }
+    highp float featureAlphaRemap(highp float density) {
+        if (materialParams.vfxChannelFlags.z < 0.5) return density;
+        highp float remapped = texture(materialParams_alphaRemapMap,
+            vec2(0.5, clamp(density, 0.0, 1.0))).r;
+        return mix(density, remapped, materialParams.vfxChannelStrengths.z);
+    }
+    highp vec3 featureEmission(highp float density) {
+        if (materialParams.vfxChannelFlags.y < 0.5) return vec3(1.0);
+        highp vec3 ramp = texture(materialParams_emissiveMap,
+            vec2(0.5, clamp(density, 0.0, 1.0))).rgb;
+        highp float weight = materialParams.vfxChannelStrengths.y * 0.25;
+        if (materialParams.vfxChannelFlags.y > 1.5) return mix(vec3(1.0), ramp, weight);
+        return vec3(mix(1.0, 0.45 + ramp.r * 1.75, weight));
+    }
+    highp float erosionCoverage(highp vec2 uv) {
+        if (materialParams.maskOptions.x < 0.5) return 1.0;
+        highp float threshold = clamp(variable_surfaceControls.z, 0.0, 1.0);
+        if (threshold <= 0.0) return 1.0;
+        if (threshold >= 1.0) return 0.0;
+        highp float m = texture(materialParams_erosionMask,
+            uv * materialParams.maskUv.xy + materialParams.vfxTime * materialParams.maskUv.zw).r;
+        m = mix(m, 1.0-m, materialParams.maskOptions.y);
+        return smoothstep(threshold, threshold + max(0.001, abs(variable_surfaceControls.w)), m);
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // Recover resource row order from Filament's flipped vertex UV domain.
+        // Explicit ribbon profiles below keep their existing own UV convention.
+        highp vec2 sourceUv = getUV0();
+        sourceUv.y = 1.0 - sourceUv.y;
+        highp vec2 uv = clamp(sourceUv, vec2(0.0), vec2(0.99999));
+        highp vec2 grid = max(vec2(1.0), materialParams.vfxAtlas.xy);
+        highp vec2 invGrid = vec2(1.0) / grid;
+        highp vec2 cellCoord = floor(uv * grid);
+        highp vec2 cell = cellCoord * invGrid;
+        highp vec2 local = fract(uv * grid);
+        highp vec2 paddedLocal = clamp(local, materialParams.vfxAtlas.zw,
+            vec2(1.0) - materialParams.vfxAtlas.zw);
+        if (variable_surfaceControls.w < 0.0) {
+            if (variable_surfaceControls.w < -2.0) {
+                // Authored flow ribbon: distance-continuous mask plus advected fine detail.
+                // This capability is opt-in; bolt and spark profiles remain unchanged.
+                highp vec2 st=featureFlowUv(vec2(1.0-getUV0().x,getUV0().y));
+                highp float phase=getUV1().x;
+                highp float n=texture(materialParams_erosionMask,
+                    st*vec2(2.1,1.7)+vec2(-phase,phase*.21)).r;
+                st.y+=(n-.5)*.10*sin(3.14159265*clamp(st.y,0.0,1.0));
+                highp vec4 ribbonShape=texture(materialParams_heroAtlas,
+                    clamp(st,vec2(.002),vec2(.998)));
+                // Donor/authored RGBA trails own opacity in A; packed SOLUM energy textures
+                // retain their red-density contract. This is resource semantics, not an
+                // effect-name branch.
+                highp float mask=materialParams.vfxTextureSemantic>.5
+                    ? ribbonShape.a : ribbonShape.r;
+                highp float strands=texture(materialParams_erosionMask,
+                    st*vec2(3.7,2.3)+vec2(-phase*1.6,0)).r;
+                highp float coverage=featureAlphaRemap(featureOpacity(
+                    mask*mix(.58,1.35,strands),st));
+                highp vec4 tint=getColor();
+                highp vec3 hot=mix(tint.rgb,vec3(1.0,.93,1.0),smoothstep(.4,.95,mask)*.75);
+                material.baseColor=vec4(hot*tint.a*coverage*featureEmission(coverage),
+                    clamp(tint.a*coverage,0.0,1.0));
+                return;
+            }
+            // Connected ribbon profile. UV.y is transverse; endpoints taper in geometry.
+            // No arbitrary sprite texture slice, no per-segment dark seam or double rail.
+            highp float transverse = abs(getUV0().y * 2.0 - 1.0);
+            bool boundedStreak = variable_surfaceControls.w < -1.0;
+            highp float softness = clamp(-variable_surfaceControls.w
+                - (boundedStreak ? 1.0 : 0.0), 0.01, 0.8);
+            // Integrate the narrow luminous core over the pixel footprint. Thin streaks
+            // otherwise turn into broken bright samples when viewed at mobile resolution.
+            highp float sharpness = mix(20.0, 4.0, softness);
+            highp float footprint = fwidth(getUV0().y * 2.0);
+            highp float variance = 1.0 + sharpness * footprint * footprint * 0.5;
+            highp float profile = exp2(-transverse * transverse * sharpness / variance)
+                / sqrt(variance);
+            profile *= 1.0 - smoothstep(0.8, 1.0, transverse);
+            if (boundedStreak) {
+                highp float longitudinal = abs(getUV0().x * 2.0 - 1.0);
+                profile *= exp2(-longitudinal * longitudinal * 2.0)
+                    * (1.0 - smoothstep(0.65, 1.0, longitudinal));
+            }
+            profile *= materialParams.maskOptions.x > 0.5 ? erosionCoverage(getUV0())
+                : 1.0 - variable_surfaceControls.z;
+            highp vec4 tint = getColor();
+            material.baseColor = vec4(tint.rgb * tint.a * profile * (boundedStreak ? 2.0 : 5.0),
+                clamp(tint.a * profile, 0.0, 1.0));
+            return;
+        }
+        highp vec2 centred = local - vec2(0.5);
+        highp float angle = materialParams.vfxTime * materialParams.vfxControls.y;
+        highp float cs = cos(angle);
+        highp float sn = sin(angle);
+        highp vec2 detailLocal = mat2(cs, -sn, sn, cs) * centred + vec2(0.5);
+        detailLocal = fract(detailLocal + vec2(
+            getUV1().x, getUV1().x * 0.37));
+        // Frame selection is discrete. Derivatives must describe the continuous
+        // sprite UV, not the next-cell wrap in helper lanes at a quad edge.
+        highp vec2 atlasDx = dFdx(uv), atlasDy = dFdy(uv);
+        // FLOW is a representation-space deformation of the authored texture itself.
+        // Previously it only changed an optional opacity lookup, so a FLOW-only material
+        // reported the capability while its visible texture stayed completely static.
+        highp vec2 flowedLocal = featureFlowUv(local);
+        highp vec2 flowedPaddedLocal = clamp(flowedLocal, materialParams.vfxAtlas.zw,
+            vec2(1.0) - materialParams.vfxAtlas.zw);
+        highp vec4 shape = textureGrad(materialParams_heroAtlas,
+            cell + flowedPaddedLocal * invGrid, atlasDx, atlasDy);
+        // Effekseer-style frame interpolation: physical layer data drives animation,
+        // not a global preset timer. Neighboring atlas frames crossblend without a pop.
+        highp float currentIndex = cellCoord.y * grid.x + cellCoord.x;
+        highp float nextIndex = min(grid.x * grid.y - 1.0, currentIndex + 1.0);
+        highp vec2 nextCell = vec2(mod(nextIndex, grid.x), floor(nextIndex / grid.x))
+            * invGrid;
+        shape = mix(shape, textureGrad(materialParams_heroAtlas,
+            // UV sets are coordinates: Filament flips their V component. Frame
+            // blend is raw scalar data, carried unchanged by CUSTOM0.y.
+            nextCell + flowedPaddedLocal * invGrid, atlasDx, atlasDy), variable_surfaceControls.y);
+        if (materialParams.vfxTextureSemantic > 0.5) {
+            // Authored RGBA is not the packed energy channel layout. Preserve its
+            // RGB and use A exactly once; do not invent detail or emissive lobes.
+            highp vec4 tint = getColor();
+            bool redMask = materialParams.vfxTextureSemantic > 1.5;
+            if(redMask && abs(getUV1().x)>0.0001) {
+                // Nonzero authored UV flow drives a bounded local deformation. Black
+                // padded edges stay black; no screen-space feedback or background read.
+                highp float n=texture(materialParams_erosionMask,local*1.8+vec2(getUV1().x*.3,-getUV1().x*.4)).r;
+                highp vec2 q=clamp(local+vec2(n-.5,sin(local.x*11.0+getUV1().x)*.3)
+                    *.065*sin(3.14159265*local),vec2(.002),vec2(.998));
+                shape=textureGrad(materialParams_heroAtlas,cell+q*invGrid,atlasDx,atlasDy);
+            }
+            highp vec2 featureUv = flowedLocal;
+            highp float authoredDensity = featureAlphaRemap(featureOpacity(
+                redMask ? shape.r : shape.a, featureUv));
+            highp float opacity = clamp(authoredDensity * tint.a, 0.0, 1.0);
+            highp float dissolve = clamp(variable_surfaceControls.z, 0.0, 1.0);
+            // Authored opacity erosion keeps individual tongues readable. Zero retains
+            // the exact legacy source; not a global contrast change to every texture.
+            if (materialParams.maskOptions.x < 0.5 && dissolve > 0.0) opacity *= smoothstep(dissolve,
+                dissolve + max(0.01,variable_surfaceControls.w), redMask ? shape.r : shape.a);
+            opacity *= erosionCoverage(local);
+            highp vec3 radiance=redMask ? mix(tint.rgb,vec3(1.0,.94,1.0),
+                smoothstep(.5,.95,shape.r)*.70) : shape.rgb*tint.rgb;
+            // Preserve HDR energy for red-density materials instead of saturating
+            // every bright authored lobe to the same 1.0 before Filament exposure.
+            material.baseColor = vec4(radiance * opacity * featureEmission(
+                materialParams.vfxChannelFlags.y > 1.5 ? authoredDensity : opacity)
+                * (redMask ? max(1.0,tint.a) : 1.0), opacity);
+            return;
+        }
+        highp vec4 detail = texture(materialParams_heroAtlas,
+            cell + clamp(detailLocal, materialParams.vfxAtlas.zw,
+                vec2(1.0) - materialParams.vfxAtlas.zw) * invGrid);
+        highp vec4 tint = getColor();
+        highp float pulse = 0.5 + 0.5 * sin(materialParams.vfxTime * 3.1
+            + local.x * 7.0 + local.y * 5.0);
+        highp float dissolveEdge = materialParams.vfxControls.z * (0.35 + 0.65 * pulse);
+        highp float localThreshold = materialParams.maskOptions.x > 0.5 ? 0.0 : variable_surfaceControls.z;
+        highp float dissolve = smoothstep(
+            dissolveEdge * 0.24 + localThreshold,
+            dissolveEdge * 0.24 + localThreshold + max(0.01, variable_surfaceControls.w),
+            shape.r + detail.b * 0.18);
+        highp float noise = mix(1.0, 0.76 + detail.r * 0.34,
+            materialParams.vfxControls.w);
+        highp float featureDensity = featureAlphaRemap(featureOpacity(shape.r,
+            featureFlowUv(local)));
+        highp float opacity = clamp(featureDensity * tint.a * dissolve * noise, 0.0, 1.0)
+            * erosionCoverage(local);
+        highp float authoredRim = shape.b * (0.75 + 0.25 * pulse);
+        highp vec3 energy = tint.rgb * (
+            1.65 + shape.g * 3.4 + authoredRim * 2.1 + detail.g * 0.55);
+        // Additive VFX intentionally keeps HDR energy above one; exposure/bloom owns display.
+        material.baseColor = vec4(energy * opacity * featureEmission(featureDensity), opacity);
+    }
+}

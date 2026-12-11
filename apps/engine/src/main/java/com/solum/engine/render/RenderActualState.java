@@ -9,9 +9,23 @@ public class RenderActualState {
     public static final String FAILED = "failed";
 
     private boolean actualDynamicResolution = true;
+    private String requestedDynamicResolutionPolicy = "FILAMENT_MAJOR_AXIS_FIRST";
+    private String actualDynamicResolutionPolicy = "FILAMENT_MAJOR_AXIS_FIRST";
+    private boolean actualDynamicResolutionHomogeneous;
     private int actualMsaa = 2;
     private boolean actualTaa = false;
     private String actualAo = "OFF";
+    private String actualAoPipelineTier = "FILAMENT_QUALITY";
+    private float requestedAoResolution = 1.0f;
+    private float actualAoResolution = 1.0f;
+    private String requestedAoQuality = "not_applied";
+    private String actualAoQuality = "not_applied";
+    private String requestedAoLowPass = "not_applied";
+    private String actualAoLowPass = "not_applied";
+    private String requestedAoUpsampling = "not_applied";
+    private String actualAoUpsampling = "not_applied";
+    private String aoResolutionApplyStatus = NOT_VERIFIED;
+    private String aoPipelineApplyStatus = NOT_VERIFIED;
     private String actualBloom = "OFF";
     private String actualShadows = "OFF";
     private String dynamicResolutionApplyStatus = NOT_VERIFIED;
@@ -42,12 +56,48 @@ public class RenderActualState {
 
     public boolean isActualDynamicResolution() { return actualDynamicResolution; }
     public void setActualDynamicResolution(boolean value) { actualDynamicResolution = value; }
+    public String getRequestedDynamicResolutionPolicy() { return requestedDynamicResolutionPolicy; }
+    public void setRequestedDynamicResolutionPolicy(String value) {
+        requestedDynamicResolutionPolicy = value;
+    }
+    public String getActualDynamicResolutionPolicy() { return actualDynamicResolutionPolicy; }
+    public void setActualDynamicResolutionPolicy(String value) {
+        actualDynamicResolutionPolicy = value;
+    }
+    public boolean isActualDynamicResolutionHomogeneous() {
+        return actualDynamicResolutionHomogeneous;
+    }
+    public void setActualDynamicResolutionHomogeneous(boolean value) {
+        actualDynamicResolutionHomogeneous = value;
+    }
     public int getActualMsaa() { return actualMsaa; }
     public void setActualMsaa(int value) { actualMsaa = value; }
     public boolean isActualTaa() { return actualTaa; }
     public void setActualTaa(boolean value) { actualTaa = value; }
     public String getActualAo() { return actualAo; }
     public void setActualAo(String value) { actualAo = value; }
+    public String getActualAoPipelineTier() { return actualAoPipelineTier; }
+    public void setActualAoPipelineTier(String value) { actualAoPipelineTier = value; }
+    public float getRequestedAoResolution() { return requestedAoResolution; }
+    public void setRequestedAoResolution(float value) { requestedAoResolution = value; }
+    public float getActualAoResolution() { return actualAoResolution; }
+    public void setActualAoResolution(float value) { actualAoResolution = value; }
+    public String getRequestedAoQuality() { return requestedAoQuality; }
+    public void setRequestedAoQuality(String value) { requestedAoQuality = value; }
+    public String getActualAoQuality() { return actualAoQuality; }
+    public void setActualAoQuality(String value) { actualAoQuality = value; }
+    public String getRequestedAoLowPass() { return requestedAoLowPass; }
+    public void setRequestedAoLowPass(String value) { requestedAoLowPass = value; }
+    public String getActualAoLowPass() { return actualAoLowPass; }
+    public void setActualAoLowPass(String value) { actualAoLowPass = value; }
+    public String getRequestedAoUpsampling() { return requestedAoUpsampling; }
+    public void setRequestedAoUpsampling(String value) { requestedAoUpsampling = value; }
+    public String getActualAoUpsampling() { return actualAoUpsampling; }
+    public void setActualAoUpsampling(String value) { actualAoUpsampling = value; }
+    public String getAoResolutionApplyStatus() { return aoResolutionApplyStatus; }
+    public void setAoResolutionApplyStatus(String value) { aoResolutionApplyStatus = value; }
+    public String getAoPipelineApplyStatus() { return aoPipelineApplyStatus; }
+    public void setAoPipelineApplyStatus(String value) { aoPipelineApplyStatus = value; }
     public String getActualBloom() { return actualBloom; }
     public void setActualBloom(String value) { actualBloom = value; }
     public String getActualShadows() { return actualShadows; }

@@ -1,0 +1,85 @@
+// UDS Volumetric Cloud Light Rays -> bounded Filament media-visibility adapter V2.
+//
+// Exact UDS-owned inputs are Light Ray Intensity and Light Ray Tint Color. The cloud opacity is
+// the same completed Cloud Volume V3 buffer used by the visible sky and Sun FX. Opaque visibility
+// is the same layer-0 alpha-mask owner used by Sun FX. Its attached depth buffer resolves stage
+// occlusion while producing the mask and is not sampled again as a reverse-Z binary gate.
+//
+// V2 deliberately does not consume the HDR Sun-disc tint: QA proved that cross-binding values
+// around 1000 into this additive pass caused the rejected full-screen white Cloud glow. It also
+// does not require the Sun pixel to be inside the viewport. A front-hemisphere offscreen Sun still
+// defines the light direction, and only in-frame Cloud/scene visibility transitions can emit.
+material {
+    name : SolumP63_10UdsLightShaftTrace,
+    parameters : [
+        { type : float2, name : sunUv, precision : high },
+        { type : float, name : sourceVisibility, precision : high },
+        { type : float, name : lightRayIntensity, precision : high },
+        { type : float3, name : lightRayColor, precision : high },
+        { type : sampler2d, name : cloudComposite },
+        { type : sampler2d, name : sceneVisibility }
+    ],
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getPosition();
+        position.z = 0.0;
+        material.worldPosition = position;
+    }
+}
+
+fragment {
+    highp float insideViewport(highp vec2 uv) {
+        return step(0.0, uv.x) * step(uv.x, 1.0)
+            * step(0.0, uv.y) * step(uv.y, 1.0);
+    }
+
+    highp float clearVisibility(highp vec2 uv) {
+        highp vec2 renderTargetUv = uvToRenderTargetUV(
+            clamp(uv, vec2(0.0), vec2(1.0)));
+        highp float cloudT = 1.0
+            - clamp(texture(materialParams_cloudComposite, renderTargetUv).a, 0.0, 1.0);
+        highp float sceneBlocked =
+            texture(materialParams_sceneVisibility, renderTargetUv).a;
+        return cloudT * (1.0 - clamp(sceneBlocked, 0.0, 1.0));
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getNormalizedViewportCoord().xy;
+        highp vec2 toSun = materialParams.sunUv - uv;
+        highp float visibilitySum = 0.0;
+        highp float visibilityWeight = 0.0;
+
+        // Fixed integration is bounded for Mali. Samples after the ray leaves the viewport carry
+        // no weight, so an offscreen Sun does not manufacture a transition by clamping every
+        // remaining lookup to one edge pixel.
+        for (int index = 0; index < 12; index++) {
+            highp float t = (float(index) + 0.5) / 12.0;
+            highp vec2 sampleUv = uv + toSun * t;
+            highp float sampleWeight = insideViewport(sampleUv);
+            visibilitySum += clearVisibility(sampleUv) * sampleWeight;
+            visibilityWeight += sampleWeight;
+        }
+
+        highp float localVisibility = clearVisibility(uv);
+        highp float meanVisibility = visibilitySum
+            / max(visibilityWeight, 1.0);
+        // Rays occupy clear gaps downstream from real visibility loss. Uniformly clear and
+        // uniformly blocked fields both remain zero; a Cloud surface or opaque wall cannot glow.
+        highp float gapTransport = localVisibility
+            * max(localVisibility - meanVisibility, 0.0);
+        highp vec3 shaft = materialParams.lightRayColor
+            * max(materialParams.lightRayIntensity, 0.0)
+            * clamp(materialParams.sourceVisibility, 0.0, 1.0)
+            * gapTransport * step(1.5, visibilityWeight);
+        material.baseColor = vec4(max(shaft, vec3(0.0)), 1.0);
+    }
+}

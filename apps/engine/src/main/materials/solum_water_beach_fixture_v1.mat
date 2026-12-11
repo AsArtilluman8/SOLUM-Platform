@@ -1,0 +1,69 @@
+// Benchmark geometry uses CC0 Poly Haven sand. Not a second terrain system.
+material {
+    name : SolumWaterBeachFixtureV1,
+    shadingModel : lit,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : sandColor },
+        { type : sampler2d, name : sandNormal },
+        { type : sampler2d, name : sandRoughness },
+        { type : float, name : waterLevel },
+        { type : float, name : simulationTime, precision : high },
+        { type : float4, name : waveBounds, precision : high },
+        { type : float4, name : waveShape, precision : high },
+        { type : float2, name : waveSpeed, precision : high },
+        { type : float, name : waveWind, precision : high },
+        { type : float, name : bedMaskDepth, precision : high },
+        { type : float, name : bedRunupWidth, precision : high }
+    ]
+}
+fragment {
+#include "solum_water_bed_material.inc"
+#ifdef WATER_SHORE_SURF_PACKAGE
+#define SOLUM_WET_INLINE
+#define SOLUM_WET_REAL highp float
+#define SOLUM_WET_OUT out highp float
+#include "../cpp/matter/SolumWaterWetDepth.inc"
+#undef SOLUM_WET_OUT
+#undef SOLUM_WET_REAL
+#undef SOLUM_WET_INLINE
+#include "solum_water_shore_wetting.inc"
+#endif
+    void material(inout MaterialInputs material) {
+        float2 uv=getUV0();
+        float3 n=texture(materialParams_sandNormal,uv).xyz*2.0-1.0;
+        highp float3 world=getUserWorldPosition();
+        float wet=solumLegacyBedWetness(world.y,materialParams.waterLevel);
+#ifdef WATER_SHORE_SURF_PACKAGE
+        wet=solumShoreWetness(world.xz,materialParams.waterLevel-world.y,materialParams.simulationTime,
+            materialParams.waveBounds,materialParams.waveShape.xyz,materialParams.waveSpeed,
+            materialParams.waveWind,materialParams.bedMaskDepth,materialParams.bedRunupWidth);
+        material.normal=normalize(float3(n.xy*mix(.32,.18,wet),n.z));
+#else
+        material.normal=normalize(float3(n.xy*.55,n.z));
+#endif
+#ifdef WATER_SHORE_SUNSET_REVIEW
+        // Low-angle light exaggerated the tiled dry sand ripples into waves.
+        // Keep the albedo/grain but suppress directional sheen on dry ground.
+        material.normal=normalize(float3(n.xy*mix(.12,.18,wet),n.z));
+#endif
+#ifdef WATER_POND_REVIEW
+        float bank=smoothstep(.01,.35,world.y-materialParams.waterLevel);
+        // Keep the ground micro-normal broad and matte; do not shine a
+        // wet-sand highlight around the entire circumference of the pond.
+        material.normal=normalize(float3(n.xy*mix(.13,.28,bank),n.z));
+#endif
+        prepareMaterial(material);
+        material.baseColor=float4(solumWetBedColour(materialParams_sandColor,uv,wet),1.0);
+        material.roughness=mix(clamp(texture(materialParams_sandRoughness,uv).r,.4,.95),.27,wet);
+#ifdef WATER_SHORE_SUNSET_REVIEW
+        material.roughness=max(material.roughness,mix(.74,.27,wet));
+#endif
+#ifdef WATER_POND_REVIEW
+        material.baseColor.rgb=solumPondBedColour(materialParams_sandColor,uv,world.xz,
+            world.y-materialParams.waterLevel,wet);
+        material.roughness=mix(max(material.roughness,.54),.9,bank);
+#endif
+        material.metallic=0.0;
+    }
+}

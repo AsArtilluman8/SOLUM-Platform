@@ -1,0 +1,54 @@
+// Local scene mist motes: world anchors, sparse soft discs, actual sun-shadow
+// visibility. No emitter history, fullscreen dust overlay, or HDR emission.
+material {
+    name : SolumMapLakeSunDustV1,
+    shadingModel : lit,
+    customSurfaceShading : true,
+    blending : add,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    requires : [ uv0, custom0 ],
+    variables : [ localDensity ],
+    parameters : [
+        { type : float, name : seconds, precision : high },
+        { type : float2, name : windXZ, precision : high },
+        { type : float3, name : toSun, precision : high }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp float4 seed=getCustom0();
+        highp float t=materialParams.seconds;
+        highp float3 f=fract(seed.xyz+t*float3(.018*materialParams.windXZ.x,-.020,.018*materialParams.windXZ.y));
+        highp float3 envelope=smoothstep(float3(.0),float3(.16),min(f,1.0-f));
+        highp float2 disc=(material.uv0-.5)*seed.w;
+        highp mat4 camera=getWorldFromViewMatrix();
+        material.worldPosition.xyz+=(f-.5)*float3(3.0,1.9,2.7)+camera[0].xyz*disc.x+camera[1].xyz*disc.y;
+        material.worldNormal=normalize(materialParams.toSun);
+        material.localDensity=float4(envelope.x*envelope.y*envelope.z,0,0,0);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        float r=length(getUV0()-.5);
+        float alpha=(1.0-smoothstep(.04,.48,r))*variable_localDensity.x*.045;
+        // No ambient base albedo or emissive term. The dedicated sun channel
+        // supplies colour only where the Filament direction/CSM sees the sun.
+        m.baseColor=float4(0.0,0.0,0.0,alpha);
+        m.reflectance=0.0;
+        // Filament still has grazing Fresnel at reflectance=0. For additive
+        // volumes, the IBL specular lobe bypasses base alpha and outlines
+        // the entire carrier quad. Disable F0 *and* F90, leaving the solar
+        // disc-density/shadow contribution in custom surfaceShading.
+        m.specularFactor=0.0;
+        m.roughness=1.0;
+    }
+    float3 surfaceShading(const MaterialInputs m,const ShadingData shade,const LightData light) {
+        float3 exposedSun=light.colorIntensity.rgb*light.colorIntensity.w;
+        return min(exposedSun*.21,float3(.28))*light.visibility*m.baseColor.a;
+    }
+}

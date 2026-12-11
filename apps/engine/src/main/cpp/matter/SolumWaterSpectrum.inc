@@ -1,0 +1,11 @@
+// Native Matter owns this bounded directional spectrum. The same coefficient
+// source is included by Filament's vertex evaluator; no per-frame upload/FFT.
+// dx,dz,frequency ratio,sqrt(ratio),amplitude weight,phase,speed interpolation.
+SOLUM_WAVE(0.921060994, 0.389418342, 0.37, 0.608276253, 0.320, 0.37, 0.0)
+SOLUM_WAVE(0.764842187, 0.644217687, 0.63, 0.793725393, 0.220, 1.91, 0.2)
+SOLUM_WAVE(0.995004165,-0.099833417, 1.03, 1.014889157, 0.160, 4.27, 0.5)
+SOLUM_WAVE(0.540302306, 0.841470985, 1.71, 1.307669683, 0.120, 2.63, 0.0)
+SOLUM_WAVE(0.955336489,-0.295520207, 2.89, 1.700000000, 0.080, 5.77, 0.8)
+SOLUM_WAVE(0.825335615, 0.564642473, 4.13, 2.032240144, 0.050, 0.93, 0.3)
+SOLUM_WAVE(0.362357754, 0.932039086, 6.79, 2.605762844, 0.030, 3.41, 1.0)
+SOLUM_WAVE(0.980066578,-0.198669331,10.31, 3.210918249, 0.020, 6.03, 0.6)

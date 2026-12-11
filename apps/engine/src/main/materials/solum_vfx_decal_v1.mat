@@ -1,0 +1,122 @@
+// Bounded mesh decal on an explicitly certified planar receiver. Not screen-space projection.
+material {
+    name : SolumVfxPlanarDecalV1,
+    parameters : [
+        { type : float, name : vfxTime },
+        { type : sampler2d, name : decalAtlas },
+        { type : sampler2d, name : opacityMap },
+        { type : sampler2d, name : emissiveMap },
+        { type : sampler2d, name : alphaRemapMap },
+        { type : sampler2d, name : normalMap },
+        { type : sampler2d, name : flowMap },
+        { type : float4, name : vfxChannelFlags },
+        { type : float4, name : vfxChannelStrengths },
+        { type : float4, name : vfxFlowControls }
+    ],
+    requires : [ uv0, uv1, color ],
+    shadingModel : lit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+fragment {
+    highp vec2 featureUv(highp vec2 uv) {
+        if (materialParams.vfxFlowControls.x < 0.5) return uv;
+        highp vec2 f=texture(materialParams_flowMap,
+            uv*2.1+materialParams.vfxTime*materialParams.vfxFlowControls.zw).rg*2.0-1.0;
+        return clamp(uv+f*materialParams.vfxFlowControls.y,vec2(0.002),vec2(0.998));
+    }
+    highp float featureOpacity(highp float opacity, highp vec2 uv) {
+        if(materialParams.vfxChannelFlags.x>0.5) {
+            highp float mask=texture(materialParams_opacityMap,uv).r;
+            opacity=mix(opacity,opacity*mask,min(1.0,materialParams.vfxChannelStrengths.x));
+        }
+        if(materialParams.vfxChannelFlags.z>0.5) {
+            highp float remap=texture(materialParams_alphaRemapMap,
+                vec2(0.5,clamp(opacity,0.0,1.0))).r;
+            opacity=mix(opacity,remap,materialParams.vfxChannelStrengths.z);
+        }
+        return opacity;
+    }
+    highp float scarHash(highp float n) {
+        return fract(sin(n * 127.1 + 311.7)*43758.5453);
+    }
+    highp float lineDistance(highp vec2 p, highp vec2 a, highp vec2 b) {
+        highp vec2 d=b-a;
+        return length(p-a-d*clamp(dot(p-a,d)/max(dot(d,d),0.000001),0.0,1.0));
+    }
+    highp float fracture(highp vec2 p) {
+        // Each fracture has its own length, kink and terminal fork. Contact age
+        // reveals a fixed path: the surface never swims as time advances.
+        highp float nearest=10000.0;
+        highp float reveal=clamp(getUV1().x/0.20,0.0,1.0);
+        for (int i=0;i<7;i++) {
+            highp float fi=float(i);
+            highp float a=fi*0.897598+scarHash(fi+5.0)*0.55;
+            highp vec2 dir=vec2(cos(a),sin(a)), side=vec2(-dir.y,dir.x);
+            highp float extent=0.42+0.46*scarHash(fi+21.0);
+            highp vec2 prev=dir*0.06;
+            for(int j=1;j<=4;j++) {
+                highp float t=float(j)*0.25;
+                highp vec2 q=dir*(extent*t)+side*(scarHash(fi*19.0+float(j))-0.5)*0.13*t;
+                highp float segmentReveal=clamp(reveal*5.0-float(j-1),0.0,1.0);
+                if(segmentReveal>0.0) nearest=min(nearest,lineDistance(p,prev,mix(prev,q,segmentReveal))
+                    /(0.011*(1.0-t*0.65)));
+                if(j==3 && reveal>0.65) {
+                    highp vec2 end=q+dir*0.13+side*(scarHash(fi+51.0)>0.5?0.14:-0.14);
+                    nearest=min(nearest,lineDistance(p,q,mix(q,end,clamp((reveal-0.65)*3.0,0.0,1.0)))/0.003);
+                }
+                prev=q;
+            }
+        }
+        return 1.0-smoothstep(0.35,1.8,nearest);
+    }
+    highp float damageHeight(highp vec2 p) {
+        highp float r = length(p);
+        highp float crack = fracture(p);
+        highp float pit = 1.0 - smoothstep(0.04, 0.21, r);
+        highp float grain = sin(p.x*63.0 + sin(p.y*19.0))*sin(p.y*57.0);
+        return -pit*0.028 - crack*0.012 + grain*0.001*(1.0-smoothstep(0.2,0.4,r));
+    }
+    void material(inout MaterialInputs material) {
+        highp vec2 authoredUv=featureUv(getUV0());
+        highp vec2 p = authoredUv*2.0-1.0;
+        highp float h = damageHeight(p);
+        highp float dx = (damageHeight(p+vec2(0.006,0))-h)/0.006;
+        highp float dy = (damageHeight(p+vec2(0,0.006))-h)/0.006;
+        highp vec3 surfaceNormal=normalize(vec3(-dx,-dy,1.0));
+        if(materialParams.vfxChannelFlags.w>0.5) {
+            highp vec3 detailNormal=texture(materialParams_normalMap,authoredUv*1.8).xyz*2.0-1.0;
+            surfaceNormal=normalize(surfaceNormal+detailNormal*materialParams.vfxChannelStrengths.w*.55);
+        }
+        material.normal = surfaceNormal;
+        prepareMaterial(material);
+        highp float r = length(p);
+        highp float crack=fracture(p);
+        highp float dust=(1.0-smoothstep(0.05,0.48,r))*0.20;
+        highp float pit=1.0-smoothstep(0.06,0.21,r);
+        highp float opacity = featureOpacity(max(max(crack*0.95,pit*0.9),dust),authoredUv)
+            *getColor().a;
+        // A lit transparent receiver must not leave specular coverage outside the mark.
+        // Exact-zero border is absent geometry coverage, not an invisible shaded square.
+        if (opacity < 0.002) discard;
+        highp float crackDark = smoothstep(-0.035,-0.001,h);
+        highp float grit = texture(materialParams_decalAtlas, authoredUv*0.49+0.005).r;
+        highp vec3 albedo = mix(vec3(0.018,0.013,0.010), getColor().rgb, crackDark)
+            * mix(0.72,1.0,grit);
+        material.baseColor = vec4(albedo*opacity,opacity);
+        highp float roughDetail=materialParams.vfxFlowControls.x>0.5
+            ?texture(materialParams_flowMap,authoredUv*2.7).b:0.5;
+        material.roughness = mix(0.72,0.98,roughDetail);
+        material.reflectance = 0.0;
+        material.metallic = 0.0;
+        if(materialParams.vfxChannelFlags.y>0.5) {
+            highp float heat=texture(materialParams_emissiveMap,
+                vec2(0.5,clamp(max(crack,pit),0.0,1.0))).r;
+            material.emissive=vec4(getColor().rgb*opacity*heat
+                *materialParams.vfxChannelStrengths.y,0.0);
+        }
+    }
+}

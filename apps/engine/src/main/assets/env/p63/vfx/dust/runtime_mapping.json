@@ -1,0 +1,30 @@
+{
+  "backendId": "SOLUM_FILAMENT_VFX_V1",
+  "execution": {
+    "activeRendererTextureOverrides": {
+      "GPU_Dust": "Dust_Alpha",
+      "GPU_Dust_Spots": "RainSnow_Sheet"
+    },
+    "atlasFrames": 4,
+    "depthFade": "PARTIAL_UNAVAILABLE_FILAMENT_PUBLIC_SCENE_DEPTH",
+    "draws": 1,
+    "entityPerParticle": false,
+    "maximumParticles": 2400,
+    "owner": "SolumVfxRuntime",
+    "presentationAdaptation": "ONE_MATERIAL_ONE_ENTITY_COMBINED_CARD_SPOT_BUFFER_TWO_EXACT_OVERRIDES",
+    "presenter": "SolumFilamentVfxBackend",
+    "sourceVisibleEmitters": [
+      "GPU_Dust",
+      "GPU_Dust_Spots"
+    ],
+    "uploadRing": 3
+  },
+  "resourceManifest": {
+    "path": "env/p63/vfx/dust/resource_manifest.json",
+    "sha256": "d32d8e7063968b5aa14ca17fb0bad243073d61c9e2ba359bcd159d9211393448"
+  },
+  "runtimeMappingId": "UDS_DUST_MOBILE_FILAMENT_V1",
+  "schema": "solum.vfx.runtime_mapping/v1",
+  "schemaVersion": 1,
+  "systemId": "Dust"
+}

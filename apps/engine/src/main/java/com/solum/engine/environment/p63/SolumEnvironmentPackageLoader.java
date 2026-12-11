@@ -2,6 +2,8 @@ package com.solum.engine.environment.p63;
 
 import android.content.res.AssetManager;
 
+import com.solum.engine.vfx.SolumVfxContractLoader;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -20,7 +22,10 @@ public final class SolumEnvironmentPackageLoader {
             byte[] buffer = new byte[8192];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            return parse(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            SolumEnvironmentPackage environment =
+                parse(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            environment.setVfxContract(SolumVfxContractLoader.loadOrUnavailable(assets));
+            return environment;
         }
     }
 

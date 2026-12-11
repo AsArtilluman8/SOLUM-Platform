@@ -1,0 +1,242 @@
+// SOLUM Cloud Volume V3 half-resolution motion/depth reconstruction.
+//
+// This is a mobile renderer adapter at the same ownership boundary as UE volumetric-cloud
+// reconstruction, not an invented cloud field. Current radiance/opacity and depth come from the
+// exact UDS density/light trace. Prior resolved colour and prior metadata are reprojected with the
+// previous camera plus Cloud-position delta, then rejected by occupancy/depth and clamped to the
+// current 2x2 neighbourhood. No fixed 0.82 history blend is used.
+material {
+    name : SolumP63_10CloudMotionDepthReconstruct,
+    parameters : [
+        { type : sampler2d, name : currentTrace },
+        { type : sampler2d, name : currentMetadata },
+        { type : sampler2d, name : previousResolved },
+        { type : sampler2d, name : previousMetadata },
+        { type : float2, name : currentTexelSize, precision : high },
+        { type : mat4, name : previousViewProjection, precision : high },
+        { type : float3, name : previousCameraPositionMeters, precision : high },
+        // xyz = current-minus-previous Cloud field position in Filament world kilometres.
+        { type : float3, name : historyCloudOffsetKm, precision : high },
+        // x = history valid, y = mode-dependent max weight, z = valid frames,
+        // w = non-translational Cloud evolution confidence.
+        { type : float4, name : temporalControl, precision : high }
+    ],
+    variables : [
+        { name : "eyeDirection", precision : "high" }
+    ],
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 p = getPosition();
+        p.z = p.z * -0.5 + 0.5;
+        highp vec3 viewRay = (getViewFromClipMatrix() * p).xyz;
+        material.eyeDirection.xyz =
+            mat3(getWorldFromViewMatrix()) * viewRay;
+    }
+}
+
+fragment {
+    highp float metadataWeight(
+            highp vec4 centerMetadata, highp vec4 candidateMetadata) {
+        highp float centerOccupied = step(1.0e-5, centerMetadata.a);
+        highp float candidateOccupied = step(1.0e-5, candidateMetadata.a);
+        highp float depthTolerance =
+            max(0.18, max(centerMetadata.g, candidateMetadata.g) * 0.018);
+        highp float depthWeight = exp(
+            -abs(centerMetadata.g - candidateMetadata.g) / depthTolerance);
+        highp float opacityWeight = exp(
+            -abs(centerMetadata.b - candidateMetadata.b) * 8.0);
+        // Empty rays carry zero PREMULTIPLIED radiance/opacity. They must retain
+        // their spatial weight at silhouettes, not be categorically rejected:
+        // rejecting them turns a subpixel cloud edge into a filled source tile.
+        return mix(1.0, depthWeight * opacityWeight,
+            centerOccupied * candidateOccupied);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // currentTrace/currentMetadata are custom RenderTarget attachments.
+        // Keep the reconstruction ray in viewport space, but transform every texture lookup
+        // through Filament's backend-aware RenderTarget coordinate contract.
+        highp vec2 viewportUv = getNormalizedViewportCoord().xy;
+        highp vec2 uv = uvToRenderTargetUV(viewportUv);
+        highp vec2 texel = materialParams.currentTexelSize;
+
+        // Manual 2x reconstruction samples only the four source texels that geometrically own
+        // this half-resolution pixel. Current inputs use a NEAREST sampler, so no hidden hardware
+        // 2x2 footprint is applied before the explicit depth/transmittance weights. This replaces
+        // the former 3x3 tent (18 current fetches), which averaged valid internal Cloud detail,
+        // with eight current fetches while retaining silhouette/depth rejection.
+        highp float phaseIndex=mod(floor(materialParams.temporalControl.z+.5),4.0);
+        highp vec2 rayJitter=vec2(mod(phaseIndex,2.0),floor(phaseIndex*.5))*.5-.25;
+        highp vec2 sourcePosition = uv / texel - vec2(0.5) - rayJitter;
+        highp vec2 sourceBase = floor(sourcePosition);
+        highp vec2 sourceFraction = fract(sourcePosition);
+        highp vec2 uv00 = (sourceBase + vec2(0.5)) * texel;
+        highp vec2 uv10 = uv00 + vec2(texel.x, 0.0);
+        highp vec2 uv01 = uv00 + vec2(0.0, texel.y);
+        highp vec2 uv11 = uv00 + texel;
+        highp vec4 trace00 = texture(materialParams_currentTrace, uv00);
+        highp vec4 trace10 = texture(materialParams_currentTrace, uv10);
+        highp vec4 trace01 = texture(materialParams_currentTrace, uv01);
+        highp vec4 trace11 = texture(materialParams_currentTrace, uv11);
+        highp vec4 metadata00 = texture(materialParams_currentMetadata, uv00);
+        highp vec4 metadata10 = texture(materialParams_currentMetadata, uv10);
+        highp vec4 metadata01 = texture(materialParams_currentMetadata, uv01);
+        highp vec4 metadata11 = texture(materialParams_currentMetadata, uv11);
+        highp vec4 bilinearWeights = vec4(
+            (1.0 - sourceFraction.x) * (1.0 - sourceFraction.y),
+            sourceFraction.x * (1.0 - sourceFraction.y),
+            (1.0 - sourceFraction.x) * sourceFraction.y,
+            sourceFraction.x * sourceFraction.y);
+        // A nearest CORNER as the reference changes abruptly at half a texel,
+        // even though all four samples remain the same. Use their continuous
+        // occupied-depth centroid. Empty rays still contribute to the final
+        // colour/opacity interpolation, but cannot pull cloud depth toward0.
+        highp vec4 occupiedWeights = bilinearWeights * step(vec4(1.0e-5),
+            vec4(metadata00.a,metadata10.a,metadata01.a,metadata11.a));
+        highp float occupiedMass = dot(occupiedWeights,vec4(1.0));
+        highp vec4 referenceMetadata = (
+            metadata00 * occupiedWeights.x + metadata10 * occupiedWeights.y
+                + metadata01 * occupiedWeights.z + metadata11 * occupiedWeights.w)
+                    / max(occupiedMass,1.0e-6);
+        highp vec4 featureWeights = vec4(
+            metadataWeight(referenceMetadata, metadata00),
+            metadataWeight(referenceMetadata, metadata10),
+            metadataWeight(referenceMetadata, metadata01),
+            metadataWeight(referenceMetadata, metadata11));
+#ifdef WATER_SUNSET_SPATIAL_REVIEW
+        // Static water review: maintain some geometric interpolation across
+        // strong cloud gradients. No extra taps and no temporal history.
+        featureWeights=mix(vec4(.24),vec4(1.0),featureWeights);
+#endif
+        highp vec4 weights = bilinearWeights * featureWeights;
+        highp float weightSum = max(dot(weights, vec4(1.0)), 1.0e-6);
+        highp vec4 current = (
+            trace00 * weights.x + trace10 * weights.y
+                + trace01 * weights.z + trace11 * weights.w) / weightSum;
+        highp vec4 reconstructedMetadata = (
+            metadata00 * weights.x + metadata10 * weights.y
+                + metadata01 * weights.z + metadata11 * weights.w) / weightSum;
+        // Pass B owns both premultiplied radiance and the matching Beer-Lambert opacity. Pass A
+        // is metadata only (depth/occupancy) and may be reconstructed with different bilateral
+        // weights, so its opacity must never rescale Pass B RGB. The previous
+        // metadataOpacity/traceOpacity ratio mixed two estimators and could amplify a thin trace
+        // into a bright block around the Sun. Keep the trace tuple intact and use metadata only
+        // as a conservative validity gate for reconstruction.
+        highp float traceOpacity = clamp(current.a, 0.0, 1.0);
+        highp float validTrace = step(1.0e-5, traceOpacity)
+            * step(1.0e-5, reconstructedMetadata.a);
+        current.rgb = validTrace > 0.5
+            ? max(current.rgb, vec3(0.0))
+            : vec3(0.0);
+        current.a = traceOpacity * validTrace;
+
+        // Reproject only a current occupied point. This fail-closed rule prevents old Cloud
+        // silhouettes from filling a newly empty ray. The current mean occupied depth anchors the
+        // world point; current-minus-previous Cloud-position motion maps the same density feature
+        // into the previous camera. Formation-time evolution is not a rigid translation and is
+        // therefore supplied separately as a confidence reduction by the CPU owner.
+        highp float historyValid = materialParams.temporalControl.x * validTrace;
+        highp vec4 previous = vec4(0.0);
+        highp vec4 previousMetadata = vec4(0.0);
+        highp float reprojectionValid = 0.0;
+        highp float expectedPreviousDepthKm = 0.0;
+        if (historyValid > 0.5 && reconstructedMetadata.g > 0.0) {
+            // Java Camera matrices/position use API user world. Filament material world may be
+            // camera-relative for precision, so passing its raw point to the API previous VP
+            // mixes coordinate spaces and produces displaced rectangular history during camera
+            // motion. Transform both the camera point and ray into user world before reprojection.
+            highp mat4 userWorldFromWorld = getUserWorldFromWorldMatrix();
+            highp vec3 currentCameraPositionMeters = (userWorldFromWorld
+                * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            highp vec3 currentViewDirection = normalize((userWorldFromWorld
+                * vec4(normalize(variable_eyeDirection.xyz), 0.0)).xyz);
+            highp vec3 currentWorldMeters = currentCameraPositionMeters
+                + currentViewDirection * reconstructedMetadata.g * 1000.0;
+            // historyCloudOffsetKm is current-minus-previous. The matching point in the prior
+            // field is currentWorld - (currentPosition - previousPosition). Adding the delta
+            // reprojected drifting Clouds in the opposite direction.
+            highp vec3 previousWorldMeters = currentWorldMeters
+                - materialParams.historyCloudOffsetKm * 1000.0;
+            highp vec4 previousClip = materialParams.previousViewProjection
+                * vec4(previousWorldMeters, 1.0);
+            highp vec2 previousViewportUv = previousClip.xy
+                / max(previousClip.w, 1.0e-6) * 0.5 + vec2(0.5);
+            reprojectionValid = step(1.0e-5, previousClip.w)
+                * step(0.0, previousViewportUv.x)
+                * step(previousViewportUv.x, 1.0)
+                * step(0.0, previousViewportUv.y)
+                * step(previousViewportUv.y, 1.0);
+            highp vec2 previousUv = uvToRenderTargetUV(
+                clamp(previousViewportUv, vec2(0.0), vec2(1.0)));
+            previous = texture(materialParams_previousResolved, previousUv);
+            highp float previousPhase=mod(phaseIndex+3.0,4.0);
+            highp vec2 previousJitter=vec2(mod(previousPhase,2.0),floor(previousPhase*.5))*.5-.25;
+            previousMetadata = texture(
+                materialParams_previousMetadata, previousUv-previousJitter*texel);
+            expectedPreviousDepthKm = length(previousWorldMeters
+                - materialParams.previousCameraPositionMeters) * 0.001;
+        }
+
+        highp float previousOccupied = step(1.0e-5, previous.a)
+            * step(1.0e-5, previousMetadata.a);
+        highp float depthToleranceKm = max(0.20,
+            max(expectedPreviousDepthKm, previousMetadata.g) * 0.025);
+        highp float depthConfidence = exp(-abs(previousMetadata.g
+            - expectedPreviousDepthKm) / depthToleranceKm);
+        highp float opacityConfidence = exp(-abs(previousMetadata.b
+            - reconstructedMetadata.b) * 6.0);
+        // Depth and density metadata alone cannot reject every camera-motion disocclusion.
+        // In particular, a silhouette 2x2 neighbourhood contains both empty and occupied
+        // samples, so the min/max clamp below legally admits an old black premultiplied tuple.
+        // The device C12.2 pan receipt showed exactly that tuple surviving as dark displaced
+        // Cloud blocks until the camera stopped. Compare the actually resolved history tuple
+        // with the current Pass-B tuple before assigning any temporal weight. This is a
+        // reactive validity test, not a colour correction: unchanged radiance/opacity retains
+        // history, while a newly lit, newly shadowed or disoccluded sample fails closed to the
+        // current source trace.
+        highp float resolvedOpacityConfidence = 1.0 - smoothstep(
+            0.04, 0.18, abs(previous.a - current.a));
+        highp vec3 luminanceWeights = vec3(0.2126, 0.7152, 0.0722);
+        highp float currentLuminance = dot(max(current.rgb, vec3(0.0)),
+            luminanceWeights);
+        highp float previousLuminance = dot(max(previous.rgb, vec3(0.0)),
+            luminanceWeights);
+        highp float luminanceScale = max(
+            max(currentLuminance, previousLuminance), 0.02);
+        highp float relativeLuminanceDelta =
+            abs(previousLuminance - currentLuminance) / luminanceScale;
+        highp float resolvedRadianceConfidence = 1.0 - smoothstep(
+            0.08, 0.35, relativeLuminanceDelta);
+        highp float reactiveTupleConfidence =
+            resolvedOpacityConfidence * resolvedRadianceConfidence;
+        highp float historyConfidence = historyValid * reprojectionValid
+            * previousOccupied * depthConfidence * opacityConfidence
+            * reactiveTupleConfidence
+            * clamp(materialParams.temporalControl.w, 0.0, 1.0);
+
+        // Neighbourhood clamp prevents a retained bright/dark lobe from trailing across a current
+        // silhouette or changed light state. The history weight grows with actual valid frames
+        // and is bounded by the selected source rendering-mode adapter, never a hidden constant.
+        highp vec4 currentMin = min(min(trace00, trace10), min(trace01, trace11));
+        highp vec4 currentMax = max(max(trace00, trace10), max(trace01, trace11));
+        previous = clamp(previous, currentMin, currentMax);
+        highp float validFrames = max(0.0, materialParams.temporalControl.z);
+        highp float accumulatedWeight = validFrames / (validFrames + 1.0);
+        highp float historyWeight = historyConfidence
+            * min(clamp(materialParams.temporalControl.y, 0.0, 0.95),
+                accumulatedWeight);
+        current = mix(current, previous, historyWeight);
+
+        material.baseColor = vec4(
+            max(current.rgb, vec3(0.0)), clamp(current.a, 0.0, 1.0));
+    }
+}

@@ -1,0 +1,278 @@
+{
+  "abilityPacks": [
+    "basic_locomotion",
+    "grounded_parkour",
+    "sword"
+  ],
+  "animationSet": "quinn_uls_l12_directional",
+  "body": {
+    "id": "female_medium_quinn_reference",
+    "pelvisOffsetMeters": [
+      0.022808661460876466,
+      0.9589678192138672,
+      3.4314998759166216e-19
+    ],
+    "proportionsMeters": {
+      "calf_l": 0.42217914581298827,
+      "calf_r": 0.4221794891357422,
+      "forearm_l": 0.27251073837280276,
+      "forearm_r": 0.2725101089477539,
+      "thigh_l": 0.4334130859375,
+      "thigh_r": 0.43341262817382814,
+      "upper_arm_l": 0.2777113914489746,
+      "upper_arm_r": 0.2777069473266602
+    },
+    "rootOffsetMeters": [
+      0.0,
+      -0.9367172241408966,
+      0.0
+    ]
+  },
+  "cameras": {
+    "car": {
+      "distanceMeters": 6.5,
+      "id": "uls_sportscar_back_camera",
+      "maximumDistanceMeters": 12.0,
+      "minimumDistanceMeters": 3.8,
+      "rightOffsetMeters": 0.0,
+      "targetHeightMeters": 0.9,
+      "upOffsetMeters": 0.7
+    },
+    "locomotion": {
+      "distanceMeters": 2.8,
+      "id": "locomotion_centered",
+      "maximumDistanceMeters": 6.0,
+      "minimumDistanceMeters": 1.2,
+      "rightOffsetMeters": 0.0,
+      "targetHeightMeters": 0.18492264,
+      "upOffsetMeters": 0.3
+    },
+    "mount": {
+      "distanceMeters": 4.2,
+      "id": "mount_centered",
+      "maximumDistanceMeters": 8.0,
+      "minimumDistanceMeters": 2.4,
+      "rightOffsetMeters": 0.0,
+      "targetHeightMeters": 0.65,
+      "upOffsetMeters": 0.55
+    }
+  },
+  "capsule": {
+    "halfHeightMeters": 0.96,
+    "radiusMeters": 0.42
+  },
+  "displayName": "Quinn",
+  "equipmentSlots": {
+    "weapon_active": "weapon_hand",
+    "weapon_inactive": "weapon_sheath"
+  },
+  "id": "quinn_default",
+  "ikLimits": {
+    "maximum_reach_ratio": 1.03
+  },
+  "locomotion": {
+    "airControl": 0.3499999940395355,
+    "brakingDeceleration": 20.0,
+    "gravity": -17.150000000000002,
+    "id": "quinn_uls_ground_v1",
+    "jogSampleSpeed": 3.75,
+    "jumpVelocity": 7.0,
+    "maximumAcceleration": 15.0,
+    "poseBlendSpeedPerSecond": 5.0,
+    "rotationRateDegreesPerSecond": 500.0,
+    "sprintSpeed": 5.0,
+    "walkSampleSpeed": 0.9375
+  },
+  "poseLayers": {
+    "upperBodyAction": {
+      "bones": [
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "root"
+        },
+        {
+          "actionWeight": 0.18,
+          "maximumRotationDegrees": 16.0,
+          "node": "pelvis"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "thigh_l"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "calf_l"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "foot_l"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "thigh_r"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "calf_r"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "foot_r"
+        },
+        {
+          "actionWeight": 0.42,
+          "maximumRotationDegrees": 30.0,
+          "node": "spine_01"
+        },
+        {
+          "actionWeight": 0.7,
+          "maximumRotationDegrees": 48.0,
+          "node": "spine_02"
+        },
+        {
+          "actionWeight": 0.9,
+          "maximumRotationDegrees": 65.0,
+          "node": "spine_03"
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "ball_l",
+          "required": false
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "ball_r",
+          "required": false
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "ik_foot_root",
+          "required": false
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "ik_foot_l",
+          "required": false
+        },
+        {
+          "actionWeight": 0.0,
+          "maximumRotationDegrees": 0.0,
+          "node": "ik_foot_r",
+          "required": false
+        }
+      ],
+      "id": "quinn_sword_natural_v1",
+      "movementDamping": 0.24
+    }
+  },
+  "provenance": {
+    "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+    "movementContract": "_work/universal_locomotion_20260811/character_truth/BP_CHAR_Human_UE5.CharMoveComp.dump.json",
+    "movementContractSha256": "4bf829bad8b3c78a21063de79bc0092dc2a11b3430812e8bf03102ae5186ecc0",
+    "referencePoseSha256": "299d65629b1541d2de608b3c50894e9ac2615140f4c5fa5e77ac9af964bdae1e",
+    "referenceSkeletonSha256": "163d7abb53b304de6fd91b6847fa1606850807548192c9383a14315beb2d8b34",
+    "selectorEvidence": "_work/agent_reports/SOLUM_MAJOR_LOCOMOTION_L5_SEMANTIC_PROFILE_CHECKPOINT_20260811.txt",
+    "selectorEvidenceSha256": "b3b286a7a3b89ae0c9f23060872f0036857292e22f78504a7806596579a7eee2",
+    "skeletonContract": "_work/ue_locomotion_sword_l8/SK_Mannequin.skeleton.json",
+    "skeletonContractSha256": "b8f9873e151dbc45a19b19353569ba213d0818af08d34d1e300a127d375322ed",
+    "stageManifest": "apps/engine/src/main/assets/private_premium/meadow/meadow_quinn_manifest.json",
+    "stageManifestSha256": "175269184f7c40199b370d7b5730c851b43f0ba11c906c142fe2c6d6715fe331",
+    "status": "VERIFIED_EXACT_INPUTS_SOLUM_CHARACTER_PROFILE_V2"
+  },
+  "retarget": {
+    "animationOverrides": {},
+    "boneMap": {
+      "foot_l": "foot_l",
+      "foot_r": "foot_r",
+      "hand_l": "hand_l",
+      "hand_r": "hand_r",
+      "head": "head",
+      "pelvis": "pelvis",
+      "root": "root",
+      "spine": "spine_05"
+    },
+    "hierarchyFingerprint": "163d7abb53b304de6fd91b6847fa1606850807548192c9383a14315beb2d8b34",
+    "id": "quinn_self_exact",
+    "limbLengthRatios": {
+      "calf_l": 1.0,
+      "calf_r": 1.0,
+      "forearm_l": 1.0,
+      "forearm_r": 1.0,
+      "thigh_l": 1.0,
+      "thigh_r": 1.0,
+      "upper_arm_l": 1.0,
+      "upper_arm_r": 1.0
+    },
+    "orientationPolicies": {
+      "foot_l": "identity_same_reference_skeleton",
+      "foot_r": "identity_same_reference_skeleton",
+      "hand_l": "identity_same_reference_skeleton",
+      "hand_r": "identity_same_reference_skeleton"
+    },
+    "pelvisHeightRatio": 1.0,
+    "referencePoseFingerprint": "299d65629b1541d2de608b3c50894e9ac2615140f4c5fa5e77ac9af964bdae1e",
+    "rootScale": 1.0,
+    "sourceRig": "quinn_ue5_humanoid",
+    "targetRig": "quinn_ue5_humanoid",
+    "twistBones": [
+      "calf_twistCor_02_l",
+      "calf_twistCor_02_r",
+      "calf_twist_01_l",
+      "calf_twist_01_r",
+      "calf_twist_02_l",
+      "calf_twist_02_r",
+      "lowerarm_twist_01_l",
+      "lowerarm_twist_01_r",
+      "lowerarm_twist_02_l",
+      "lowerarm_twist_02_r",
+      "thigh_twistCor_01_l",
+      "thigh_twistCor_01_r",
+      "thigh_twistCor_02_l",
+      "thigh_twistCor_02_r",
+      "thigh_twist_01_l",
+      "thigh_twist_01_r",
+      "thigh_twist_02_l",
+      "thigh_twist_02_r",
+      "upperarm_twistCor_01_l",
+      "upperarm_twistCor_01_r",
+      "upperarm_twistCor_02_l",
+      "upperarm_twistCor_02_r",
+      "upperarm_twist_01_l",
+      "upperarm_twist_01_r",
+      "upperarm_twist_02_l",
+      "upperarm_twist_02_r"
+    ]
+  },
+  "rig": {
+    "bones": {
+      "foot_l": "foot_l",
+      "foot_r": "foot_r",
+      "hand_l": "hand_l",
+      "hand_r": "hand_r",
+      "head": "head",
+      "pelvis": "pelvis",
+      "root": "root",
+      "spine": "spine_05"
+    },
+    "id": "quinn_ue5_humanoid",
+    "referencePose": "quinn_reference",
+    "skeleton": "SKM_Quinn",
+    "sockets": {
+      "weapon_hand": "hand_r",
+      "weapon_sheath": "spine_05"
+    }
+  },
+  "schema": "solum.character.v2",
+  "stageAsset": "meadow_quinn_stage.glb"
+}

@@ -1,0 +1,81 @@
+// PERF V3 T1 low-memory native-instance adapter.
+//
+// The fragment contract is identical to SolumPremiumFoliageSourceV1. The only representation
+// change is ownership of each affine instance transform: Filament InstanceBuffer supplies the
+// exact matrix, so the vertex shader no longer performs three RGBA32F texelFetch operations or a
+// second manual normal-basis rotation. Density, geometry, textures, coverage and shading remain
+// source-semantic and unchanged.
+material {
+    name : SolumPremiumFoliageInstanceBufferV1,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalOpacityTexture },
+        { type : sampler2d, name : sourceSpecularTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ],
+    shadingModel : subsurface,
+    blending : masked,
+    maskThreshold : 0.3333,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            // InstanceBuffer has already supplied the exact model transform to Filament.
+            // Convert the camera-relative world position back to the same absolute user-world
+            // metres used by MaterialGlobal0 only for the interaction-distance calculation.
+            highp vec3 absolutePosition = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 delta = absolutePosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            material.worldPosition.xyz += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        highp vec4 normalOpacity = texture(materialParams_normalOpacityTexture, uv);
+        highp float opacity = normalOpacity.a;
+        material.baseColor = vec4(0.0, 0.0, 0.0, opacity);
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp float filteredAlpha =
+            (opacity - getMaskThreshold()) / max(fwidth(opacity), 1e-3) + 0.5;
+        if (filteredAlpha <= getMaskThreshold()) {
+            return;
+        }
+
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, uv);
+        highp vec3 tangentNormal = normalize(normalOpacity.rgb * 2.0 - 1.0);
+        material.normal = tangentNormal;
+        prepareMaterial(material);
+
+        highp float sourceSpecular = clamp(
+            texture(materialParams_sourceSpecularTexture, uv).r, 0.0, 1.0);
+        material.baseColor = vec4(baseColorAo.rgb, opacity);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+        material.reflectance = sqrt(0.5 * sourceSpecular);
+        material.thickness = 0.5;
+        material.subsurfacePower = 12.234;
+        material.subsurfaceColor = baseColorAo.rgb;
+    }
+}

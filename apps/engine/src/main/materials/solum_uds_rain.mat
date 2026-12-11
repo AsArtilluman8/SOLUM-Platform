@@ -1,0 +1,37 @@
+// Exact current UDS Rain mobile material branch, adapted to one pooled Filament draw.
+// UV0 selects frame zero of the verified 2x2 RainSnow sheet. UV1.x is Niagara ParticleColor.a;
+// UV1.y is DynamicMaterialParameter.r from the exact camera-depth writer.
+material {
+    name : SolumUdsRain,
+    parameters : [
+        { type : sampler2d, name : rainSnowAtlas },
+        { type : float3, name : ambientFogColor, precision : high },
+        { type : float3, name : rainColor, precision : high },
+        { type : float, name : rainAmbientLightIntensity, precision : high }
+    ],
+    requires : [ uv0, uv1 ],
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 packed = getUV1();
+        highp float atlasOpacity = texture(
+            materialParams_rainSnowAtlas, getUV0()).r;
+        highp vec3 tintedColor = materialParams.rainColor;
+        highp vec3 emissive = materialParams.ambientFogColor
+            * (materialParams.rainAmbientLightIntensity + 5.0)
+            * tintedColor;
+        highp float opacity = atlasOpacity
+            * packed.x
+            * 0.75
+            * packed.y;
+        material.baseColor = vec4(emissive, clamp(opacity, 0.0, 1.0));
+    }
+}

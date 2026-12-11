@@ -1,5 +1,7 @@
 package com.solum.engine.environment.p63;
 
+import com.solum.engine.vfx.SolumVfxContract;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -33,11 +35,16 @@ public final class SolumEnvironmentPackage {
     public float waterRoughness = 0.04f;
     private final List<SolumWeatherState> presets = new ArrayList<>();
     private final Map<String, SolumEnvironmentQuality> qualities = new LinkedHashMap<>();
+    private SolumVfxContract vfxContract = SolumVfxContract.unavailable("not_loaded");
 
     public List<SolumWeatherState> getPresets() { return Collections.unmodifiableList(presets); }
     public Map<String, SolumEnvironmentQuality> getQualities() { return Collections.unmodifiableMap(qualities); }
     public void addPreset(SolumWeatherState preset) { if (preset != null) presets.add(preset); }
     public void addQuality(SolumEnvironmentQuality quality) { if (quality != null) qualities.put(quality.name, quality); }
+    public SolumVfxContract getVfxContract() { return vfxContract; }
+    public void setVfxContract(SolumVfxContract contract) {
+        vfxContract = contract == null ? SolumVfxContract.unavailable("contract_null") : contract;
+    }
 
     public SolumWeatherState findPreset(String id) {
         if (id != null) for (SolumWeatherState preset : presets) if (id.equals(preset.id)) return preset;

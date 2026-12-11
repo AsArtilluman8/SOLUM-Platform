@@ -1,0 +1,20 @@
+{
+  "backendId": "SOLUM_FILAMENT_VFX_V1",
+  "resources": [
+    {
+      "byteLength": 686203,
+      "path": "env/p63/vfx/snow/solum_uds_snow.filamat",
+      "role": "FILAMENT_MATERIAL",
+      "sha256": "81e21283f00062356c270bcd5dd3bf8d7e64ce075da6d6b3ae7edd54dada1d53"
+    },
+    {
+      "byteLength": 19049,
+      "path": "env/p63/vfx/snow/RainSnow_Sheet.png",
+      "role": "TEXTURE_ATLAS",
+      "sha256": "fbc82ce33c451a694983c80d6b899b98dcd7e76829d1cf93802b1105f9f53dd7"
+    }
+  ],
+  "schema": "solum.vfx.resource_manifest/v1",
+  "schemaVersion": 1,
+  "systemId": "Snow"
+}

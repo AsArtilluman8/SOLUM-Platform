@@ -1,0 +1,85 @@
+// Diagnostic-only V3 cost discriminator for 79 proven-opaque Grass groups.
+// It is identical to V3_FULL_CURRENT except that direct specular/GGX is removed.
+// Standard Filament IBL, shadows, fog, geometry, transforms and Flowers remain unchanged.
+material {
+    name : SolumPremiumGrassV3NoSpecular,
+    parameters : [
+        { type : sampler2d, name : transformTexture },
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength },
+        { type : float, name : instanceBase }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : opaque,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false,
+    customSurfaceShading : true
+}
+
+vertex {
+    ivec2 transformTexelCoord(int flatIndex) {
+        return ivec2(flatIndex & 1023, flatIndex >> 10);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        int instanceIndex = int(materialParams.instanceBase) + int(getInstanceIndex());
+        int transformBase = instanceIndex * 3;
+        highp vec4 row0 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase), 0);
+        highp vec4 row1 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 1), 0);
+        highp vec4 row2 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 2), 0);
+        highp vec4 local = getPosition();
+        highp vec3 userWorldPosition = vec3(
+            dot(row0, local), dot(row1, local), dot(row2, local));
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 delta = userWorldPosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            userWorldPosition += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+        material.worldPosition.xyz += userWorldPosition - local.xyz;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(baseColorAo.rgb, 1.0);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+    }
+
+    vec3 surfaceShading(
+            const MaterialInputs materialInputs,
+            const ShadingData shadingData,
+            const LightData lightData) {
+        highp float NoL = lightData.NdotL;
+        if (NoL <= 0.0 || lightData.visibility <= 0.0
+                || lightData.attenuation <= 0.0) {
+            return vec3(0.0);
+        }
+        highp vec3 light = lightData.colorIntensity.rgb
+            * lightData.colorIntensity.w;
+        highp vec3 lambert = shadingData.diffuseColor * (1.0 / 3.14159265);
+        return lambert * light
+            * (NoL * lightData.attenuation * lightData.visibility);
+    }
+}

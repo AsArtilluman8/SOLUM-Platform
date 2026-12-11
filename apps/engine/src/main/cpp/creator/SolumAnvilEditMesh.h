@@ -1,0 +1,737 @@
+#pragma once
+// Anvil direct mesh editing + non-destructive modifier stack (portable C++17, no JNI/render deps).
+// Polygon (n-gon) face-vertex mesh. Every operation keeps consistent face orientation, so a closed
+// input stays a closed oriented manifold. Errors are stable codes (std::invalid_argument).
+// Design: Download/SOLUM_CLAUDE_ANVIL/08_ANVIL_EDITMESH and _work/.../claude_level_design_01/EDITMESH_DOSSIER_RU.md
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace solum::creator::editmesh {
+
+using Vec3 = std::array<double, 3>;
+inline Vec3 operator+(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+inline Vec3 operator-(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+inline Vec3 operator*(const Vec3& a, double s) { return {a[0] * s, a[1] * s, a[2] * s}; }
+inline double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+inline Vec3 cross(const Vec3& a, const Vec3& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+inline double length(const Vec3& a) { return std::sqrt(dot(a, a)); }
+inline Vec3 normalized(const Vec3& a) {
+    const double l = length(a);
+    return l > 1e-15 ? a * (1.0 / l) : Vec3{0, 0, 0};
+}
+inline void need(bool ok, const char* code) {
+    if (!ok) throw std::invalid_argument(code);
+}
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr std::size_t MaxVerts = 400000, MaxFaces = 400000, MaxFaceCorners = 256;
+constexpr double MinFeature = 1e-4;  // 0.1 mm: below this an operation is rejected, not silently clamped
+
+struct Face {
+    std::vector<std::uint32_t> v;
+    std::uint32_t group = 0;  // material slot / role index carried through every operation
+};
+inline std::uint64_t edgeKey(std::uint32_t a, std::uint32_t b) {
+    return a < b ? (std::uint64_t(a) << 32) | b : (std::uint64_t(b) << 32) | a;
+}
+
+struct Mesh {
+    std::vector<Vec3> verts;
+    std::vector<Face> faces;
+    std::set<std::uint64_t> sharp;  // edges kept hard by subdivision (creases), by vertex pair
+
+    void validate() const {
+        need(verts.size() <= MaxVerts && faces.size() <= MaxFaces, "EDITMESH_BUDGET");
+        for (const auto& p : verts)
+            for (double x : p) need(std::isfinite(x) && std::abs(x) <= 1e5, "EDITMESH_VERTEX_RANGE");
+        std::unordered_set<std::uint64_t> directed;
+        for (const auto& f : faces) {
+            need(f.v.size() >= 3 && f.v.size() <= MaxFaceCorners, "EDITMESH_FACE_CORNERS");
+            for (std::size_t i = 0; i < f.v.size(); ++i) {
+                const auto a = f.v[i], b = f.v[(i + 1) % f.v.size()];
+                need(a < verts.size() && b < verts.size() && a != b, "EDITMESH_FACE_INDEX");
+                // two faces using the same directed edge = inconsistent orientation / non-manifold
+                need(directed.insert((std::uint64_t(a) << 32) | b).second, "EDITMESH_ORIENTATION");
+            }
+        }
+    }
+};
+
+// ---------------------------------------------------------------- queries
+inline Vec3 faceNormal(const Mesh& m, const Face& f) {  // Newell, robust for concave n-gons
+    Vec3 n{0, 0, 0};
+    for (std::size_t i = 0; i < f.v.size(); ++i) {
+        const auto& a = m.verts[f.v[i]];
+        const auto& b = m.verts[f.v[(i + 1) % f.v.size()]];
+        n = n + Vec3{(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])};
+    }
+    return normalized(n);
+}
+inline Vec3 faceCenter(const Mesh& m, const Face& f) {
+    Vec3 c{0, 0, 0};
+    for (auto i : f.v) c = c + m.verts[i];
+    return c * (1.0 / f.v.size());
+}
+struct Stats {
+    std::size_t verts = 0, faces = 0, edges = 0, boundaryEdges = 0, nonManifoldEdges = 0;
+    long euler = 0;
+    bool closed = false;
+    double volume = 0, area = 0;
+    Vec3 lo{0, 0, 0}, hi{0, 0, 0};
+};
+inline Stats stats(const Mesh& m) {
+    Stats s;
+    std::unordered_map<std::uint64_t, int> use;
+    std::vector<char> used(m.verts.size(), 0);
+    for (const auto& f : m.faces) {
+        for (std::size_t i = 0; i < f.v.size(); ++i) {
+            ++use[edgeKey(f.v[i], f.v[(i + 1) % f.v.size()])];
+            used[f.v[i]] = 1;
+        }
+        const auto& o = m.verts[f.v[0]];
+        for (std::size_t i = 1; i + 1 < f.v.size(); ++i) {  // fan: exact for planar convex, signed-consistent otherwise
+            const auto a = m.verts[f.v[i]] - o, b = m.verts[f.v[i + 1]] - o;
+            s.volume += dot(o, cross(m.verts[f.v[i]], m.verts[f.v[i + 1]])) / 6.0;
+            s.area += 0.5 * length(cross(a, b));
+        }
+    }
+    bool first = true;
+    for (std::size_t i = 0; i < m.verts.size(); ++i) {
+        if (!used[i]) continue;
+        ++s.verts;
+        for (int k = 0; k < 3; ++k) {
+            s.lo[k] = first ? m.verts[i][k] : std::min(s.lo[k], m.verts[i][k]);
+            s.hi[k] = first ? m.verts[i][k] : std::max(s.hi[k], m.verts[i][k]);
+        }
+        first = false;
+    }
+    s.faces = m.faces.size();
+    s.edges = use.size();
+    for (const auto& [k, n] : use) {
+        if (n == 1) ++s.boundaryEdges;
+        if (n > 2) ++s.nonManifoldEdges;
+    }
+    s.euler = long(s.verts) - long(s.edges) + long(s.faces);
+    s.closed = s.boundaryEdges == 0 && s.nonManifoldEdges == 0 && s.faces > 0;
+    return s;
+}
+
+// Remove unused vertices (after extrude/merge), remapping faces and creases.
+inline void compact(Mesh& m) {
+    std::vector<std::uint32_t> map(m.verts.size(), UINT32_MAX);
+    std::vector<Vec3> out;
+    for (auto& f : m.faces)
+        for (auto& i : f.v) {
+            if (map[i] == UINT32_MAX) {
+                map[i] = std::uint32_t(out.size());
+                out.push_back(m.verts[i]);
+            }
+            i = map[i];
+        }
+    std::set<std::uint64_t> sharp;
+    for (auto k : m.sharp) {
+        const auto a = std::uint32_t(k >> 32), b = std::uint32_t(k & 0xffffffffu);
+        if (a < map.size() && b < map.size() && map[a] != UINT32_MAX && map[b] != UINT32_MAX)
+            sharp.insert(edgeKey(map[a], map[b]));
+    }
+    m.verts = std::move(out);
+    m.sharp = std::move(sharp);
+}
+
+// ---------------------------------------------------------------- primitives (Y up, like SceneDocument / glTF)
+inline void zUpToYUp(Mesh& m, const Vec3& pivot) {
+    for (auto& p : m.verts) {
+        const Vec3 d = p - pivot;
+        p = pivot + Vec3{d[0], d[2], -d[1]};
+    }
+}
+inline Mesh box(const Vec3& size, const Vec3& center = {0, 0, 0}) {
+    for (double x : size) need(std::isfinite(x) && x >= MinFeature, "EDITMESH_BOX_SIZE");
+    Mesh m;
+    const Vec3 h = size * 0.5;
+    for (int i = 0; i < 8; ++i)
+        m.verts.push_back(center + Vec3{(i & 1) ? h[0] : -h[0], (i & 2) ? h[1] : -h[1], (i & 4) ? h[2] : -h[2]});
+    // outward CCW
+    m.faces = {{{0, 2, 3, 1}}, {{4, 5, 7, 6}}, {{0, 1, 5, 4}}, {{2, 6, 7, 3}}, {{0, 4, 6, 2}}, {{1, 3, 7, 5}}};
+    return m;
+}
+inline Mesh cylinder(double radius, double height, unsigned segments, const Vec3& base = {0, 0, 0}) {
+    need(std::isfinite(radius) && radius >= MinFeature && std::isfinite(height) && height >= MinFeature,
+         "EDITMESH_CYLINDER_SIZE");
+    need(segments >= 3 && segments <= 256, "EDITMESH_CYLINDER_SEGMENTS");
+    Mesh m;
+    for (unsigned z = 0; z < 2; ++z)
+        for (unsigned i = 0; i < segments; ++i) {
+            const double a = 2 * kPi * i / segments;
+            m.verts.push_back(base + Vec3{radius * std::cos(a), radius * std::sin(a), z * height});
+        }
+    Face bottom, top;
+    for (unsigned i = 0; i < segments; ++i) {
+        top.v.push_back(segments + i);
+        bottom.v.push_back(segments - 1 - i);
+        const auto j = (i + 1) % segments;
+        m.faces.push_back({{i, j, segments + j, segments + i}});
+    }
+    m.faces.push_back(bottom);
+    m.faces.push_back(top);
+    zUpToYUp(m, base);  // axis along +Y from `base`
+    return m;
+}
+inline Mesh grid(double sx, double sy, unsigned nx, unsigned ny, const Vec3& center = {0, 0, 0}) {
+    need(sx >= MinFeature && sy >= MinFeature && nx >= 1 && ny >= 1 && nx * ny <= 65536, "EDITMESH_GRID");
+    Mesh m;
+    for (unsigned j = 0; j <= ny; ++j)
+        for (unsigned i = 0; i <= nx; ++i)
+            m.verts.push_back(center + Vec3{sx * (double(i) / nx - .5), sy * (double(j) / ny - .5), 0});
+    for (unsigned j = 0; j < ny; ++j)
+        for (unsigned i = 0; i < nx; ++i) {
+            const auto a = j * (nx + 1) + i;
+            m.faces.push_back({{a, a + 1, a + nx + 2, a + nx + 1}});
+        }
+    zUpToYUp(m, center);  // lies in the XZ plane, normal +Y
+    return m;
+}
+
+// ---------------------------------------------------------------- face operations
+inline void checkFaces(const Mesh& m, const std::vector<std::uint32_t>& sel) {
+    need(!sel.empty(), "EDITMESH_SELECTION_EMPTY");
+    std::set<std::uint32_t> seen;
+    for (auto f : sel) need(f < m.faces.size() && seen.insert(f).second, "EDITMESH_SELECTION_INVALID");
+}
+
+// Extrude a face region along its average normal (Blender "extrude region").
+// Faces keep their indices (now the moved cap); side quads are appended.
+inline void extrudeRegion(Mesh& m, const std::vector<std::uint32_t>& sel, double distance) {
+    checkFaces(m, sel);
+    need(std::isfinite(distance) && std::abs(distance) >= MinFeature && std::abs(distance) <= 1000,
+         "EDITMESH_EXTRUDE_DISTANCE");
+    std::unordered_set<std::uint64_t> inRegion;  // directed edges of region faces
+    Vec3 n{0, 0, 0};
+    for (auto fi : sel) {
+        const auto& f = m.faces[fi];
+        for (std::size_t i = 0; i < f.v.size(); ++i)
+            inRegion.insert((std::uint64_t(f.v[i]) << 32) | f.v[(i + 1) % f.v.size()]);
+        n = n + faceNormal(m, f);
+    }
+    n = normalized(n);
+    need(length(n) > .5, "EDITMESH_EXTRUDE_NORMAL_UNDEFINED");
+    std::unordered_map<std::uint32_t, std::uint32_t> dup;
+    auto top = [&](std::uint32_t v) {
+        auto it = dup.find(v);
+        if (it != dup.end()) return it->second;
+        const auto id = std::uint32_t(m.verts.size());
+        m.verts.push_back(m.verts[v] + n * distance);
+        dup[v] = id;
+        return id;
+    };
+    std::vector<Face> sides;
+    for (auto fi : sel) {
+        auto& f = m.faces[fi];
+        const auto orig = f.v;
+        for (std::size_t i = 0; i < orig.size(); ++i) {
+            const auto a = orig[i], b = orig[(i + 1) % orig.size()];
+            if (!inRegion.count((std::uint64_t(b) << 32) | a))  // boundary of region
+                sides.push_back({{a, b, top(b), top(a)}, f.group});
+        }
+        for (auto& v : f.v) v = top(v);
+    }
+    // creases on the region boundary follow the moved cap
+    for (auto& s : sides) m.faces.push_back(s);
+    compact(m);
+    m.validate();
+}
+
+// Individual inset: each face shrinks inward by `amount` (in-plane), ring quads fill the gap.
+inline void insetFaces(Mesh& m, const std::vector<std::uint32_t>& sel, double amount) {
+    checkFaces(m, sel);
+    need(std::isfinite(amount) && amount >= MinFeature && amount <= 100, "EDITMESH_INSET_AMOUNT");
+    for (auto fi : sel) {
+        const auto orig = m.faces[fi].v;
+        const auto group = m.faces[fi].group;
+        const auto nrm = faceNormal(m, m.faces[fi]);
+        const std::size_t n = orig.size();
+        std::vector<std::uint32_t> inner(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto& p = m.verts[orig[i]];
+            const auto& prev = m.verts[orig[(i + n - 1) % n]];
+            const auto& next = m.verts[orig[(i + 1) % n]];
+            const auto d0 = normalized(cross(nrm, p - prev)), d1 = normalized(cross(nrm, next - p));
+            const auto bis = normalized(d0 + d1);
+            const double c = dot(bis, d0);
+            need(c > .05, "EDITMESH_INSET_SHARP_CORNER");
+            inner[i] = std::uint32_t(m.verts.size());
+            m.verts.push_back(p + bis * (amount / c));
+        }
+        // inner polygon must keep orientation and not collapse
+        Face test{inner, group};
+        Vec3 nn{0, 0, 0};
+        {
+            const auto& fv = test.v;
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto& a = m.verts[fv[i]];
+                const auto& b = m.verts[fv[(i + 1) % n]];
+                nn = nn + Vec3{(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])};
+            }
+        }
+        need(dot(nn, nrm) > 1e-10, "EDITMESH_INSET_TOO_LARGE");
+        for (std::size_t i = 0; i < n; ++i) {  // every inner edge keeps its outer edge's direction
+            const auto j = (i + 1) % n;
+            const auto ie = m.verts[inner[j]] - m.verts[inner[i]];
+            const auto oe = m.verts[orig[j]] - m.verts[orig[i]];
+            need(length(ie) >= MinFeature && dot(ie, oe) > 0, "EDITMESH_INSET_TOO_LARGE");
+        }
+        m.faces[fi].v = inner;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto j = (i + 1) % n;
+            m.faces.push_back({{orig[i], orig[j], inner[j], inner[i]}, group});
+        }
+    }
+    m.validate();
+}
+
+// ---------------------------------------------------------------- loop cut (edge ring through quads)
+// Cuts a loop across the quad ring that contains edge (a,b), at fraction t measured from a's side.
+inline void loopCut(Mesh& m, std::uint32_t a, std::uint32_t b, double t) {
+    need(std::isfinite(t) && t > 0.001 && t < 0.999, "EDITMESH_LOOPCUT_T");
+    need(a < m.verts.size() && b < m.verts.size() && a != b, "EDITMESH_LOOPCUT_EDGE");
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> edgeFaces;
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+        const auto& v = m.faces[fi].v;
+        for (std::size_t i = 0; i < v.size(); ++i) edgeFaces[edgeKey(v[i], v[(i + 1) % v.size()])].push_back(fi);
+    }
+    need(edgeFaces.count(edgeKey(a, b)), "EDITMESH_LOOPCUT_EDGE");
+    // ring: oriented edge (u side first) -> cut vertex
+    std::map<std::uint64_t, std::pair<std::uint32_t, std::uint32_t>> ring;  // key -> (u, v)
+    std::set<std::uint32_t> ringQuads;
+    ring[edgeKey(a, b)] = {a, b};
+    for (auto start : edgeFaces[edgeKey(a, b)]) {
+        std::uint32_t u = a, w = b, f = start;
+        while (true) {
+            const auto& q = m.faces[f].v;
+            if (q.size() != 4 || ringQuads.count(f)) break;
+            int i = -1;
+            for (int k = 0; k < 4; ++k)
+                if (edgeKey(q[k], q[(k + 1) % 4]) == edgeKey(u, w)) i = k;
+            if (i < 0) break;
+            ringQuads.insert(f);
+            std::uint32_t nu, nw;
+            if (q[i] == u) { nu = q[(i + 3) % 4]; nw = q[(i + 2) % 4]; }
+            else { nu = q[(i + 2) % 4]; nw = q[(i + 3) % 4]; }
+            const auto key = edgeKey(nu, nw);
+            if (ring.count(key)) break;  // closed loop
+            ring[key] = {nu, nw};
+            u = nu; w = nw;
+            std::uint32_t nf = UINT32_MAX;
+            for (auto g : edgeFaces[key])
+                if (g != f) nf = g;
+            if (nf == UINT32_MAX) break;  // open boundary
+            f = nf;
+        }
+    }
+    std::unordered_map<std::uint64_t, std::uint32_t> cut;
+    for (const auto& [key, uv] : ring) {
+        need(length(m.verts[uv.second] - m.verts[uv.first]) * std::min(t, 1 - t) >= MinFeature,
+             "EDITMESH_LOOPCUT_TOO_SMALL");
+        cut[key] = std::uint32_t(m.verts.size());
+        m.verts.push_back(m.verts[uv.first] * (1 - t) + m.verts[uv.second] * t);
+        if (m.sharp.count(key)) {  // a cut crease stays a crease on both halves
+            m.sharp.insert(edgeKey(uv.first, cut[key]));
+            m.sharp.insert(edgeKey(cut[key], uv.second));
+        }
+    }
+    std::vector<Face> out;
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+        const auto& f = m.faces[fi];
+        if (ringQuads.count(fi)) {
+            const auto& q = f.v;
+            int i = -1;
+            for (int k = 0; k < 2; ++k)
+                if (cut.count(edgeKey(q[k], q[k + 1])) && cut.count(edgeKey(q[k + 2], q[(k + 3) % 4]))) i = k;
+            need(i >= 0, "EDITMESH_LOOPCUT_INTERNAL");
+            const auto m1 = cut[edgeKey(q[i], q[i + 1])], m2 = cut[edgeKey(q[i + 2], q[(i + 3) % 4])];
+            out.push_back({{q[i], m1, m2, q[(i + 3) % 4]}, f.group});
+            out.push_back({{m1, q[i + 1], q[i + 2], m2}, f.group});
+            continue;
+        }
+        Face g{{}, f.group};
+        for (std::size_t k = 0; k < f.v.size(); ++k) {
+            g.v.push_back(f.v[k]);
+            auto it = cut.find(edgeKey(f.v[k], f.v[(k + 1) % f.v.size()]));
+            if (it != cut.end()) g.v.push_back(it->second);
+        }
+        out.push_back(std::move(g));
+    }
+    m.faces = std::move(out);
+    m.validate();
+}
+
+// ---------------------------------------------------------------- Catmull-Clark with creases
+inline void subdivide(Mesh& m, unsigned levels) {
+    need(levels >= 1 && levels <= 4, "EDITMESH_SUBDIVIDE_LEVELS");
+    for (unsigned lv = 0; lv < levels; ++lv) {
+        need(m.faces.size() * 4 <= MaxFaces, "EDITMESH_BUDGET");
+        const auto nv = m.verts.size();
+        std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> edgeFaces;
+        std::vector<Vec3> fp(m.faces.size());
+        for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+            fp[fi] = faceCenter(m, m.faces[fi]);
+            const auto& v = m.faces[fi].v;
+            for (std::size_t i = 0; i < v.size(); ++i) edgeFaces[edgeKey(v[i], v[(i + 1) % v.size()])].push_back(fi);
+        }
+        auto hard = [&](std::uint64_t k) { return edgeFaces[k].size() != 2 || m.sharp.count(k); };
+        // edge points
+        std::unordered_map<std::uint64_t, std::uint32_t> ep;
+        std::vector<Vec3> verts = m.verts;
+        for (const auto& [k, fs] : edgeFaces) {
+            const auto a = std::uint32_t(k >> 32), b = std::uint32_t(k & 0xffffffffu);
+            Vec3 p = (m.verts[a] + m.verts[b]) * 0.5;
+            if (!hard(k)) p = (m.verts[a] + m.verts[b] + fp[fs[0]] + fp[fs[1]]) * 0.25;
+            ep[k] = std::uint32_t(verts.size());
+            verts.push_back(p);
+        }
+        // vertex points
+        std::vector<std::vector<std::uint32_t>> vFaces(nv);
+        std::vector<std::vector<std::uint64_t>> vEdges(nv);
+        for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi)
+            for (auto v : m.faces[fi].v) vFaces[v].push_back(fi);
+        for (const auto& [k, fs] : edgeFaces) {
+            vEdges[k >> 32].push_back(k);
+            vEdges[k & 0xffffffffu].push_back(k);
+        }
+        for (std::uint32_t v = 0; v < nv; ++v) {
+            if (vFaces[v].empty()) continue;
+            std::vector<std::uint64_t> hardEdges;
+            for (auto k : vEdges[v])
+                if (hard(k)) hardEdges.push_back(k);
+            const auto& P = m.verts[v];
+            if (hardEdges.size() >= 3) continue;  // corner stays
+            if (hardEdges.size() == 2) {           // crease / boundary rule
+                Vec3 s{0, 0, 0};
+                for (auto k : hardEdges) {
+                    const auto o = std::uint32_t(k >> 32) == v ? std::uint32_t(k & 0xffffffffu) : std::uint32_t(k >> 32);
+                    s = s + m.verts[o];
+                }
+                verts[v] = P * 0.75 + s * 0.125;
+                continue;
+            }
+            const double n = double(vFaces[v].size());
+            Vec3 F{0, 0, 0}, R{0, 0, 0};
+            for (auto f : vFaces[v]) F = F + fp[f];
+            F = F * (1.0 / n);
+            for (auto k : vEdges[v]) {
+                const auto a = std::uint32_t(k >> 32), b = std::uint32_t(k & 0xffffffffu);
+                R = R + (m.verts[a] + m.verts[b]) * 0.5;
+            }
+            R = R * (1.0 / double(vEdges[v].size()));
+            verts[v] = (F + R * 2.0 + P * (n - 3.0)) * (1.0 / n);
+        }
+        std::vector<Face> faces;
+        std::set<std::uint64_t> sharp;
+        for (auto k : m.sharp) {
+            if (!ep.count(k)) continue;
+            sharp.insert(edgeKey(std::uint32_t(k >> 32), ep[k]));
+            sharp.insert(edgeKey(ep[k], std::uint32_t(k & 0xffffffffu)));
+        }
+        for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+            const auto& v = m.faces[fi].v;
+            const auto c = std::uint32_t(verts.size());
+            verts.push_back(fp[fi]);
+            const auto n = v.size();
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto prev = v[(i + n - 1) % n], cur = v[i], next = v[(i + 1) % n];
+                faces.push_back({{cur, ep[edgeKey(cur, next)], c, ep[edgeKey(prev, cur)]}, m.faces[fi].group});
+            }
+        }
+        m.verts = std::move(verts);
+        m.faces = std::move(faces);
+        m.sharp = std::move(sharp);
+    }
+    m.validate();
+}
+
+// ---------------------------------------------------------------- whole-mesh modifiers
+inline void append(Mesh& dst, const Mesh& src, const Vec3& offset = {0, 0, 0}) {
+    const auto base = std::uint32_t(dst.verts.size());
+    for (const auto& p : src.verts) dst.verts.push_back(p + offset);
+    for (auto f : src.faces) {
+        for (auto& i : f.v) i += base;
+        dst.faces.push_back(std::move(f));
+    }
+    for (auto k : src.sharp) dst.sharp.insert(edgeKey(std::uint32_t(k >> 32) + base, std::uint32_t(k & 0xffffffffu) + base));
+}
+
+// Merge vertices closer than `dist` (grid hash) and drop faces that collapse.
+inline void weld(Mesh& m, double dist) {
+    need(std::isfinite(dist) && dist > 0 && dist <= 1, "EDITMESH_WELD_DISTANCE");
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells;
+    auto cell = [&](const Vec3& p, int dx, int dy, int dz) {
+        const auto x = std::int64_t(std::floor(p[0] / dist)) + dx, y = std::int64_t(std::floor(p[1] / dist)) + dy,
+                   z = std::int64_t(std::floor(p[2] / dist)) + dz;
+        return (std::uint64_t(x & 0x1fffff) << 42) | (std::uint64_t(y & 0x1fffff) << 21) | std::uint64_t(z & 0x1fffff);
+    };
+    std::vector<std::uint32_t> map(m.verts.size());
+    for (std::uint32_t i = 0; i < m.verts.size(); ++i) {
+        map[i] = i;
+        bool found = false;
+        for (int dx = -1; dx <= 1 && !found; ++dx)
+            for (int dy = -1; dy <= 1 && !found; ++dy)
+                for (int dz = -1; dz <= 1 && !found; ++dz) {
+                    auto it = cells.find(cell(m.verts[i], dx, dy, dz));
+                    if (it == cells.end()) continue;
+                    for (auto j : it->second)
+                        if (length(m.verts[i] - m.verts[j]) <= dist) { map[i] = j; found = true; break; }
+                }
+        if (!found) cells[cell(m.verts[i], 0, 0, 0)].push_back(i);
+    }
+    std::vector<Face> faces;
+    for (auto f : m.faces) {
+        Face g{{}, f.group};
+        for (auto i : f.v) {
+            const auto j = map[i];
+            if (g.v.empty() || g.v.back() != j) g.v.push_back(j);
+        }
+        while (g.v.size() > 1 && g.v.front() == g.v.back()) g.v.pop_back();
+        if (g.v.size() >= 3) faces.push_back(std::move(g));
+    }
+    std::set<std::uint64_t> sharp;
+    for (auto k : m.sharp) {
+        const auto a = map[k >> 32], b = map[k & 0xffffffffu];
+        if (a != b) sharp.insert(edgeKey(a, b));
+    }
+    m.faces = std::move(faces);
+    m.sharp = std::move(sharp);
+    compact(m);
+}
+
+// Mirror across the plane axis=0 (axis 0/1/2 = X/Y/Z); vertices on the plane are welded.
+inline void mirror(Mesh& m, int axis, double weldDist = 1e-4) {
+    need(axis >= 0 && axis <= 2, "EDITMESH_MIRROR_AXIS");
+    Mesh copy = m;
+    for (auto& p : copy.verts) p[axis] = -p[axis];
+    for (auto& f : copy.faces) std::reverse(f.v.begin(), f.v.end());
+    // faces lying exactly on the mirror plane would double up: drop both copies
+    auto onPlane = [&](const Mesh& mm, const Face& f) {
+        for (auto i : f.v)
+            if (std::abs(mm.verts[i][axis]) > weldDist) return false;
+        return true;
+    };
+    m.faces.erase(std::remove_if(m.faces.begin(), m.faces.end(), [&](const Face& f) { return onPlane(m, f); }), m.faces.end());
+    copy.faces.erase(std::remove_if(copy.faces.begin(), copy.faces.end(), [&](const Face& f) { return onPlane(copy, f); }), copy.faces.end());
+    for (auto& p : m.verts)
+        if (std::abs(p[axis]) <= weldDist) p[axis] = 0;
+    for (auto& p : copy.verts)
+        if (std::abs(p[axis]) <= weldDist) p[axis] = 0;
+    append(m, copy);
+    weld(m, weldDist);
+    m.validate();
+}
+
+inline void arrayLinear(Mesh& m, unsigned count, const Vec3& offset) {
+    need(count >= 1 && count <= 1024, "EDITMESH_ARRAY_COUNT");
+    for (double x : offset) need(std::isfinite(x) && std::abs(x) <= 1000, "EDITMESH_ARRAY_OFFSET");
+    need(m.faces.size() * count <= MaxFaces, "EDITMESH_BUDGET");
+    const Mesh one = m;
+    for (unsigned i = 1; i < count; ++i) append(m, one, offset * double(i));
+    m.validate();
+}
+
+// Copies placed along a polyline (cornice dentils, fence posts, chair rows). Local +X follows the
+// path tangent, local +Y stays up (world +Y); `spacing` is arc length between copies (0 = `count` evenly).
+inline void arrayAlongPath(Mesh& m, const std::vector<Vec3>& path, unsigned count, double spacing = 0,
+                           bool closed = false) {
+    need(path.size() >= 2 && path.size() <= 4096, "EDITMESH_PATH_POINTS");
+    need(std::isfinite(spacing) && spacing >= 0, "EDITMESH_PATH_SPACING");
+    std::vector<Vec3> pts = path;
+    if (closed) pts.push_back(path.front());
+    std::vector<double> acc{0};
+    for (std::size_t i = 1; i < pts.size(); ++i) {
+        const double l = length(pts[i] - pts[i - 1]);
+        need(l >= MinFeature, "EDITMESH_PATH_DEGENERATE");
+        acc.push_back(acc.back() + l);
+    }
+    const double total = acc.back();
+    if (spacing > 0) count = unsigned(std::floor(total / spacing + 1e-9)) + (closed ? 0 : 1);
+    need(count >= 1 && count <= 4096 && m.faces.size() * count <= MaxFaces, "EDITMESH_ARRAY_COUNT");
+    const double step = spacing > 0 ? spacing : (closed ? total / count : (count > 1 ? total / (count - 1) : 0));
+    const Mesh one = m;
+    m = Mesh{};
+    for (unsigned c = 0; c < count; ++c) {
+        const double s = std::min(total, step * c);
+        std::size_t seg = 1;
+        while (seg + 1 < acc.size() && acc[seg] < s) ++seg;
+        const double t = (s - acc[seg - 1]) / (acc[seg] - acc[seg - 1]);
+        const Vec3 pos = pts[seg - 1] * (1 - t) + pts[seg] * t;
+        const Vec3 tx = normalized(pts[seg] - pts[seg - 1]);
+        Vec3 up{0, 1, 0};
+        if (std::abs(dot(tx, up)) > .999) up = {0, 0, 1};
+        const Vec3 ty = normalized(up - tx * dot(up, tx)), tz = cross(tx, ty);
+        Mesh copy = one;
+        for (auto& p : copy.verts) p = pos + tx * p[0] + ty * p[1] + tz * p[2];
+        append(m, copy);
+    }
+    m.validate();
+}
+
+// Give an open surface (cloth panel, leaf, shell) real thickness with a closed rim.
+inline void solidify(Mesh& m, double thickness) {
+    need(std::isfinite(thickness) && std::abs(thickness) >= MinFeature && std::abs(thickness) <= 10,
+         "EDITMESH_SOLIDIFY_THICKNESS");
+    const auto n = std::uint32_t(m.verts.size());
+    std::vector<Vec3> vn(n, Vec3{0, 0, 0});
+    for (const auto& f : m.faces) {
+        const auto fn = faceNormal(m, f);
+        for (auto i : f.v) vn[i] = vn[i] + fn;
+    }
+    std::unordered_map<std::uint64_t, int> use;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> boundary;
+    for (const auto& f : m.faces)
+        for (std::size_t i = 0; i < f.v.size(); ++i) ++use[edgeKey(f.v[i], f.v[(i + 1) % f.v.size()])];
+    for (const auto& f : m.faces)
+        for (std::size_t i = 0; i < f.v.size(); ++i) {
+            const auto a = f.v[i], b = f.v[(i + 1) % f.v.size()];
+            if (use[edgeKey(a, b)] == 1) boundary.push_back({a, b});
+        }
+    for (std::uint32_t i = 0; i < n; ++i) m.verts.push_back(m.verts[i] - normalized(vn[i]) * thickness);
+    const auto faces = m.faces;
+    for (auto f : faces) {
+        for (auto& i : f.v) i += n;
+        std::reverse(f.v.begin(), f.v.end());
+        m.faces.push_back(f);
+    }
+    for (auto [a, b] : boundary) m.faces.push_back({{b, a, a + n, b + n}});
+    m.validate();
+}
+
+// ---------------------------------------------------------------- output: triangles with split normals
+struct TriMesh {
+    std::vector<Vec3> pos, nrm;
+    std::vector<std::uint32_t> idx, group;  // group per triangle
+};
+inline std::vector<std::array<std::uint32_t, 3>> triangulateFace(const Mesh& m, const Face& f) {
+    std::vector<std::array<std::uint32_t, 3>> out;
+    if (f.v.size() == 3) return {{f.v[0], f.v[1], f.v[2]}};
+    const auto n = faceNormal(m, f);
+    int ax = 0;
+    for (int k = 1; k < 3; ++k)
+        if (std::abs(n[k]) > std::abs(n[ax])) ax = k;
+    const int u = (ax + 1) % 3, w = (ax + 2) % 3;
+    const double s = n[ax] >= 0 ? 1 : -1;
+    std::vector<std::uint32_t> poly = f.v;
+    auto P = [&](std::uint32_t i) { return std::array<double, 2>{m.verts[i][u], m.verts[i][w]}; };
+    auto area = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+        const auto A = P(a), B = P(b), C = P(c);
+        return s * ((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]));
+    };
+    std::size_t guard = 0;
+    while (poly.size() > 3 && guard++ < 100000) {
+        bool clipped = false;
+        for (std::size_t i = 0; i < poly.size(); ++i) {
+            const auto a = poly[(i + poly.size() - 1) % poly.size()], b = poly[i], c = poly[(i + 1) % poly.size()];
+            if (area(a, b, c) <= 1e-14) continue;
+            bool inside = false;
+            for (auto q : poly) {
+                if (q == a || q == b || q == c) continue;
+                if (area(a, b, q) >= 0 && area(b, c, q) >= 0 && area(c, a, q) >= 0) { inside = true; break; }
+            }
+            if (inside) continue;
+            out.push_back({a, b, c});
+            poly.erase(poly.begin() + std::ptrdiff_t(i));
+            clipped = true;
+            break;
+        }
+        if (!clipped) {  // degenerate / non-planar remainder: fan, never drop area
+            for (std::size_t i = 1; i + 1 < poly.size(); ++i) out.push_back({poly[0], poly[i], poly[i + 1]});
+            return out;
+        }
+    }
+    out.push_back({poly[0], poly[1], poly[2]});
+    return out;
+}
+// Normals are smoothed across edges whose dihedral angle is below `smoothAngleDeg`, and never across creases.
+inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35) {
+    TriMesh t;
+    const double cosLimit = std::cos(smoothAngleDeg * kPi / 180);
+    std::vector<Vec3> fn(m.faces.size());
+    std::vector<std::vector<std::uint32_t>> vFaces(m.verts.size());
+    for (std::uint32_t i = 0; i < m.faces.size(); ++i) {
+        fn[i] = faceNormal(m, m.faces[i]);
+        for (auto v : m.faces[i].v) vFaces[v].push_back(i);
+    }
+    // crease neighbours per vertex (empty for most meshes)
+    std::vector<std::vector<std::uint32_t>> creaseNb(m.sharp.empty() ? 0 : m.verts.size());
+    for (auto k : m.sharp) {
+        const auto a = std::uint32_t(k >> 32), b = std::uint32_t(k & 0xffffffffu);
+        creaseNb[a].push_back(b);
+        creaseNb[b].push_back(a);
+    }
+    auto contains = [&](std::uint32_t face, std::uint32_t v) {
+        const auto& fv = m.faces[face].v;
+        return std::find(fv.begin(), fv.end(), v) != fv.end();
+    };
+    auto sharesCrease = [&](std::uint32_t v, std::uint32_t f, std::uint32_t g) {
+        for (auto o : creaseNb[v])
+            if (contains(f, o) && contains(g, o)) return true;
+        return false;
+    };
+    for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
+        const auto& fv = m.faces[fi].v;
+        const auto start = std::uint32_t(t.pos.size());
+        for (auto v : fv) {
+            Vec3 n{0, 0, 0};
+            for (auto g : vFaces[v])
+                if (dot(fn[g], fn[fi]) >= cosLimit && (creaseNb.empty() || g == fi || !sharesCrease(v, fi, g))) n = n + fn[g];
+            t.pos.push_back(m.verts[v]);
+            t.nrm.push_back(normalized(n));
+        }
+        for (const auto& tri : triangulateFace(m, m.faces[fi])) {
+            for (auto v : tri)
+                t.idx.push_back(start + std::uint32_t(std::find(fv.begin(), fv.end(), v) - fv.begin()));
+            t.group.push_back(m.faces[fi].group);
+        }
+    }
+    return t;
+}
+
+// ---------------------------------------------------------------- non-destructive modifier stack
+struct Modifier {
+    enum class Kind { Mirror, Array, ArrayPath, Solidify, Subdivide, Weld };
+    Kind kind = Kind::Mirror;
+    bool enabled = true;
+    int axis = 0;
+    unsigned count = 1, levels = 1;
+    double amount = 0, spacing = 0;
+    bool closed = false;
+    Vec3 offset{0, 0, 0};
+    std::vector<Vec3> path;
+};
+// The base mesh is never modified; the stack is re-evaluated (cheap for authoring sizes).
+inline Mesh evaluate(const Mesh& base, const std::vector<Modifier>& stack) {
+    need(stack.size() <= 32, "EDITMESH_STACK_DEPTH");
+    Mesh m = base;
+    for (const auto& md : stack) {
+        if (!md.enabled) continue;
+        switch (md.kind) {
+            case Modifier::Kind::Mirror: mirror(m, md.axis, md.amount > 0 ? md.amount : 1e-4); break;
+            case Modifier::Kind::Array: arrayLinear(m, md.count, md.offset); break;
+            case Modifier::Kind::ArrayPath: arrayAlongPath(m, md.path, md.count, md.spacing, md.closed); break;
+            case Modifier::Kind::Solidify: solidify(m, md.amount); break;
+            case Modifier::Kind::Subdivide: subdivide(m, md.levels); break;
+            case Modifier::Kind::Weld: weld(m, md.amount); break;
+        }
+    }
+    return m;
+}
+
+}  // namespace solum::creator::editmesh

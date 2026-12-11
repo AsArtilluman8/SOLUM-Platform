@@ -73,10 +73,7 @@ public final class SolumSlpkGlbRouteMvp {
             throw new IOException("ERR_SLPK_GLB_CHUNK_MISSING");
         }
 
-        byte[] glbBytes = reader.readChunkBytes("GLB ");
-        if (glbBytes.length < 4 || glbBytes[0] != 'g' || glbBytes[1] != 'l' || glbBytes[2] != 'T' || glbBytes[3] != 'F') {
-            throw new IOException("ERR_SLPK_GLB_MAGIC_INVALID");
-        }
+        byte[] glbBytes = reader.readValidatedGlb();
 
         File dir = new File(context.getCacheDir(), "solum_slpk_route");
         if (!dir.isDirectory() && !dir.mkdirs()) {
@@ -115,10 +112,7 @@ public final class SolumSlpkGlbRouteMvp {
             throw new IOException("ERR_SLPK_GLB_CHUNK_MISSING");
         }
 
-        byte[] glbBytes = reader.readChunkBytes("GLB ");
-        if (glbBytes.length < 4 || glbBytes[0] != 'g' || glbBytes[1] != 'l' || glbBytes[2] != 'T' || glbBytes[3] != 'F') {
-            throw new IOException("ERR_SLPK_GLB_MAGIC_INVALID");
-        }
+        byte[] glbBytes = reader.readValidatedGlb();
 
         File dir = new File(context.getCacheDir(), "solum_slpk_route");
         if (!dir.isDirectory() && !dir.mkdirs()) {

@@ -1,0 +1,20 @@
+{
+  "backendId": "SOLUM_FILAMENT_VFX_V1",
+  "execution": {
+    "atlasFrame": 0,
+    "draws": 1,
+    "entityPerParticle": false,
+    "maximumParticles": 2400,
+    "owner": "SolumVfxRuntime",
+    "presenter": "SolumFilamentVfxBackend",
+    "uploadRing": 3
+  },
+  "resourceManifest": {
+    "path": "env/p63/vfx/rain/resource_manifest.json",
+    "sha256": "e6b020b3e6da7e12fc321d4718e6dd05e3fdf86e4954e6bc11e4de87123a84c3"
+  },
+  "runtimeMappingId": "UDS_RAIN_MOBILE_FILAMENT_V1",
+  "schema": "solum.vfx.runtime_mapping/v1",
+  "schemaVersion": 1,
+  "systemId": "Rain"
+}

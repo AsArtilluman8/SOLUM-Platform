@@ -1,0 +1,90 @@
+{
+  "schema": "solum.ability-pack.v1",
+  "id": "sword_v1",
+  "status": "DEVICE_ACCEPTED_EXACT_SWORD_B_C_POLICY",
+  "actions": [
+    {
+      "id": "sword_b",
+      "tags": ["combat", "light_attack", "one_hand_sword"],
+      "enabled": true,
+      "inputAction": "attack_primary",
+      "animation": "Sword_Attack_B",
+      "durationSeconds": 1.399999976158142,
+      "windows": {
+        "startupEnd": 0.18,
+        "activeEnd": 0.58,
+        "bufferStart": 0.36,
+        "bufferEnd": 0.88,
+        "cancelStart": 0.72
+      },
+      "priority": 10,
+      "upperBodyPreferred": true,
+      "requiredStates": ["sword_equipped", "animations_bound", "grounded"],
+      "forbiddenStates": ["mounted", "crouched", "traversing", "swimming"],
+      "comboNextId": "sword_c",
+      "policies": {
+        "rootMotion": "force_root_lock_world_movement_owner",
+        "momentum": "inherit_current_ground_momentum",
+        "movement": "lower_body_locomotion_upper_body_action",
+        "orientation": "controller_desired_combat_strafe",
+        "traversalRequirement": "grounded_only",
+        "motionWarpProfile": "none",
+        "ikContactProfile": "quinn_sword_natural_v1",
+        "cameraProfile": "locomotion",
+        "collision": "swept_blade_recoil",
+        "equipmentRequirement": "sword_equipped",
+        "notifyProfile": "sword_bc_clip_windows_v1"
+      },
+      "notifies": {
+        "vfx": [],
+        "audio": [],
+        "hit": ["active_window_swept_blade"]
+      },
+      "fallbackAction": "recover_to_locomotion"
+    },
+    {
+      "id": "sword_c",
+      "tags": ["combat", "light_attack", "one_hand_sword"],
+      "enabled": true,
+      "inputAction": "attack_primary",
+      "animation": "Sword_Attack_C",
+      "durationSeconds": 1.8666666746139526,
+      "windows": {
+        "startupEnd": 0.18,
+        "activeEnd": 0.58,
+        "bufferStart": 0.36,
+        "bufferEnd": 0.88,
+        "cancelStart": 0.72
+      },
+      "priority": 10,
+      "upperBodyPreferred": true,
+      "requiredStates": ["sword_equipped", "animations_bound", "grounded"],
+      "forbiddenStates": ["mounted", "crouched", "traversing", "swimming"],
+      "comboNextId": "sword_b",
+      "policies": {
+        "rootMotion": "force_root_lock_world_movement_owner",
+        "momentum": "inherit_current_ground_momentum",
+        "movement": "lower_body_locomotion_upper_body_action",
+        "orientation": "controller_desired_combat_strafe",
+        "traversalRequirement": "grounded_only",
+        "motionWarpProfile": "none",
+        "ikContactProfile": "quinn_sword_natural_v1",
+        "cameraProfile": "locomotion",
+        "collision": "swept_blade_recoil",
+        "equipmentRequirement": "sword_equipped",
+        "notifyProfile": "sword_bc_clip_windows_v1"
+      },
+      "notifies": {
+        "vfx": [],
+        "audio": [],
+        "hit": ["active_window_swept_blade"]
+      },
+      "fallbackAction": "recover_to_locomotion"
+    }
+  ],
+  "provenance": {
+    "selection": "Device QA rejected Sword_Attack_A; verified B/C clips preserved",
+    "timingOwner": "Current accepted SolumSwordActionState exact clip durations/windows",
+    "status": "NO_RETIME_NO_POSE_HACK_NO_FAKE_NOTIFY"
+  }
+}

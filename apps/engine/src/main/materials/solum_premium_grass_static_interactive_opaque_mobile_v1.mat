@@ -1,0 +1,52 @@
+// OPT-G18 bounded interaction variant for generic STATIC_PATCH_V1 geometry.
+// Only groups intersecting the exact activation envelope use this custom-depth path.
+material {
+    name : SolumPremiumGrassStaticInteractiveOpaqueMobileV1,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : opaque,
+    doubleSided : true,
+    useDefaultDepthVariant : false
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            // The cooked position and MaterialGlobal player are both absolute API/user-world
+            // metres. material.worldPosition is camera-relative in Filament and may only receive
+            // the translation-invariant bend displacement.
+            highp vec3 absolutePosition = getPosition().xyz;
+            highp vec3 delta = absolutePosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            material.worldPosition.xyz += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(baseColorAo.rgb, 1.0);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+    }
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- System starting window: no Activity/Qt/render-thread work required. The
+     Android media adapter replaces it once a real first frame is available. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#061018" /></shape></item>
+    <item><bitmap android:src="@drawable/solum_boot_poster" android:gravity="fill" /></item>
+    <item android:width="240dp" android:height="160dp" android:gravity="center">
+        <bitmap android:src="@drawable/solum_boot_logo" android:gravity="fill" />
+    </item>
+    <item android:width="240dp" android:height="160dp" android:gravity="center">
+        <bitmap android:src="@drawable/solum_boot_logo" android:gravity="fill" />
+    </item>
+</layer-list>

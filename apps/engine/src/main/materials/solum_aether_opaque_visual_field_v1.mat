@@ -1,0 +1,61 @@
+// SOLUM Field Stage-1 opaque micro-surface material.
+//
+// The representation remains current-view world-space geometry.  Stage 1 keeps one authored
+// base-colour/AO sample but restores current Filament direct/indirect/fog/shadow response; it does
+// not cache a daylight image or apply a whole-scene colour correction.
+material {
+    // R25 Cardinal classifies the actual compiled material owner at command generation.
+    // This is a real compact Field material, so its owner participates in the MID_HQ ABI.
+    name : SolumSensusMidHqFieldOpaqueV1A,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : float, name : appearanceScale },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : opaque,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false,
+    variantFilter : [ vsm, ssr ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 absolutePosition = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 delta = absolutePosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            material.worldPosition.xyz += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 authored = texture(
+            materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(
+            authored.rgb * materialParams.appearanceScale, 1.0);
+        material.ambientOcclusion = authored.a;
+        material.roughness = 0.55;
+        material.metallic = 0.0;
+        material.reflectance = 0.0;
+    }
+}

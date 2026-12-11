@@ -1,0 +1,28 @@
+// Bounded P3 Physics Lab material. Visual colour is intentionally independent of Matter data.
+material {
+    name : SolumPhysicsLabV1,
+    parameters : [
+        { type : float4, name : labBaseColor },
+        { type : float, name : labRoughness },
+        { type : float, name : labMetallic },
+        { type : float, name : labEmission }
+    ],
+    shadingModel : lit,
+    blending : opaque,
+    depthWrite : true,
+    depthCulling : true,
+    culling : back,
+    doubleSided : false
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = materialParams.labBaseColor;
+        material.roughness = clamp(materialParams.labRoughness, 0.08, 1.0);
+        material.metallic = clamp(materialParams.labMetallic, 0.0, 1.0);
+        material.reflectance = 0.4;
+        material.emissive = vec4(
+            materialParams.labBaseColor.rgb * max(0.0, materialParams.labEmission), 0.0);
+    }
+}

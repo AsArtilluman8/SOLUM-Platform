@@ -1,0 +1,123 @@
+// Pass 1 source-semantic adapter for Grass with simple interaction 5.6.
+//
+// Source-owned semantics:
+// - BLEND_Masked, exact 0.3333 cutoff and TwoSided foliage;
+// - authored tangent normal, UE/DirectX -> Filament conversion performed once by the cooker;
+// - Roughness 0.5, AO.r and Specular.r from M_Vegetation / MI_ShortGrass;
+// - dielectric surface (Metallic 0.0).
+//
+// Filament adaptation:
+// - UE dielectric F0 = 0.08 * Specular maps to Filament's
+//   F0 = 0.16 * Reflectance^2 via reflectance=sqrt(0.5*Specular.r);
+// - Filament's pinned subsurface model supplies bounded direct-light transmission. Its exact
+//   v1.71 defaults (thickness 0.5, power 12.234) are kept; the transmission tint is derived from
+//   the source BaseColor rather than an invented green/emissive constant.
+material {
+    name : SolumPremiumFoliageSourceV1,
+    parameters : [
+        { type : sampler2d, name : transformTexture },
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalOpacityTexture },
+        { type : sampler2d, name : sourceSpecularTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength },
+        { type : float, name : instanceBase }
+    ],
+    variables : [
+        instanceRotation0,
+        instanceRotation1,
+        instanceRotation2
+    ],
+    requires : [ uv0 ],
+    shadingModel : subsurface,
+    blending : masked,
+    maskThreshold : 0.3333,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false
+}
+
+vertex {
+    ivec2 transformTexelCoord(int flatIndex) {
+        return ivec2(flatIndex & 1023, flatIndex >> 10);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        int instanceIndex = int(materialParams.instanceBase) + int(getInstanceIndex());
+        int transformBase = instanceIndex * 3;
+        highp vec4 row0 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase), 0);
+        highp vec4 row1 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 1), 0);
+        highp vec4 row2 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 2), 0);
+        highp float instanceScale = max(
+            length(vec3(row0.x, row1.x, row2.x)), 0.00001);
+        material.instanceRotation0 = vec4(
+            row0.x, row1.x, row2.x, 0.0) / instanceScale;
+        material.instanceRotation1 = vec4(
+            row0.y, row1.y, row2.y, 0.0) / instanceScale;
+        material.instanceRotation2 = vec4(
+            row0.z, row1.z, row2.z, 0.0) / instanceScale;
+
+        highp vec4 local = getPosition();
+        highp vec3 userWorldPosition = vec3(
+            dot(row0, local), dot(row1, local), dot(row2, local));
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 delta = userWorldPosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            userWorldPosition += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+        material.worldPosition.xyz += userWorldPosition - local.xyz;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        highp vec4 normalOpacity = texture(materialParams_normalOpacityTexture, uv);
+        highp float opacity = normalOpacity.a;
+        material.baseColor = vec4(0.0, 0.0, 0.0, opacity);
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp float filteredAlpha =
+            (opacity - getMaskThreshold()) / max(fwidth(opacity), 1e-3) + 0.5;
+        if (filteredAlpha <= getMaskThreshold()) {
+            return;
+        }
+
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, uv);
+        highp vec3 tangentNormal = normalize(normalOpacity.rgb * 2.0 - 1.0);
+        highp mat3 localTangentFrame = getWorldTangentFrame();
+        highp mat3 instanceRotation = mat3(
+            variable_instanceRotation0.xyz,
+            variable_instanceRotation1.xyz,
+            variable_instanceRotation2.xyz);
+        highp vec3 rotatedWorldNormal = normalize(
+            instanceRotation * (localTangentFrame * tangentNormal));
+        material.normal = normalize(
+            transpose(localTangentFrame) * rotatedWorldNormal);
+        prepareMaterial(material);
+
+        highp float sourceSpecular = clamp(
+            texture(materialParams_sourceSpecularTexture, uv).r, 0.0, 1.0);
+        material.baseColor = vec4(baseColorAo.rgb, opacity);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+        material.reflectance = sqrt(0.5 * sourceSpecular);
+        material.thickness = 0.5;
+        material.subsurfacePower = 12.234;
+        material.subsurfaceColor = baseColorAo.rgb;
+    }
+}

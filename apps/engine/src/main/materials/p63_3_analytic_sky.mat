@@ -1,58 +1,114 @@
 // SOLUM P63 recovery weather / lighting revision of the P63.3 analytic sky pipeline.
 // Independently adapted from the Apache-2.0 Filament simulated sky structure at
 // google/filament@579991668ebeadceece05d79b62f21964028553f.
-// Water reflection and dynamic IBL are intentionally excluded.
+// Cloud V3 density, lighting, reconstruction and presentation are independently owned.
 material {
     name : SolumP63_4AnalyticSky,
     parameters : [
         { type : float3, name : sunDirection, precision : high },
         { type : float3, name : moonDirection, precision : high },
         { type : float3, name : moonToSunDirection, precision : high },
+        { type : float3, name : moonXAxis, precision : high },
+        { type : float3, name : moonPhaseVector, precision : high },
         { type : float4, name : atmosphere0, precision : high },
         { type : float4, name : atmosphere1, precision : high },
         { type : float4, name : atmosphereArt, precision : high },
+        { type : float4, name : atmosphereUds0, precision : high },
+        // x = exact evaluated UDS Overcast Luminance Boost; yzw reserved.
+        { type : float4, name : atmosphereUds1, precision : high },
+        { type : float3, name : atmosphereUdsRayleighCoefficients, precision : high },
+        { type : float3, name : atmosphereUdsMieCoefficients, precision : high },
+        { type : float3, name : atmosphereUdsAbsorptionColor, precision : high },
+        { type : sampler2d, name : atmosphereAerialLut },
+        // x = LUT valid, y = max depth km, z/w = min/max view elevation sine.
+        { type : float4, name : atmosphereAerialLutControl, precision : high },
         { type : float3, name : skyArtTint, precision : high },
         { type : float4, name : sun0, precision : high },
         { type : float4, name : sun1, precision : high },
         { type : float3, name : sunTint, precision : high },
+        { type : float3, name : sunLightTint, precision : high },
         { type : float, name : sunEmissiveGain, precision : high },
         { type : float, name : sunDiscVisibility, precision : high },
         { type : float, name : sunExactValues, precision : high },
         { type : float4, name : moon0, precision : high },
         { type : float4, name : moon1, precision : high },
         { type : float3, name : moonTint, precision : high },
+        { type : float3, name : moonLightTint, precision : high },
+        { type : float4, name : moonExact0, precision : high },
+        { type : float, name : moonExactValues, precision : high },
         { type : float4, name : stars0, precision : high },
         { type : float4, name : stars1, precision : high },
         { type : float3, name : starTint, precision : high },
         { type : float, name : siderealRotation, precision : high },
+        { type : float4, name : starUds0, precision : high },
+        { type : float4, name : starUds1, precision : high },
+        { type : float, name : starExactValues, precision : high },
+        { type : float, name : udsNightFilter, precision : high },
+        { type : float, name : udsNightFilteredBrightness, precision : high },
         { type : float4, name : cloud0, precision : high },
         { type : float4, name : cloud1, precision : high },
         { type : float4, name : cloud2, precision : high },
         { type : float4, name : cloud3, precision : high },
+        { type : float2, name : cloudModeDerivatives, precision : high },
+        { type : float4, name : cloudExact0, precision : high },
+        { type : float4, name : cloudExact1, precision : high },
+        { type : float4, name : cloudExact2, precision : high },
+        { type : float4, name : cloudExact3, precision : high },
+        { type : float4, name : cloudExact4, precision : high },
+        // x: Current Volumetric Cloud Inner Emit Limit; y: Clouds Mip Level;
+        // z: Current Volumetric Cloud Macro Variation.
+        { type : float4, name : cloudExact5, precision : high },
+        // xyz: saved UDS Clouds Position in SOLUM kilometres (UE X/Y/Z mapped at use sites);
+        // w: saved UDS Clouds B Time.
+        { type : float4, name : cloudExact6, precision : high },
+        { type : float4, name : cloudOptical0, precision : high },
+        { type : float4, name : cloudOptical1, precision : high },
+        { type : float4, name : cloudTransport0, precision : high },
         { type : float4, name : celestialLight, precision : high },
         { type : float4, name : weather0, precision : high },
         { type : float3, name : cloudArtTint, precision : high },
+        { type : float3, name : cloudEmissiveTop, precision : high },
+        { type : float3, name : cloudEmissiveBottom, precision : high },
         { type : float4, name : aurora0, precision : high },
         { type : float4, name : aurora1, precision : high },
-        { type : float3, name : auroraColor, precision : high },
+        { type : float4, name : aurora2, precision : high },
+        { type : float3, name : auroraColor1, precision : high },
+        { type : float3, name : auroraColor2, precision : high },
+        { type : float3, name : auroraColor3, precision : high },
         { type : float, name : elapsedSeconds, precision : high },
         { type : float, name : starTextureAvailable, precision : high },
         { type : float, name : cloudTextureAvailable, precision : high },
+        // x: Orrery world-direction dome selected, y: cloud presentation available,
+        // z: Cloud V3 metadata pass, w: Cloud V3 spatial lighting pass.
+        // These are renderer selectors; no UDS value is stored here.
+        { type : float4, name : cloudRender0, precision : high },
+        // x: renderer-managed volumetric presentation. When set, the visible sky consumes only a
+        // completed Cloud V3 frame and never falls back to the separate monolithic raymarch.
+        // This is a Filament scheduling selector, not a UDS value.
+        { type : float, name : cloudPresentationManaged, precision : high },
+        { type : float4, name : cloudSampling0, precision : high },
         { type : sampler2d, name : moonAlbedo },
         { type : sampler2d, name : moonNormal },
         { type : sampler2d, name : tilingStars },
         { type : sampler2d, name : starsNoise },
-        { type : sampler3d, name : cloudFormationVolume },
-        { type : sampler3d, name : cloudErosionVolume },
-        { type : sampler2d, name : cloudProfile },
+        { type : sampler2d, name : cloudDiverse },
+        { type : sampler2d, name : cloudComposite },
+        // Current Cloud V3 front/mean depth, opacity and occupancy metadata. It is sampled only
+        // for finite-distance Atmosphere/aerial perspective at the final Cloud composite.
+        { type : sampler2d, name : cloudMetadata },
         { type : sampler2d, name : auroraShape }
     ],
     variables : [
         { name : "eyeDirection", precision : "high" }
     ],
     vertexDomain : device,
-    depthWrite : false,
+    // The device-domain triangle is pinned to reverse-Z far depth. Writing that depth makes a
+    // clear-sky pixel an explicit pick hit while every nearer opaque stage surface still wins.
+    depthWrite : true,
+    depthCulling : true,
     shadingModel : unlit,
+    // The visible sky package remains opaque and pickable for exact Sun-flare depth samples.
+    blending : opaque,
     culling : none
 }
 
@@ -60,8 +116,11 @@ vertex {
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec4 p = getPosition();
         p.z = p.z * -0.5 + 0.5;
-        highp vec4 worldPosition = getWorldFromClipMatrix() * p;
-        material.eyeDirection.xyz = worldPosition.xyz;
+        // Filament device-domain sky ray: unproject into View space, then rotate into World
+        // space. A direction must not inherit camera translation from getWorldFromClipMatrix().
+        highp vec3 viewRay = (getViewFromClipMatrix() * p).xyz;
+        material.eyeDirection.xyz =
+            mat3(getWorldFromViewMatrix()) * viewRay;
     }
 }
 
@@ -88,6 +147,20 @@ fragment {
         return 0.25 * (1.0 - g2) / max(denominator, 1.0e-5);
     }
 
+    highp float atmosphereRayleighPhase(highp float cosine) {
+        // Normalized Rayleigh phase: integral over the sphere is one. The older helper omits
+        // 1/PI for the separately tuned legacy/cloud paths and must not be reused as a physical
+        // atmosphere phase without this normalization.
+        return rayleighPhase(cosine) / P63_PI;
+    }
+
+    highp float atmosphereMiePhase(highp float cosine, highp float g) {
+        // Normalized Henyey-Greenstein phase used only by the labelled Filament atmosphere
+        // adapter. This keeps the exact UDS anisotropy input but removes the former PI-energy
+        // surplus that appeared as a broad grey disc around the physical Sun.
+        return hgPhase(cosine, g) / P63_PI;
+    }
+
     highp vec3 bodyTransmittance(highp vec3 direction, highp vec3 extinction) {
         highp float refractedElevation = max(0.001, direction.y + 0.018);
         highp vec3 value = exp(-extinction * airMass(refractedElevation));
@@ -95,52 +168,190 @@ fragment {
         return value * horizonVisibility;
     }
 
+    highp vec3 atmosphereRayleighCoefficients() {
+        return materialParams.atmosphereUds0.w > 0.5
+            ? max(vec3(0.0), materialParams.atmosphereUdsRayleighCoefficients)
+            : vec3(0.0058, 0.0135, 0.0331) * materialParams.atmosphere0.y;
+    }
+
+    highp vec3 atmosphereMieCoefficients() {
+        return materialParams.atmosphereUds0.w > 0.5
+            ? max(vec3(0.0), materialParams.atmosphereUdsMieCoefficients)
+            : vec3(0.0085) * materialParams.atmosphere0.z
+                * (0.45 + materialParams.atmosphere0.x * 0.22);
+    }
+
+    highp vec3 atmosphereAbsorptionCoefficients() {
+        return materialParams.atmosphereUds0.w > 0.5
+            ? max(vec3(0.0), materialParams.atmosphereUdsAbsorptionColor)
+                * max(0.0, materialParams.atmosphereUds0.z)
+            : vec3(0.0032, 0.0075, 0.0013) * materialParams.atmosphere1.x;
+    }
+
+    highp vec3 atmosphereExtinctionCoefficients() {
+        return max(vec3(1.0e-5),
+            atmosphereRayleighCoefficients()
+            + atmosphereMieCoefficients()
+            + atmosphereAbsorptionCoefficients());
+    }
+
+    highp vec3 cloudAerialTransmittance(
+            highp vec3 viewDirection, highp float cloudMeanDepthKm) {
+        if (materialParams.atmosphereUds0.w <= 0.5
+                || cloudMeanDepthKm <= 0.0) return vec3(1.0);
+        if (materialParams.atmosphereAerialLutControl.x > 0.5) {
+            highp float maxDepthKm = max(
+                materialParams.atmosphereAerialLutControl.y, 1.0e-4);
+            highp float depthUv = log(1.0 + clamp(
+                cloudMeanDepthKm, 0.0, maxDepthKm)) / log(1.0 + maxDepthKm);
+            highp float elevationUv = clamp((viewDirection.y
+                    - materialParams.atmosphereAerialLutControl.z)
+                / max(materialParams.atmosphereAerialLutControl.w
+                    - materialParams.atmosphereAerialLutControl.z, 1.0e-4),
+                0.0, 1.0);
+            return clamp(texture(materialParams_atmosphereAerialLut,
+                vec2(depthUv, elevationUv)).rgb, vec3(0.0), vec3(1.0));
+        }
+        // Epic SkyAtmosphere inherited defaults already used by analyticAtmosphere():
+        // 6371 km planet, Rayleigh 8 km, Mie 1.2 km and the 10/25/40 km absorption tent.
+        // Four midpoint observations integrate only the finite camera->Cloud segment. This is
+        // the Cloud-depth analogue of the vertical integrals above, not a density/horizon fade.
+        const highp float planetRadiusKm = 6371.0;
+        const highp float rayleighScaleHeightKm = 8.0;
+        const highp float mieScaleHeightKm = 1.2;
+        const highp float absorptionTipKm = 25.0;
+        const highp float absorptionHalfWidthKm = 15.0;
+        highp vec3 cameraMeters = (getUserWorldFromWorldMatrix()
+            * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp vec3 observerKm = vec3(
+            cameraMeters.x * 0.001,
+            planetRadiusKm + cameraMeters.y * 0.001,
+            cameraMeters.z * 0.001);
+        highp float stepKm = cloudMeanDepthKm * 0.25;
+        highp float rayleighColumnKm = 0.0;
+        highp float mieColumnKm = 0.0;
+        highp float absorptionColumnKm = 0.0;
+        for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++) {
+            highp float distanceKm = (float(sampleIndex) + 0.5) * stepKm;
+            highp vec3 samplePositionKm = observerKm + viewDirection * distanceKm;
+            highp float altitudeKm = max(length(samplePositionKm) - planetRadiusKm, 0.0);
+            rayleighColumnKm += exp(-altitudeKm / rayleighScaleHeightKm) * stepKm;
+            mieColumnKm += exp(-altitudeKm / mieScaleHeightKm) * stepKm;
+            absorptionColumnKm += max(0.0,
+                1.0 - abs(altitudeKm - absorptionTipKm) / absorptionHalfWidthKm) * stepKm;
+        }
+        highp vec3 opticalDepth =
+            atmosphereRayleighCoefficients() * rayleighColumnKm
+            + atmosphereMieCoefficients() * mieColumnKm
+            + atmosphereAbsorptionCoefficients() * absorptionColumnKm;
+        return exp(-max(opticalDepth, vec3(0.0)));
+    }
+
     highp vec3 analyticAtmosphere(highp vec3 viewDirection, highp vec3 lightDirection,
                                   out highp vec3 viewTransmittance,
                                   out highp vec3 sunTransmittance) {
-        highp float turbidity = materialParams.atmosphere0.x;
-        highp float rayleighScale = materialParams.atmosphere0.y;
-        highp float mieScale = materialParams.atmosphere0.z;
         highp float mieG = materialParams.atmosphere0.w;
-        highp float ozoneScale = materialParams.atmosphere1.x;
         highp float horizonHaze = materialParams.atmosphere1.y;
         highp float nightFloor = materialParams.atmosphere1.z;
         highp float horizonWarmth = materialParams.atmosphere1.w;
+        highp float udsAtmosphereControls = materialParams.atmosphereUds0.w;
+        if (udsAtmosphereControls > 0.5) {
+            mieG = materialParams.atmosphereUds0.y;
+        }
 
-        highp vec3 betaR = vec3(0.0058, 0.0135, 0.0331) * rayleighScale;
-        highp vec3 betaM = vec3(0.0085) * mieScale * (0.45 + turbidity * 0.22);
-        highp vec3 betaO = vec3(0.0032, 0.0075, 0.0013) * ozoneScale;
-        highp vec3 extinction = max(vec3(1.0e-5), betaR + betaM + betaO);
-        // The sky draw is a background, not height fog. Keep the optical path finite below the
-        // geometric horizon, then blend to a restrained lower-hemisphere fill. This avoids the
-        // near-black "sandwich" seen around the diagnostic landscape without tinting scene meshes.
+        highp vec3 betaR = atmosphereRayleighCoefficients();
+        highp vec3 betaM = atmosphereMieCoefficients();
+        highp vec3 betaO = atmosphereAbsorptionCoefficients();
+        highp vec3 extinction = atmosphereExtinctionCoefficients();
         highp float viewPath = airMass(max(0.012, viewDirection.y));
-        viewTransmittance = exp(-extinction * viewPath);
-        sunTransmittance = bodyTransmittance(lightDirection, extinction);
-
         highp float cosine = dot(viewDirection, lightDirection);
-        highp float rPhase = rayleighPhase(cosine);
-        highp float mPhase = hgPhase(cosine, mieG);
-        highp vec3 scattering = (betaR * rPhase + betaM * mPhase) / extinction;
+        highp float rPhase = udsAtmosphereControls > 0.5
+            ? atmosphereRayleighPhase(cosine) : rayleighPhase(cosine);
+        highp float mPhase = udsAtmosphereControls > 0.5
+            ? atmosphereMiePhase(cosine, mieG) : hgPhase(cosine, mieG);
+        // Do not bind UDS Sun_Highlight_Radius/Intensity or Shine_Intensity here. The verified
+        // Shading_Gradients -> Cloud_Layer DAG owns those values and applies the radius to a
+        // powered Cloud Shine field; it is not a SkyAtmosphere/Mie phase mask. The previous
+        // cross-owner adapter turned the 0.3 cloud-gradient radius into a broad screen-space
+        // white lobe. Until the independent cloud lighting/composite pass lands, the extracted
+        // cloud-highlight values remain staged and atmosphere uses only its own UDS Mie inputs.
         highp float twilight = smoothstep(-0.20, 0.070, lightDirection.y);
         highp float day = smoothstep(-0.070, 0.18, lightDirection.y);
-        highp vec3 incident = max(sunTransmittance, vec3(0.003 * twilight));
-        highp vec3 color = scattering * (1.0 - viewTransmittance) * incident * (2.1 + day * 1.4);
+        highp vec3 color;
+        if (udsAtmosphereControls > 0.5) {
+            // UDS leaves these fields inherited. Epic's UE component defaults are Rayleigh
+            // 8 km, Mie 1.2 km, and an absorption tent rising 10->25 km and falling 25->40 km
+            // (15 km vertical integral). The former SOLUM path collapsed all three distinct
+            // altitude distributions into one dimensionless air-mass value.
+            const highp float rayleighVerticalKm = 8.0;
+            const highp float mieVerticalKm = 1.2;
+            const highp float absorptionVerticalKm = 15.0;
+            highp float rayleighViewDepth = rayleighVerticalKm * viewPath;
+            highp float mieViewDepth = mieVerticalKm * viewPath;
+            highp float absorptionViewDepth = absorptionVerticalKm * viewPath;
+            highp vec3 viewOpticalDepth =
+                betaR * rayleighViewDepth
+                + betaM * mieViewDepth
+                + betaO * absorptionViewDepth;
+            viewTransmittance = exp(-viewOpticalDepth);
 
-        highp float horizon = safePow(1.0 - clamp(viewDirection.y, 0.0, 1.0), 4.0);
-        highp vec3 longPathColor = normalize(max(sunTransmittance, vec3(1.0e-5)));
-        color += longPathColor * horizon * horizonHaze * twilight * 0.16;
-        color *= mix(vec3(1.0), vec3(1.0 + horizonWarmth * 0.15, 1.0, 1.0 - horizonWarmth * 0.12),
-                     horizon * (1.0 - day));
+            highp float sunPath =
+                airMass(max(0.001, lightDirection.y + 0.018));
+            highp vec3 sunOpticalDepth =
+                betaR * (rayleighVerticalKm * sunPath)
+                + betaM * (mieVerticalKm * sunPath)
+                + betaO * (absorptionVerticalKm * sunPath);
+            sunTransmittance = exp(-sunOpticalDepth)
+                * smoothstep(-0.075, 0.012, lightDirection.y);
+
+            highp vec3 sourceIntegral =
+                betaR * (rPhase * rayleighViewDepth)
+                + betaM * (mPhase * mieViewDepth);
+            highp vec3 segmentAttenuation =
+                (vec3(1.0) - viewTransmittance)
+                    / max(viewOpticalDepth, vec3(1.0e-5));
+            highp vec3 incident =
+                max(sunTransmittance, vec3(0.003 * twilight));
+            color = sourceIntegral * segmentAttenuation * incident
+                * max(0.0, materialParams.atmosphereUds1.x);
+        } else {
+            viewTransmittance = exp(-extinction * viewPath);
+            sunTransmittance =
+                bodyTransmittance(lightDirection, extinction);
+            highp vec3 scattering =
+                (betaR * rPhase + betaM * mPhase) / extinction;
+            highp vec3 incident =
+                max(sunTransmittance, vec3(0.003 * twilight));
+            color = scattering * (1.0 - viewTransmittance) * incident
+                * (2.1 + day * 1.4);
+
+            highp float horizon =
+                safePow(1.0 - clamp(viewDirection.y, 0.0, 1.0), 4.0);
+            highp vec3 longPathColor =
+                normalize(max(sunTransmittance, vec3(1.0e-5)));
+            color += longPathColor * horizon * horizonHaze
+                * twilight * 0.16;
+            color *= mix(vec3(1.0),
+                vec3(1.0 + horizonWarmth * 0.15, 1.0,
+                    1.0 - horizonWarmth * 0.12),
+                horizon * (1.0 - day));
+        }
 
         highp float night = 1.0 - smoothstep(-0.22, 0.045, lightDirection.y);
         color += vec3(0.18, 0.27, 0.48) * nightFloor * night;
         highp vec3 lowerNight = vec3(0.0015, 0.0025, 0.0045)
             + vec3(0.065, 0.11, 0.20) * nightFloor;
-        highp vec3 lowerDay = mix(vec3(0.012, 0.017, 0.023),
-            max(color * 0.26, vec3(0.022, 0.030, 0.038)), day);
+        highp vec3 lowerDay = udsAtmosphereControls > 0.5
+            ? color
+            : mix(vec3(0.012, 0.017, 0.023),
+                max(color * 0.26, vec3(0.022, 0.030, 0.038)), day);
         highp vec3 lowerHemisphere = mix(lowerNight, lowerDay, day);
-        lowerHemisphere += longPathColor * horizonHaze * twilight * 0.008;
+        if (udsAtmosphereControls <= 0.5) {
+            highp vec3 longPathColor =
+                normalize(max(sunTransmittance, vec3(1.0e-5)));
+            lowerHemisphere +=
+                longPathColor * horizonHaze * twilight * 0.008;
+        }
         // Keep the horizon transition narrow. The old broad -0.16..0.025 blend occupied a large
         // part of a portrait frame and looked like opaque height fog over the diagnostic stage.
         highp float horizonBlend = smoothstep(-0.045, 0.018, viewDirection.y);
@@ -148,6 +359,9 @@ fragment {
     }
 
     highp vec3 applyAtmosphereArt(highp vec3 color, highp vec3 lightDirection) {
+        // Exact UDS colors/coefficient writers already own saturation and absorption. The
+        // legacy SOLUM art controls remain a labelled fallback, never a second exact multiplier.
+        if (materialParams.atmosphereUds0.w > 0.5) return color;
         highp float twilight = 1.0 - smoothstep(0.015, 0.36, abs(lightDirection.y));
         highp float gray = dot(color, vec3(0.2126, 0.7152, 0.0722));
         highp vec3 saturated = mix(vec3(gray), color, materialParams.atmosphereArt.x);
@@ -189,6 +403,17 @@ fragment {
             ? clamp(materialParams.sun0.z, 0.5, 8.0)
             : max(0.25, materialParams.sun0.z * (3.8 / 0.55));
         highp float disk = safePow(1.0 - relative, udsSoftness);
+#ifdef WATER_LAKE_SOLAR_AA
+        // Smooth the subpixel disk profile, not the opaque branch mask.
+        // The world angular radius and horizon visibility do not change.
+        highp float r=max(angularRadius,1.0e-7);
+        highp float width=clamp(.5*fwidth(angularDistance),1.0e-7,.45*r);
+        highp float lo=max(0.0,angularDistance-width),hi=angularDistance+width;
+        highp float p=udsSoftness+1.0;
+        highp float a=safePow(clamp(1.0-lo/r,0.0,1.0),p);
+        highp float b=safePow(clamp(1.0-hi/r,0.0,1.0),p);
+        disk=clamp((a-b)*r/(p*max(hi-lo,1.0e-7)),0.0,1.0);
+#endif
         // The UDS material also gates the result to the forward hemisphere. The analytic sky
         // performs the horizon test above; this guard prevents a back-facing numerical remnant.
         disk *= clamp(dot(viewDirection, lightDirection) * 100.0, 0.0, 1.0);
@@ -220,7 +445,7 @@ fragment {
 
     // Exact mobile translation of UDS Tiling_Stars_UVs:
     // WorldPosition-ActorPosition -> normalize -> +/-Z arccos radial projection,
-    // Stars_Tiling=3, radial scale=.35, mirrored top X, opposite Sun Angle rotation,
+    // Blueprint Stars_Tiling=2.5, radial scale=.35, mirrored top X, opposite Sun Angle rotation,
     // and the signed .01 * (Stars Speed * Time + Stars Phase) drift.
     // UE uses Z-up; this renderer maps that axis to Filament's Y-up direction.
     void udsTilingStarUvs(highp vec3 direction, out highp vec2 topUv, out highp vec2 bottomUv) {
@@ -229,48 +454,142 @@ fragment {
         highp vec2 radial = horizontal / horizontalLength;
         highp float topRadius = acos(clamp(direction.y, -1.0, 1.0)) * 0.35;
         highp float bottomRadius = acos(clamp(-direction.y, -1.0, 1.0)) * 0.35;
-        highp float rotation = materialParams.siderealRotation / 360.0;
-        highp float drift = (0.15 * materialParams.elapsedSeconds + 0.15) * 0.01;
-        topUv = rotateStarUv(vec2(-radial.x, radial.y) * topRadius * 3.0, rotation)
+        bool exact = materialParams.starExactValues > 0.5;
+        highp float tiling = exact ? materialParams.starUds0.x : 3.0;
+        highp float speed = exact ? materialParams.starUds0.y : 0.15;
+        highp float phase = exact ? materialParams.starUds0.z : 0.15;
+        highp float rotation = exact
+            ? materialParams.starUds0.w : materialParams.siderealRotation / 360.0;
+        highp float drift = (speed * materialParams.elapsedSeconds + phase) * 0.01;
+        topUv = rotateStarUv(vec2(-radial.x, radial.y) * topRadius * tiling, rotation)
             + vec2(0.0, drift);
-        bottomUv = rotateStarUv(radial * bottomRadius * 3.0, -rotation)
+        bottomUv = rotateStarUv(radial * bottomRadius * tiling, -rotation)
             - vec2(0.0, drift);
+    }
+
+    // Verified UDS non-real high-quality Stars DAG:
+    // stable low-frequency sample + positive high-frequency detail modulated by Stars_Noise.
+    // Filament derivative/mip selection remains an explicit adaptation of UE's quality switch.
+    highp vec3 udsTilingStarSample(highp vec2 uv) {
+        highp vec3 fine = texture(materialParams_tilingStars, uv).rgb;
+        highp vec3 coarse = textureLod(materialParams_tilingStars, uv, 5.0).rgb * 1.3;
+        highp vec3 stable = min(fine, coarse);
+        highp vec3 detail = clamp(fine - coarse, vec3(0.0), vec3(1.0));
+        highp float amount = clamp(materialParams.starUds1.z, 0.0, 1.0);
+        highp float twinkleFloor = max(1.0 - amount, 0.0);
+        highp float twinkleStrength = amount * 5.0;
+        highp float twinkleSpeed = clamp(materialParams.starUds1.w, 0.0, 2.0) / 40.0;
+        highp vec2 noiseUv = uv * 8.0
+            + vec2(materialParams.elapsedSeconds * twinkleSpeed, 0.0);
+        highp float noise = texture(materialParams_starsNoise, noiseUv).g;
+        return stable + detail * (noise * twinkleStrength + twinkleFloor);
     }
 
     highp vec3 analyticStars(highp vec3 viewDirection, highp vec3 lightDirection,
                              highp float cloudOpacity, highp float moonMask) {
         if (materialParams.stars1.w < 0.5 || materialParams.stars0.x <= 0.0
                 || materialParams.starTextureAvailable < 0.5) return vec3(0.0);
-        highp float night = 1.0 - smoothstep(-0.20, 0.070, lightDirection.y);
-        night *= night;
-        if (night <= 0.0) return vec3(0.0);
+        bool exact = materialParams.starExactValues > 0.5;
+        highp float legacyNight =
+            1.0 - smoothstep(-0.20, 0.070, lightDirection.y);
+        legacyNight *= legacyNight;
+        highp float night = exact
+            ? clamp(materialParams.udsNightFilter, 0.0, 1.0)
+            : legacyNight;
+        highp float timeResponse = exact
+            ? mix(clamp(materialParams.starUds1.y, 0.0, 5.0), 1.0, night)
+            : night;
+        if (timeResponse <= 0.0) return vec3(0.0);
 
         highp vec2 topUv;
         highp vec2 bottomUv;
         udsTilingStarUvs(viewDirection, topUv, bottomUv);
         highp float hemisphere = smoothstep(-0.015, 0.015, viewDirection.y);
-        highp vec3 source = mix(
-            texture(materialParams_tilingStars, bottomUv).rgb,
-            texture(materialParams_tilingStars, topUv).rgb,
-            hemisphere);
-        highp vec2 noiseUv = mix(bottomUv, topUv, hemisphere) * 2.0
-            + vec2(materialParams.elapsedSeconds * 0.025, 0.0);
-        highp float udsNoise = texture(materialParams_starsNoise, noiseUv).g;
-        highp float twinkle = mix(1.0, mix(0.72, 1.28, udsNoise),
-            clamp(materialParams.stars1.x, 0.0, 1.0));
-        highp float limitingMagnitude = mix(0.72, 1.24,
-            clamp(materialParams.stars0.z / 8.0, 0.0, 1.0));
-        highp vec3 stars = clamp(source * materialParams.starTint * materialParams.stars0.x
-            * materialParams.stars0.y * limitingMagnitude * twinkle, vec3(0.0), vec3(8.0));
+        highp vec3 source;
+        highp float brightness;
+        if (exact) {
+            source = mix(
+                udsTilingStarSample(bottomUv),
+                udsTilingStarSample(topUv),
+                hemisphere);
+            brightness = clamp(materialParams.starUds1.x, 0.0, 8.0) * 0.62;
+        } else {
+            source = mix(
+                texture(materialParams_tilingStars, bottomUv).rgb,
+                texture(materialParams_tilingStars, topUv).rgb,
+                hemisphere);
+            highp vec2 noiseUv = mix(bottomUv, topUv, hemisphere) * 2.0
+                + vec2(materialParams.elapsedSeconds * 0.025, 0.0);
+            highp float udsNoise = texture(materialParams_starsNoise, noiseUv).g;
+            highp float twinkle = mix(1.0, mix(0.72, 1.28, udsNoise),
+                clamp(materialParams.stars1.x, 0.0, 1.0));
+            highp float limitingMagnitude = mix(0.72, 1.24,
+                clamp(materialParams.stars0.z / 8.0, 0.0, 1.0));
+            brightness = materialParams.stars0.x * materialParams.stars0.y
+                * limitingMagnitude * twinkle;
+        }
+        highp vec3 stars = clamp(
+            source * materialParams.starTint * brightness, vec3(0.0), vec3(8.0));
         highp float skyHemisphere = smoothstep(0.005, 0.055, viewDirection.y);
         highp float cloudOcclusion = 1.0 - smoothstep(0.06, 0.92, cloudOpacity);
-        return stars * night * skyHemisphere * cloudOcclusion * (1.0 - moonMask);
+        return stars * timeResponse * skyHemisphere * cloudOcclusion * (1.0 - moonMask);
     }
 
     highp vec3 analyticMoon(highp vec3 viewDirection, highp vec3 moonDirection,
                             highp vec3 moonToSun, highp vec3 atmosphericTransmittance,
                             highp float cloudOpacity, out highp float moonMask) {
         moonMask = 0.0;
+        if (materialParams.moonExactValues > 0.5) {
+            if (materialParams.moon0.w < 0.5) return vec3(0.0);
+            // Exact UE mobile branch of UDS Material_Functions/Moon. CameraVectorWS is
+            // -viewDirection and the MPC Moon Vector is the directional-light ray, therefore
+            // the authored front-face test is dot(-moonDirection, -viewDirection).
+            highp vec3 moonRay = -moonDirection;
+            if (dot(moonRay, -viewDirection) <= 0.0) return vec3(0.0);
+            highp vec3 xAxis = materialParams.moonXAxis;
+            highp float xAxisLength = length(xAxis);
+            if (xAxisLength < 1.0e-6) return vec3(0.0);
+            xAxis /= xAxisLength;
+            highp float moonScale = max(materialParams.moonExact0.x, 1.0e-7);
+            // UE->Filament is a handedness-changing transform. M(crossUE(a,b)) equals
+            // -cross(M(a),M(b)); the authored Y division is also negative. The two signs
+            // cancel in this local UV expression.
+            highp vec2 local = vec2(
+                dot(xAxis, viewDirection),
+                dot(cross(xAxis, moonRay), viewDirection)) / moonScale;
+            highp vec2 uv = clamp(local + vec2(0.5), vec2(0.0), vec2(1.0));
+            highp vec4 albedo = texture(materialParams_moonAlbedo, uv);
+            highp vec3 phaseNormalRaw =
+                texture(materialParams_moonNormal, uv).xzy - vec3(0.5);
+            highp float phaseNormalLength = max(length(phaseNormalRaw), 1.0e-6);
+            highp vec3 phaseNormal = phaseNormalRaw / phaseNormalLength;
+            highp float phaseLight = clamp(
+                dot(phaseNormal, materialParams.moonPhaseVector)
+                    * materialParams.moonExact0.z,
+                0.0, 1.0);
+            highp float edge = clamp(
+                (1.0 - length(local) * 2.0) * 70.0, 0.0, 1.0);
+            moonMask = albedo.a * edge;
+            highp float phaseAndEarthlight = clamp(
+                phaseLight + materialParams.moonExact0.w, 0.0, 1.0);
+            highp vec3 exactColor = albedo.rgb * materialParams.moonTint
+                * materialParams.moonExact0.y * phaseAndEarthlight * moonMask;
+            // Verified UDS Moon graph: tangent length / Moon Glow Scale -> saturate ->
+            // one-minus -> square -> Moon Glow Intensity. This is one monotonic aureole, not
+            // the two unproven SOLUM radial lobes removed by the Moon runtime audit.
+            highp float glowScale = max(materialParams.moon1.z, 1.0e-7);
+            highp float tangentLength = length(viewDirection
+                - dot(viewDirection, moonDirection) * moonDirection);
+            highp float glowAlpha = 1.0
+                - clamp(tangentLength / glowScale, 0.0, 1.0);
+            glowAlpha *= glowAlpha;
+            highp vec3 exactGlow = materialParams.moonTint
+                * materialParams.moonExact0.y * glowAlpha * materialParams.moon1.y;
+            // Cloud composition is not part of the Moon function DAG. Until the exact UDS
+            // cloud writer/compositor checkpoint lands, retain the explicit Filament-adapted
+            // occlusion boundary and keep runtime status PARTIAL whenever clouds are enabled.
+            return (exactColor + exactGlow) * (1.0 - cloudOpacity * 0.96);
+        }
         if (materialParams.moon0.w < 0.5 || moonDirection.y < -0.08) return vec3(0.0);
         highp float angularRadius = materialParams.moon0.x;
         moonMask = angularDiskMask(viewDirection, moonDirection, angularRadius);
@@ -338,233 +657,55 @@ fragment {
         return (disk + glow) * (1.0 - cloudOpacity * 0.96);
     }
 
-    highp vec2 mirrorRepeat(highp vec2 uv) {
-        highp vec2 wrapped = mod(uv, 2.0);
-        return 1.0 - abs(wrapped - 1.0);
-    }
-
     highp vec3 analyticAurora(highp vec3 viewDirection, highp vec3 lightDirection) {
         if (materialParams.aurora0.x < 0.5 || materialParams.aurora1.w < 0.5
                 || viewDirection.y <= 0.0) return vec3(0.0);
-        highp float night = 1.0 - smoothstep(-0.22, -0.035, lightDirection.y);
-        if (night <= 0.0) return vec3(0.0);
-        highp float time = materialParams.elapsedSeconds;
-        highp float scale = materialParams.aurora0.z;
-        highp float azimuth = atan(viewDirection.z, viewDirection.x);
-        // Integer azimuth harmonics are periodic at -PI/+PI. Texture coordinates use the
-        // continuous XZ direction plane, so no equirectangular seam can enter the two UDS panners.
-        highp float waveA = sin(azimuth * 6.0 + time * materialParams.aurora0.w * 0.68);
-        highp float waveB = sin(azimuth * 11.0 - time * materialParams.aurora1.x * 0.46 + waveA);
-        highp vec2 directionPlane = viewDirection.xz * 0.5 + 0.5;
-        highp vec2 curtainPlane = directionPlane
-            + normalize(viewDirection.xz + vec2(1.0e-5)) * (waveA * 0.018 + waveB * 0.011);
-        highp vec2 uv1 = curtainPlane * vec2(scale * 0.88, scale * 0.72)
-            + vec2(time * materialParams.aurora0.w * 0.0062, waveB * 0.035);
-        highp vec2 uv2 = curtainPlane.yx * vec2(scale * 1.31, scale * 0.91)
-            + vec2(-time * materialParams.aurora0.w * 0.0047 + 0.23,
-                   time * materialParams.aurora1.x * 0.0031 + waveA * 0.026);
-        // UDS Aurora material evidence explicitly samples the ParticleClouds green channel twice
-        // and derives shape from one minus their absolute difference. This is the bounded mobile
-        // adaptation; the UE volume loop is deliberately not copied.
-        highp float sample1 = texture(materialParams_auroraShape, mirrorRepeat(uv1)).g;
-        highp float sample2 = texture(materialParams_auroraShape, mirrorRepeat(uv2)).g;
-        highp float shape = 1.0 - abs(sample1 - sample2);
-        shape = safePow(clamp(shape, 0.0, 1.0), materialParams.aurora1.y);
-        highp float lower = smoothstep(0.015, 0.10, viewDirection.y);
-        highp float upper = 1.0 - smoothstep(materialParams.aurora1.z, min(0.98, materialParams.aurora1.z + 0.34), viewDirection.y);
-        highp float curtain = shape * lower * upper;
-        highp float fineFold = 0.72 + 0.28
-            * sin(azimuth * 18.0 + sample1 * 19.0 + time * materialParams.aurora0.w * 0.7);
-        highp vec3 color = materialParams.auroraColor * curtain * fineFold
-            * materialParams.aurora0.y * night;
-        color += mix(materialParams.auroraColor, vec3(0.24, 0.42, 1.0), 0.46)
-            * safePow(curtain, 2.2) * materialParams.aurora0.y * 0.38 * night;
-        return max(color, vec3(0.0));
-    }
-
-    highp float raySphere(highp vec3 direction, highp float radius, highp float height) {
-        highp float shellRadius = radius + height;
-        highp float b = radius * direction.y;
-        highp float c = radius * radius - shellRadius * shellRadius;
-        highp float discriminant = b * b - c;
-        return discriminant < 0.0 ? -1.0 : -b + sqrt(discriminant);
-    }
-
-    // Mobile translation of the verified UDS Conservative_Density and
-    // Volumetric_Clouds_Extinction graphs. FormationVolume supplies the authored large masses;
-    // 3D_Cells_32 is sampled separately for erosion and high-frequency breakup.
-    highp float udsCloudDensity(highp vec3 localPosition, highp float normalizedHeight,
-                                highp float opticalThickness, highp float coverageScale,
-                                highp float cirrus, highp float quality) {
-        highp float time = materialParams.elapsedSeconds;
-        highp vec2 windDirection = vec2(cos(materialParams.cloud3.y),
-                                        sin(materialParams.cloud3.y));
-        // Current Base Clouds Scale = Formation Texture Scale * 1,200,000 cm * Volume Scale.
-        // Both CDO scales are 1, therefore one authored FormationVolume tile spans 12 km.
-        highp vec2 formationUv = localPosition.xz / 12.0;
-        formationUv += windDirection * time * materialParams.cloud1.w * 0.02;
-        // Conservative Density uses (Clouds B Time * Formation Change Speed) / 100.
-        highp float formationTime = time * materialParams.cloud2.x * 0.01;
-        highp vec3 formationRgb = texture(materialParams_cloudFormationVolume,
-            fract(vec3(formationUv, formationTime))).rgb;
-
-        // Get Cloud Coverage 0-3 and Current Volumetric Clouds Density, including the exact
-        // low-coverage correction used by the UDS Blueprint.
-        highp float coverage03 = clamp(materialParams.cloud0.x * coverageScale, 0.0, 1.0) * 3.0;
-        highp float lowCoverageCorrection = mix(0.2, 0.0,
-            clamp(coverage03 / 0.2, 0.0, 1.0));
-        highp float finalDensity = clamp((coverage03 - lowCoverageCorrection) * 1.15, -0.2, 3.0);
-        highp vec2 macroPhase = fract(formationUv / 1.3) * (2.0 * P63_PI);
-        finalDensity = clamp(finalDensity
-            + sin(macroPhase.x) * sin(macroPhase.y) * 0.16, -0.2, 3.0);
-        highp float coverageThreshold = safePow(1.0 - finalDensity / 6.5, 3.0) - 0.25;
-        highp float taperedCoverage = clamp(formationRgb.r - coverageThreshold, 0.0, 1.0)
-            / max(0.001, 1.0 - coverageThreshold);
-
-        highp float floorVariationBase = mix(0.1, 0.8,
-            clamp(finalDensity - 1.5, 0.0, 1.0));
-        highp float floorVariation = clamp(normalizedHeight
-            * (1.0 + formationRgb.b * formationRgb.b * floorVariationBase), 0.0, 1.0);
-        highp vec3 profile = texture(materialParams_cloudProfile,
-            vec2(clamp(finalDensity / 3.0, 0.0, 1.0), 1.0 - floorVariation)).rgb;
-        highp float conservativeShape = clamp(taperedCoverage - (1.0 - profile.r), 0.0, 1.0);
-
-        // Exact high sub-noise scale at the UDS defaults is 1.2 x 1.2 x .696 km.
-        // It receives the same world translation as FormationVolume, hence the tenfold UV pan.
-        highp vec2 erosionPan = windDirection * time * materialParams.cloud1.w * 0.2;
-        highp vec3 erosionUv = vec3(localPosition.x / 1.2 + erosionPan.x,
-            localPosition.z / 1.2 + erosionPan.y,
-            normalizedHeight * opticalThickness / 0.696);
-        highp vec3 erosionRgb = texture(materialParams_cloudErosionVolume, fract(erosionUv)).rgb;
-        // Exact UDS MPC defaults: Erosion Power=3, Minimum Erosion=0, Extinction Scale=10.
-        highp float erosion = safePow(erosionRgb.r, 3.0)
-            * materialParams.cloud1.z * max(profile.b, 0.0);
-        highp float shape = conservativeShape - erosion;
-
-        // Exact UDS custom-node structure: Result=.5, sample R-.55, strength*=.6, UVW*=2.
-        highp float highFrequency = 0.5;
-        highp float hfStrength = 1.0;
-        if (quality > 0.5) {
-            highFrequency += (texture(materialParams_cloudErosionVolume,
-                fract(erosionUv * 2.0 + erosionRgb)).r - 0.55) * hfStrength;
-            hfStrength *= 0.6;
+        highp float auroraTime = materialParams.elapsedSeconds * materialParams.aurora0.w
+            + materialParams.aurora1.y;
+        // UE uses Z-up and CameraVector.xy/abs(z). Filament is Y-up, so the traced coordinate
+        // adaptation is XZ/abs(Y). The source-default QualitySwitch branch is exactly .017;
+        // mapping UE quality levels to SOLUM remains an explicit open gate.
+        highp vec2 base = viewDirection.xz / max(abs(viewDirection.y), 0.0001)
+            * materialParams.aurora0.z;
+        highp vec2 scaled = base * 0.017000000923871994;
+        highp vec2 movement1 = auroraTime
+            * vec2(-0.013000000268220901,
+                   -0.009999999776482582 * materialParams.aurora1.x);
+        highp vec2 movement2 = auroraTime
+            * vec2(-0.019999999552965164,
+                    0.009999999776482582 * materialParams.aurora1.x);
+        // UE renders Volumetric_Aurora inside the volumetric-cloud raymarch, so its
+        // luminance is accumulated over many samples; the single mobile sample made the
+        // Aurora nearly invisible. Labelled adaptation: accumulate the exact mobile signal
+        // along the vertical sheet using the exact UDS Max Samples / Sample Step Size
+        // controls (defaults 14 / 0.025) that already persist and reach aurora2.
+        highp float auroraSamples = clamp(materialParams.aurora2.x, 4.0, 14.0);
+        highp float auroraStep = clamp(materialParams.aurora2.y, 0.005, 0.07);
+        highp float mobileSignal = 0.0;
+        for (int auroraIndex = 0; auroraIndex < 14; ++auroraIndex) {
+            if (float(auroraIndex) >= auroraSamples) break;
+            highp float sheet = 1.0 + float(auroraIndex) * auroraStep;
+            highp float sample1 = texture(materialParams_auroraShape,
+                scaled * sheet + movement1).g;
+            highp float sample2 = texture(materialParams_auroraShape,
+                scaled * sheet + movement2).g;
+            mobileSignal += safePow(sample1 * sample2, 2.0);
         }
-        if (quality > 1.5) {
-            highFrequency += (texture(materialParams_cloudErosionVolume,
-                fract(erosionUv * 4.0 + erosionRgb)).r - 0.55) * hfStrength;
-        }
-        shape += (highFrequency - 0.55)
-            * 0.2 * erosionRgb.b;
+        // UDS uses saturate(VertexColor.r*4). The device-domain SOLUM triangle has no matching
+        // vertex channel; normalized sky elevation is the documented approximation boundary.
+        highp float horizonProxy = saturate(viewDirection.y * 4.0);
 
-        // Softness is a bounded author control over the edge of the exact UDS density field;
-        // it does not generate or substitute cloud structure.
-        highp float edgeShape = mix(max(shape, 0.0),
-            smoothstep(0.0, 0.18, max(shape, 0.0)) * max(shape, 0.0),
-            materialParams.cloud0.z);
-        highp float extinction = edgeShape
-            * safePow(profile.g, 3.0) * 10.0 * materialParams.cloud0.y;
-        extinction *= mix(1.0, 0.52, cirrus);
-        return clamp(extinction, 0.0, 1.0);
-    }
-
-    highp vec4 cloudShellLayer(highp vec3 viewDirection, highp vec3 lightDirection,
-                               highp vec3 moonDirection,
-                               highp vec3 skyAmbient, highp vec3 sunTransmittance,
-                               highp float height, highp float coverageScale,
-                               highp float cirrus) {
-        highp float enabled = materialParams.cloud0.w;
-        if (enabled < 0.5 || materialParams.cloudTextureAvailable < 0.5
-            || materialParams.cloud0.x <= 0.0 || viewDirection.y < 0.0) return vec4(0.0);
-        highp float planetRadius = 6371.0;
-        highp float baseDistance = raySphere(viewDirection, planetRadius, height);
-        highp float topDistance = raySphere(viewDirection, planetRadius,
-            height + max(0.01, materialParams.cloud1.y * mix(1.0, 0.45, cirrus)));
-        if (baseDistance <= 0.0 || topDistance <= baseDistance) return vec4(0.0);
-        highp float shellDepth = topDistance - baseDistance;
-        highp float quality = materialParams.cloud2.w;
-        highp float opticalThickness = materialParams.cloud1.y * mix(1.0, 0.35, cirrus);
-        // True finite-shell volume integration. Quality tiers use 5/8/12 primary observations;
-        // every observation evaluates the exact UDS formation/profile extinction function.
-        highp float sampleCount = quality > 1.5 ? 12.0 : (quality > 0.5 ? 8.0 : 5.0);
-        highp float viewStep = shellDepth / sampleCount;
-        highp float opticalStep = min(viewStep, max(0.06, opticalThickness * 0.42));
-        highp vec3 planetCenter = vec3(0.0, planetRadius, 0.0);
-        highp float viewTransmittanceCloud = 1.0;
-        highp float integratedDensity = 0.0;
-        highp float lightDensity = 0.0;
-        for (int sampleIndex = 0; sampleIndex < 12; ++sampleIndex) {
-            if (float(sampleIndex) >= sampleCount) break;
-            highp float sampleDistance = baseDistance
-                + (float(sampleIndex) + 0.5) * viewStep;
-            highp vec3 localPosition = viewDirection * sampleDistance;
-            highp float normalizedHeight = clamp(
-                (length(planetCenter + localPosition) - planetRadius - height)
-                    / max(0.01, opticalThickness), 0.0, 1.0);
-            highp float sampleDensity = udsCloudDensity(localPosition, normalizedHeight,
-                opticalThickness, coverageScale, cirrus, quality);
-            integratedDensity += sampleDensity / sampleCount;
-            if (sampleDensity > 0.002) {
-                highp vec3 lightProbePosition = localPosition + lightDirection
-                    * max(0.35, opticalThickness * 0.28);
-                highp float lightProbeHeight = clamp(normalizedHeight
-                    + lightDirection.y * 0.18, 0.0, 1.0);
-                lightDensity += udsCloudDensity(lightProbePosition, lightProbeHeight,
-                    opticalThickness, coverageScale, cirrus, 0.0) / sampleCount;
-                viewTransmittanceCloud *= exp(-sampleDensity * opticalStep
-                    * (0.78 + opticalThickness * 0.34));
-            }
-            if (viewTransmittanceCloud < 0.012) break;
-        }
-        integratedDensity = clamp(max(integratedDensity,
-            (1.0 - viewTransmittanceCloud) * 0.42), 0.0, 1.0);
-        lightDensity = clamp(lightDensity, 0.0, 1.0);
-        highp float opacity = clamp(1.0 - viewTransmittanceCloud, 0.0, 0.985);
-
-        highp float cosine = dot(viewDirection, lightDirection);
-        highp float edgeDensity = safePow(1.0 - integratedDensity, 1.6);
-        highp float silver = hgPhase(cosine, 0.88) * materialParams.cloud2.y * edgeDensity * 0.42;
-        highp float beer = exp(-(integratedDensity + lightDensity * 0.72)
-            * (1.75 + opticalThickness * 1.25));
-        highp float sunStrength = 1.0 - exp(-max(0.0, materialParams.celestialLight.x) * 0.055);
-        highp float moonStrength = 1.0 - exp(-max(0.0, materialParams.celestialLight.y) * 4.5);
-        highp float darkestCore = mix(0.86, 0.64, materialParams.cloud3.z);
-        highp float coreDarkening = mix(0.96, darkestCore,
-            clamp(integratedDensity * (0.72 + opticalThickness * 0.18), 0.0, 1.0));
-        highp float powder = 1.0 - exp(-integratedDensity * 2.4);
-        highp float twilightColor = 1.0 - smoothstep(0.03, 0.32, abs(lightDirection.y));
-        highp vec3 sunsetChroma = normalize(max(sunTransmittance, vec3(1.0e-5)));
-        highp vec3 transmittedSun = mix(sunTransmittance,
-            sunsetChroma * (0.28 + twilightColor * 0.72), twilightColor * 0.72) * sunStrength
-            * (beer * 0.58 + silver * 0.92 + powder * coreDarkening * 0.16);
-        highp float moonCosine = dot(viewDirection, moonDirection);
-        highp float moonForward = min(1.0, hgPhase(moonCosine, 0.82) * edgeDensity
-            * materialParams.cloud2.y * 0.035);
-        highp vec3 moonLight = materialParams.moonTint * moonStrength
-            * (beer * 0.028 + moonForward * 0.12 + powder * coreDarkening * 0.012);
-        // Filament's analytic example keeps a minimum ambient term so dense shells do not become
-        // black holes. This bounded fill is still driven by sky, Sun/Moon and optical thickness;
-        // it is not cloud emissive and cannot glow independently at night.
-        highp float dayAmbient = smoothstep(-0.12, 0.10, lightDirection.y);
-        highp vec3 ambientFloor = mix(vec3(0.0010, 0.0017, 0.0032),
-            max(skyAmbient * 0.48, sunTransmittance * sunStrength * 0.050), dayAmbient);
-        ambientFloor += materialParams.moonTint * moonStrength * 0.0018;
-        highp vec3 ambient = max(skyAmbient * (0.48 + beer * 0.34) * coreDarkening,
-            ambientFloor * (0.66 + beer * 0.34));
-        highp vec3 lightning = vec3(0.62, 0.72, 1.0)
-            * materialParams.weather0.w * (0.18 + integratedDensity * 0.82);
-        highp vec3 precipitationTint = mix(vec3(1.0),
-            vec3(0.82, 0.88, 0.98), materialParams.weather0.x * 0.20
-                + materialParams.weather0.z * 0.16);
-        precipitationTint = mix(precipitationTint, vec3(0.92, 0.97, 1.0),
-            materialParams.weather0.y * 0.22);
-        highp vec3 lighting = (ambient + transmittedSun + moonLight) * precipitationTint + lightning;
-        // The LUT profile and Beer-Lambert integration already provide the cloud edge.
-        // A second fwidth-based opacity gate used here previously reduced valid UDS
-        // extinction by another two to three orders of magnitude on device.
-        // No artificial horizon fade: the spherical shell itself determines whether a sunset
-        // Sun/Moon ray crosses cloud. The below-horizon guard above still rejects ground rays.
-        highp vec3 color = lighting * materialParams.cloud2.z * materialParams.cloudArtTint;
-        return vec4(max(color, vec3(0.0)), clamp(opacity, 0.0, 0.96));
+        highp vec2 maskUv = base * 0.029999999329447746
+            + auroraTime * vec2(-0.05699999865889549, 0.029999999329447746);
+        highp vec4 maskAndVariation = texture(materialParams_auroraShape, maskUv);
+        highp float poweredMask = safePow(maskAndVariation.r, materialParams.aurora1.z);
+        highp float color12 = saturate(maskAndVariation.b * 2.0);
+        highp float color3 = saturate((maskAndVariation.b - 0.5) * 2.0);
+        highp vec3 auroraColor = mix(
+            materialParams.auroraColor1, materialParams.auroraColor2, color12);
+        auroraColor = mix(auroraColor, materialParams.auroraColor3, color3);
+        return max(auroraColor * mobileSignal * poweredMask * horizonProxy
+            * materialParams.aurora0.y, vec3(0.0));
     }
 
     void material(inout MaterialInputs material) {
@@ -579,61 +720,120 @@ fragment {
         highp vec3 color = analyticAtmosphere(viewDirection, lightDirection,
                                               viewTransmittance, sunTransmittance);
         color = applyAtmosphereArt(color, lightDirection);
+#ifdef WATER_LAKE_SOLAR_AA
+        // Lake sunset art, in scene-linear atmosphere radiance. Keep the
+        // same spectrum in the visible sky and the water's indirect capture.
+        // Clouds are composited separately; don't tint away their own RGB.
+        highp float lakeDusk = smoothstep(-0.15, -0.01, lightDirection.y)
+            * (1.0 - smoothstep(0.13, 0.34, lightDirection.y));
+        highp float lakeLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        color = mix(color, lakeLuma * vec3(1.07, 0.96, 1.03), 0.58 * lakeDusk)
+            * mix(1.0, 0.83, lakeDusk);
+#endif
+        color *= max(0.0, materialParams.udsNightFilteredBrightness);
 
-        highp float cloudType = materialParams.cloud3.x;
-        highp float cirrusSelected = step(1.5, cloudType) * (1.0 - step(2.5, cloudType));
-        highp vec4 baseCloud = vec4(0.0);
-        highp vec4 highCloud = vec4(0.0);
-        if (cirrusSelected < 0.5) {
-            baseCloud = cloudShellLayer(viewDirection, lightDirection, moonDirection, color,
-                sunTransmittance, materialParams.cloud1.x, 1.0, 0.0);
-        } else {
-            highCloud = cloudShellLayer(viewDirection, lightDirection, moonDirection, color,
-                sunTransmittance, materialParams.cloud1.x + 5.5, 0.62, 1.0);
+        // Live UDS 2D Dynamic Clouds layer (exact clouds_diverse 2048 payload, exact
+        // Sky Sphere writer 'clouds_basetex'). The proven Map_Cloud_Textures core is two
+        // independently panned samples multiplied; movement uses the extracted
+        // 2443162 cm (24.43 km) domain and the 0.7 Cloud_UVs tiling scale; day/night colors
+        // follow Light_and_Dark_Cloud_Colors (Light default white, dark base
+        // 0.375/0.427/0.5, Cloud Density default 2.0337). The dome projection and the tie to
+        // the shared wind/coverage controls are a labelled SOLUM adaptation. UDS Mode
+        // Derivatives make this path mutually exclusive with Volumetric Clouds; the current
+        // premium path selects Volumetric and fails the still-unmapped 2D mode writer closed.
+        // aurora2.z remains the payload availability gate.
+        highp vec4 diverseLayer = vec4(0.0);
+        if (materialParams.cloudRender0.x < 0.5 && materialParams.cloudModeDerivatives.x > 0.5
+                && materialParams.aurora2.z > 0.5 && viewDirection.y > 0.015
+                && materialParams.cloud0.x > 0.0) {
+            highp float layerAltitudeMeters = (materialParams.cloud1.x + 5.5) * 1000.0;
+            highp vec3 cameraMeters2d = (getUserWorldFromWorldMatrix()
+                * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            highp float planeT = (layerAltitudeMeters - cameraMeters2d.y)
+                / max(viewDirection.y, 0.015);
+            highp vec2 planeXz = cameraMeters2d.xz + viewDirection.xz * planeT;
+            highp vec2 windDir2d = vec2(cos(materialParams.cloud3.y),
+                                        sin(materialParams.cloud3.y));
+            highp vec2 pan = windDir2d * materialParams.elapsedSeconds
+                * materialParams.cloud1.w * 0.004;
+            highp vec2 uv2d = (planeXz / 24431.62) * 0.7;
+            highp float massesA = texture(materialParams_cloudDiverse,
+                fract(uv2d + pan)).r;
+            highp float massesB = texture(materialParams_cloudDiverse,
+                fract(uv2d * 0.5 - pan * 0.6 + vec2(0.37, 0.11))).r;
+            highp float masses = massesA * massesB;
+            highp float coverage2d = clamp(materialParams.cloud0.x, 0.0, 1.0);
+            highp float layerAlpha = clamp((masses - (0.62 - coverage2d * 0.5))
+                * 2.033700942993164, 0.0, 1.0);
+            layerAlpha *= smoothstep(0.015, 0.09, viewDirection.y) * 0.85;
+            highp float dayLight2d = smoothstep(-0.10, 0.12, lightDirection.y);
+            highp vec3 lightColor2d = sunTransmittance
+                * (0.35 + 0.65 * dayLight2d);
+            highp vec3 darkColor2d = vec3(0.375, 0.42708298563957214, 0.5)
+                * (color * 1.7 + sunTransmittance * 0.07);
+            highp float lightMix = clamp(0.35 + masses * 0.9
+                - massesB * 0.55, 0.0, 1.0);
+            highp vec3 layerColor = mix(darkColor2d, lightColor2d, lightMix);
+            diverseLayer = vec4(layerColor, layerAlpha);
         }
-        highp float cloudOpacity = 1.0 - (1.0 - baseCloud.a) * (1.0 - highCloud.a);
-        highp vec3 cloudColor = baseCloud.rgb;
-        if (highCloud.a > 0.001) cloudColor = mix(cloudColor, highCloud.rgb,
-            highCloud.a / max(0.001, baseCloud.a + highCloud.a));
 
-        // Bounded sky-only crepuscular scattering: forward atmospheric scattering is revealed by
-        // cloud transmittance and density edges. This is part of the analytic sky draw and is not
-        // a screen overlay or a claim of depth-aware terrain volumetrics.
-        if (materialParams.celestialLight.w > 0.001 && lightDirection.y > -0.02) {
-            highp float forward = hgPhase(dot(viewDirection, lightDirection), 0.94);
-            highp float cloudEdge = clamp(fwidth(cloudOpacity) * 22.0
-                + 3.2 * cloudOpacity * (1.0 - cloudOpacity), 0.0, 1.0);
-            highp float sunStrength = 1.0 - exp(-max(0.0, materialParams.celestialLight.x) * 0.055);
-            highp float cloudTransmittance = 1.0 - cloudOpacity * materialParams.cloud3.z;
-            color += materialParams.sunTint * sunTransmittance * sunStrength
-                * forward * (cloudTransmittance * 0.045 + cloudEdge * 0.095)
-                * materialParams.celestialLight.w;
+        // The dormant 2D UDS mode remains mutually exclusive with Volumetric Clouds.
+        if (diverseLayer.a > 0.001) {
+            color = mix(color, diverseLayer.rgb, diverseLayer.a);
         }
-        if (materialParams.celestialLight.w > 0.001 && moonDirection.y > -0.035) {
-            highp float moonForward = hgPhase(dot(viewDirection, moonDirection), 0.93);
-            highp float cloudEdge = clamp(fwidth(cloudOpacity) * 18.0
-                + 2.6 * cloudOpacity * (1.0 - cloudOpacity), 0.0, 1.0);
-            highp float moonStrength = 1.0
-                - exp(-max(0.0, materialParams.celestialLight.y) * 4.5);
-            highp float cloudTransmittance = 1.0 - cloudOpacity * materialParams.cloud3.z;
-            color += materialParams.moonTint * moonStrength * moonForward
-                * (cloudTransmittance * 0.010 + cloudEdge * 0.030)
-                * materialParams.celestialLight.w;
-        }
+        // Atmosphere-only background used for finite-distance Cloud aerial in-scattering. Do not
+        // pull Sun/Moon disks, stars or Aurora forward into the Cloud volume.
+        highp vec3 cloudAerialBackground = color;
 
-        highp float moonMask = angularDiskMask(viewDirection, moonDirection, materialParams.moon0.x)
+        // Celestials are first evaluated against the clear analytic background. The completed
+        // CloudFrame is composited once below and becomes their shared spatial occlusion owner.
+        // Dedicated flare and shaft consumers read the same resolved Cloud texture.
+        // CLOUD_V3_SHARED_TRANSMITTANCE_CONSUMED_BY_SEPARATE_DEPTH_AWARE_SHAFT_PASS.
+        // Exact UDS Moon light-shaft bloom still has no proven Filament post-process writer.
+        // Fail closed instead of drawing a second screen-space radial lobe behind the disk.
+        highp float celestialCloudOpacity = 0.0;
+        highp float moonMaskRadius = materialParams.moonExactValues > 0.5
+            ? materialParams.moonExact0.x * 0.5 : materialParams.moon0.x;
+        highp float moonMask = angularDiskMask(viewDirection, moonDirection, moonMaskRadius)
             * materialParams.moon0.w;
-        color += analyticStars(viewDirection, lightDirection, cloudOpacity, moonMask);
-        color += analyticAurora(viewDirection, lightDirection) * (1.0 - cloudOpacity * 0.92);
-        color += analyticSun(viewDirection, lightDirection, sunTransmittance, cloudOpacity);
+        color += analyticStars(viewDirection, lightDirection,
+            celestialCloudOpacity, moonMask);
+        color += analyticAurora(viewDirection, lightDirection)
+            * (1.0 - celestialCloudOpacity * 0.92);
+        color += analyticSun(viewDirection, lightDirection,
+            sunTransmittance, celestialCloudOpacity);
         highp float resolvedMoonMask;
         color += analyticMoon(viewDirection, moonDirection, moonToSun,
-            bodyTransmittance(moonDirection,
-                vec3(0.0058, 0.0135, 0.0331) * materialParams.atmosphere0.y
-                + vec3(0.0085) * materialParams.atmosphere0.z
-                + vec3(0.0032, 0.0075, 0.0013) * materialParams.atmosphere1.x),
-            cloudOpacity, resolvedMoonMask);
-        color = mix(color, cloudColor, cloudOpacity);
+            bodyTransmittance(
+                moonDirection, atmosphereExtinctionCoefficients()),
+            celestialCloudOpacity, resolvedMoonMask);
+
+        if (materialParams.cloudPresentationManaged > 0.5
+                && materialParams.cloudRender0.y > 0.5) {
+            bool worldDome = materialParams.cloudRender0.x > 0.5;
+            highp vec2 cloudUv = worldDome
+                ? vec2(fract(atan(viewDirection.x, -viewDirection.z) / 6.28318530718),
+                    sqrt(clamp((viewDirection.y + 0.06) / 1.06, 0.0, 1.0)))
+                : uvToRenderTargetUV(getNormalizedViewportCoord().xy);
+            highp vec4 cloudFrame = texture(
+                materialParams_cloudComposite, cloudUv);
+            highp vec4 cloudMetadata = texture(
+                materialParams_cloudMetadata, cloudUv);
+            highp float cloudOpacity = clamp(cloudFrame.a, 0.0, 1.0);
+            if (worldDome && viewDirection.y < -0.06) cloudOpacity = 0.0;
+            highp vec3 cloudViewTransmittance = cloudAerialTransmittance(
+                viewDirection, max(0.0, worldDome ? cloudMetadata.r : cloudMetadata.g));
+            // CloudFrame RGB is already front-to-back premultiplied radiance. Attenuate that
+            // finite-distance signal and replace the lost fraction with atmosphere-only
+            // in-scattering over the same occupied opacity before the normal over composite.
+            highp vec3 aerialCloud = (worldDome && viewDirection.y < -0.06
+                    ? vec3(0.0) : max(cloudFrame.rgb, vec3(0.0)))
+                    * cloudViewTransmittance
+                + cloudAerialBackground * cloudOpacity
+                    * (vec3(1.0) - cloudViewTransmittance);
+            color = aerialCloud
+                + color * (1.0 - cloudOpacity);
+        }
 
         // Exact UDS Current Sun Disk Color is intentionally HDR (hundreds at the CDO defaults).
         // Its finite, range-bounded CPU inputs must reach Filament tonemapping without the legacy

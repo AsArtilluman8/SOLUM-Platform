@@ -1,0 +1,187 @@
+// Exact UDS Lens_Flare_Element topology adapted to a dedicated Filament View rendered after
+// the main View's tonemapping. The overlay RGB is premultiplied additive energy and alpha stays
+// zero so View.BlendMode.TRANSLUCENT performs src + dst without replacing the main image.
+// Opaque visibility is sampled from the public-Filament scene alpha-mask owner at the exact
+// three UDS offsets. Its attached depth buffer performs the stage occlusion while rendering the
+// mask, but reverse-Z depth is not sampled again as a binary post gate. View.pick remains
+// debug-only and cannot gate production FX.
+// The source Flare Line branch is intentionally excluded until its referenced Engine material
+// function body is present in the verified source set.
+material {
+    name : SolumP63_10UdsSunLensFlare,
+    parameters : [
+        { type : float2, name : sunUv, precision : high },
+        { type : float, name : aspectScale, precision : high },
+        { type : float, name : flareFactor, precision : high },
+        { type : float3, name : flareColor, precision : high },
+        { type : float, name : scaleElements, precision : high },
+        { type : float, name : lensDistortion, precision : high },
+        { type : float, name : lowQuality, precision : high },
+        { type : float, name : cloudTransmittanceAvailable, precision : high },
+        { type : float, name : sceneVisibilityAvailable, precision : high },
+        { type : float4, name : element1ScalePosition, precision : high },
+        { type : float4, name : element2ScalePosition, precision : high },
+        { type : float4, name : element3ScalePosition, precision : high },
+        { type : float4, name : element4ScalePosition, precision : high },
+        { type : float4, name : element5ScalePosition, precision : high },
+        { type : float3, name : element1Color, precision : high },
+        { type : float3, name : element2Color, precision : high },
+        { type : float3, name : element3Color, precision : high },
+        { type : float3, name : element4Color, precision : high },
+        { type : float3, name : element5Color, precision : high },
+        { type : float, name : element1Distortion, precision : high },
+        { type : float, name : element2Distortion, precision : high },
+        { type : float, name : element3Distortion, precision : high },
+        { type : float, name : element4Distortion, precision : high },
+        { type : float, name : element5Distortion, precision : high },
+        { type : sampler2d, name : element1Texture },
+        { type : sampler2d, name : element2Texture },
+        { type : sampler2d, name : element3Texture },
+        { type : sampler2d, name : element4Texture },
+        { type : sampler2d, name : element5Texture },
+        { type : sampler2d, name : cloudComposite },
+        { type : sampler2d, name : sceneVisibility }
+    ],
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    shadingModel : unlit,
+    blending : add,
+    culling : none
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getPosition();
+        position.z = 0.0;
+        material.worldPosition = position;
+    }
+}
+
+fragment {
+    highp vec3 udsFlareElement(
+            highp vec2 screenUv,
+            highp vec4 scalePosition,
+            highp vec3 color,
+            highp float useDistortion,
+            sampler2D sourceTexture) {
+        highp vec2 elementPosition = mix(
+            vec2(1.0) - materialParams.sunUv,
+            materialParams.sunUv,
+            scalePosition.zw);
+        highp float radialDistance = distance(screenUv, vec2(0.5));
+        highp vec2 distortedUv = (screenUv - vec2(0.5))
+            * mix(1.0, radialDistance, materialParams.lensDistortion) + vec2(0.5);
+        highp vec2 selectedUv = mix(screenUv, distortedUv, step(0.5, useDistortion));
+        highp vec2 textureUv = (selectedUv - elementPosition)
+            * vec2(materialParams.aspectScale, 1.0)
+            * scalePosition.xy * materialParams.scaleElements + vec2(0.5);
+        return texture(sourceTexture, textureUv).rgb * color;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getNormalizedViewportCoord().xy;
+        highp vec3 primary = udsFlareElement(
+            uv, materialParams.element1ScalePosition, materialParams.element1Color,
+            materialParams.element1Distortion, materialParams_element1Texture);
+        highp vec3 combined = primary;
+        if (materialParams.lowQuality < 0.5) {
+            combined += udsFlareElement(
+                uv, materialParams.element2ScalePosition, materialParams.element2Color,
+                materialParams.element2Distortion, materialParams_element2Texture);
+            combined += udsFlareElement(
+                uv, materialParams.element3ScalePosition, materialParams.element3Color,
+                materialParams.element3Distortion, materialParams_element3Texture);
+            combined += udsFlareElement(
+                uv, materialParams.element4ScalePosition, materialParams.element4Color,
+                materialParams.element4Distortion, materialParams_element4Texture);
+            combined += udsFlareElement(
+                uv, materialParams.element5ScalePosition, materialParams.element5Color,
+                materialParams.element5Distortion, materialParams_element5Texture);
+        }
+
+        // Exact UDS edge mask: saturate((1 - abs(SunUV - .5) * 1.95) * 12), X * Y.
+        highp vec2 edge = clamp(
+            (vec2(1.0) - abs(materialParams.sunUv - vec2(0.5)) * 1.9500000476837158)
+                * 12.0,
+            vec2(0.0), vec2(1.0));
+        highp float cloudTransmittance = 1.0;
+        if (materialParams.cloudTransmittanceAvailable > 0.5) {
+            // The same versioned RGBA cloud buffer is used by the sky composite. Sampling the
+            // Sun neighbourhood here prevents the old global "coverage > 0" shutdown while
+            // still attenuating flare when an actual cloud occupies the Sun pixel.
+            // Use the same three exact UDS SceneDepth offsets and equal 1/3 visibility
+            // accumulation as the verified opaque-depth path. Y is inverted from UDS's
+            // top-left post-process convention to Filament's bottom-left UV convention.
+            highp float sample0 = 1.0 - texture(materialParams_cloudComposite,
+                uvToRenderTargetUV(clamp(materialParams.sunUv
+                    + vec2(0.0, 0.0044999998062849045),
+                    vec2(0.0), vec2(1.0)))).a;
+            highp float sample1 = 1.0 - texture(materialParams_cloudComposite,
+                uvToRenderTargetUV(clamp(materialParams.sunUv
+                    + vec2(0.003375000087544322, -0.0011249999515712261),
+                    vec2(0.0), vec2(1.0)))).a;
+            highp float sample2 = 1.0 - texture(materialParams_cloudComposite,
+                uvToRenderTargetUV(clamp(materialParams.sunUv
+                    + vec2(-0.003375000087544322, -0.0011249999515712261),
+                    vec2(0.0), vec2(1.0)))).a;
+            cloudTransmittance = clamp((sample0 + sample1 + sample2) / 3.0,
+                0.0, 1.0);
+        }
+        highp float sceneVisibility = 0.0;
+        if (materialParams.sceneVisibilityAvailable > 0.5) {
+            highp vec2 offset0 = vec2(0.0, 0.0044999998062849045);
+            highp vec2 offset1 =
+                vec2(0.003375000087544322, -0.0011249999515712261);
+            highp vec2 offset2 =
+                vec2(-0.003375000087544322, -0.0011249999515712261);
+            highp vec2 uv0 = clamp(materialParams.sunUv + offset0,
+                vec2(0.0), vec2(1.0));
+            highp vec2 uv1 = clamp(materialParams.sunUv + offset1,
+                vec2(0.0), vec2(1.0));
+            highp vec2 uv2 = clamp(materialParams.sunUv + offset2,
+                vec2(0.0), vec2(1.0));
+            // The RGBA visibility target is cleared to alpha zero and stage geometry writes
+            // opaque alpha. Its depth attachment already resolves which stage surface owns each
+            // mask pixel. Sampling reverse-Z depth a second time made the clear value a device-
+            // dependent binary gate and could erase every flare while CPU diagnostics stayed 1.
+            highp float blocked0 =
+                texture(materialParams_sceneVisibility,
+                    uvToRenderTargetUV(uv0)).a;
+            highp float blocked1 =
+                texture(materialParams_sceneVisibility,
+                    uvToRenderTargetUV(uv1)).a;
+            highp float blocked2 =
+                texture(materialParams_sceneVisibility,
+                    uvToRenderTargetUV(uv2)).a;
+            sceneVisibility = clamp(
+                ((1.0 - blocked0) + (1.0 - blocked1) + (1.0 - blocked2)) / 3.0,
+                0.0, 1.0);
+        }
+        highp vec3 result = combined * (edge.x * edge.y)
+            * materialParams.flareFactor * cloudTransmittance * sceneVisibility
+            * materialParams.flareColor;
+#ifdef WATER_LAKE_FLARE_BALANCED
+        // A clearer estimate of shared, partial sun coverage behind thin
+        // branches. Keep the source footprint small and use only current masks.
+        if (materialParams.sceneVisibilityAvailable>.5 && materialParams.cloudTransmittanceAvailable>.5) {
+            highp vec2 cell=1.0/vec2(textureSize(materialParams_sceneVisibility,0));
+            highp float clearSun=0.0;
+            for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+                highp vec2 q=uvToRenderTargetUV(clamp(materialParams.sunUv+vec2(float(x),float(y))*cell*1.15,0.0,1.0));
+                float skyClear=1.0-texture(materialParams_cloudComposite,q).a;
+                float branchClear=1.0-texture(materialParams_sceneVisibility,q).a;
+                clearSun+=skyClear*branchClear*float((2-abs(x))*(2-abs(y)));
+            }
+            // Artistic policy for this shot: optical ghosts stay in clear
+            // air, not painted across foreground opaque surfaces such as hull.
+            float opaque=texture(materialParams_sceneVisibility,uvToRenderTargetUV(uv)).a;
+            float clearForeground=1.0-smoothstep(.06,.44,opaque);
+            result=combined*(edge.x*edge.y)*materialParams.flareFactor
+                *clamp(clearSun/16.0,0.0,1.0)*clearForeground*materialParams.flareColor;
+        }
+#endif
+        material.baseColor = vec4(max(result, vec3(0.0)), 0.0);
+    }
+}

@@ -3,6 +3,16 @@ package com.solum.engine.environment.p63;
 /** Pure finite-value helpers shared by the analytic sky controller and renderer. */
 public final class SolumAnalyticSkyMaterial {
     public static final String ASSET_PATH = "env/p63/analytic_sky_mobile.filamat";
+    public static final String CLOUD_COMPOSITE_ASSET_PATH =
+        "env/p63/cloud_composite_mobile.filamat";
+    public static final String CLOUD_DENSITY_TRACE_ASSET_PATH =
+        "env/p63/cloud_density_trace_mobile.filamat";
+    public static final String CLOUD_CURRENT_CAMERA_DENSITY_ASSET_PATH =
+        "env/p63/cloud_current_camera_density_mobile.filamat";
+    public static final String CLOUD_RECONSTRUCT_ASSET_PATH =
+        "env/p63/cloud_temporal_resolve_mobile.filamat";
+    public static final String CLOUD_PRESENT_ASSET_PATH =
+        "env/p63/cloud_present_mobile.filamat";
     public static final float SUN_LUMINANCE_SAFETY_MAX_NITS = 1_000_000.0f;
     /** Project-exposure-calibrated Filament direct-light range; separate from visual nits. */
     public static final float SUN_LUX_SAFETY_MAX = 100.0f;
@@ -40,7 +50,7 @@ public final class SolumAnalyticSkyMaterial {
             rightX = 1.0f; rightY = 0.0f; rightZ = 0.0f; rightLength = 1.0f;
         }
         rightX /= rightLength; rightY /= rightLength; rightZ /= rightLength;
-        double angle = Math.toRadians(finite(phaseAngleDegrees, 0.0f, 180.0f, 68.4f));
+        double angle = Math.toRadians(finite(phaseAngleDegrees, 0.0f, 360.0f, 0.0f));
         float cosine = (float)Math.cos(angle);
         float sine = (float)Math.sin(angle);
         out[0] = -mx * cosine + rightX * sine;

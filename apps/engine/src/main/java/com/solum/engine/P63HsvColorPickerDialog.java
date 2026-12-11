@@ -175,6 +175,7 @@ public final class P63HsvColorPickerDialog extends Dialog {
     private static float clamp(float value, float min, float max) { return Math.max(min, Math.min(max, value)); }
 
     private static String displayName(String key) {
+        if ("hero_vfx".equals(key)) return "Hero VFX";
         if ("sun".equals(key)) return "Sun";
         if ("moon".equals(key)) return "Moon";
         if ("stars".equals(key)) return "Stars";

@@ -1,0 +1,89 @@
+// OPT-G5 production candidate: Vegetation Premium Mobile V1.
+//
+// Preserved from the exact Premium path:
+// - authored transforms and optional Character interaction;
+// - baseColorAoTexture.rgb and packed AO alpha;
+// - normalOpacityTexture.a, derivative-aware masked coverage and exact 0.3333 threshold;
+// - lit/two-sided surface, Roughness 0.5, Metallic 0.0 and existing shadow ownership.
+//
+// Bounded mobile adaptation:
+// - use Filament's geometric foliage normal instead of the authored per-fragment tangent normal
+//   plus per-instance normal rotation. Device evidence identified this combined term as the only
+//   reproducible material-cost direction. CURRENT remains the exact rollback until visual/GPU
+//   acceptance promotes this candidate.
+material {
+    name : SolumPremiumGrassMobileV1,
+    parameters : [
+        { type : sampler2d, name : transformTexture },
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalOpacityTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength },
+        { type : float, name : instanceBase }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : masked,
+    maskThreshold : 0.3333,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false
+}
+
+vertex {
+    ivec2 transformTexelCoord(int flatIndex) {
+        return ivec2(flatIndex & 1023, flatIndex >> 10);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        int instanceIndex = int(materialParams.instanceBase) + int(getInstanceIndex());
+        int transformBase = instanceIndex * 3;
+        highp vec4 row0 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase), 0);
+        highp vec4 row1 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 1), 0);
+        highp vec4 row2 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 2), 0);
+        highp vec4 local = getPosition();
+        highp vec3 userWorldPosition = vec3(
+            dot(row0, local), dot(row1, local), dot(row2, local));
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 delta = userWorldPosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            userWorldPosition += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+        material.worldPosition.xyz += userWorldPosition - local.xyz;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        highp vec4 normalOpacity = texture(materialParams_normalOpacityTexture, uv);
+        highp float opacity = normalOpacity.a;
+        material.baseColor = vec4(0.0, 0.0, 0.0, opacity);
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp float filteredAlpha =
+            (opacity - getMaskThreshold()) / max(fwidth(opacity), 1e-3) + 0.5;
+        if (filteredAlpha <= getMaskThreshold()) {
+            return;
+        }
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, uv);
+        prepareMaterial(material);
+        material.baseColor = vec4(baseColorAo.rgb, opacity);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+    }
+}

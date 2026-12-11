@@ -1,0 +1,34 @@
+// Exact active UDS Dust mobile-visible branch adapted to one pooled Filament draw.
+// UV0 selects the rounded 0..3 frame. Active Niagara renderer overrides bind exact Dust_Alpha
+// for Card and exact RainSnow_Sheet for Spot; vertex color B selects the source renderer.
+// Color R is the exact scalar ParticleColor.rgb and G is Blueprint-scaled ParticleColor.a after
+// the exact Niagara age-opacity envelope. Weather_Particle_DOF resolves to opacity 1 on the
+// verified mobile branch. UE DepthFade has no Filament public scene-depth input here and is
+// deliberately omitted as the documented partial adaptation; no replacement multiplier is used.
+material {
+    name : SolumUdsDust,
+    parameters : [
+        { type : sampler2d, name : dustCardSheet },
+        { type : sampler2d, name : dustSpotSheet },
+        { type : float3, name : ambientFogColor, precision : high }
+    ],
+    requires : [ uv0, color ],
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec4 particle = getColor();
+        highp float cardMask = texture(materialParams_dustCardSheet, getUV0()).g;
+        highp float spotMask = texture(materialParams_dustSpotSheet, getUV0()).g;
+        highp float opacity = mix(cardMask, spotMask, step(0.5, particle.b)) * particle.g;
+        highp vec3 emissive = materialParams.ambientFogColor * particle.r;
+        material.baseColor = vec4(emissive, clamp(opacity, 0.0, 1.0));
+    }
+}

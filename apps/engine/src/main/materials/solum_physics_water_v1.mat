@@ -1,0 +1,14 @@
+// Diagnostic flat fluid surface, NOT a wave/refraction/ocean renderer.
+material {
+    name : SolumPhysicsWaterV1,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    doubleSided : true
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.015,0.18,0.25,0.32);
+    }
+}

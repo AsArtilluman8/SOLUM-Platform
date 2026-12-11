@@ -1,0 +1,146 @@
+// Verified Grass with simple interaction 5.6 mobile adapter.
+//
+// Exact source-owned branches:
+// - masked/two-sided foliage;
+// - one shared blade mesh plus UE HISM transforms;
+// - PlayerLocation radial push with MI_ShortGrass strength/radius and UV masks.
+//
+// SimpleGrassWind remains fail-closed because its current evidence gate is incomplete.
+// The authored tangent normal is translated from UE/DirectX and uses a reconstructed tangent
+// frame from the exact mesh position, normal and UV contract.
+material {
+    name : SolumPremiumGrass,
+    parameters : [
+        { type : sampler2d, name : transformTexture },
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalOpacityTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength },
+        { type : float, name : instanceBase }
+    ],
+    variables : [
+        instanceRotation0,
+        instanceRotation1,
+        instanceRotation2
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : masked,
+    maskThreshold : 0.3333,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false
+}
+
+vertex {
+    ivec2 transformTexelCoord(int flatIndex) {
+        // Both verified transform contracts are exactly 1024 texels wide. Power-of-two addressing
+        // preserves the same coordinates without a textureSize query and integer divide/modulo.
+        return ivec2(flatIndex & 1023, flatIndex >> 10);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        int instanceIndex = int(materialParams.instanceBase) + int(getInstanceIndex());
+        int transformBase = instanceIndex * 3;
+        highp vec4 row0 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase), 0);
+        highp vec4 row1 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 1), 0);
+        highp vec4 row2 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 2), 0);
+        // The cooker proves every selected UE HISM linear basis is orthogonal with uniform
+        // scale. Pass the scale-free columns so the fragment normal can follow each authored
+        // instance rotation without an inverse matrix or an extra transform texture.
+        highp float instanceScale = max(
+            length(vec3(row0.x, row1.x, row2.x)), 0.00001);
+        material.instanceRotation0 = vec4(
+            row0.x, row1.x, row2.x, 0.0) / instanceScale;
+        material.instanceRotation1 = vec4(
+            row0.y, row1.y, row2.y, 0.0) / instanceScale;
+        material.instanceRotation2 = vec4(
+            row0.z, row1.z, row2.z, 0.0) / instanceScale;
+
+        highp vec4 local = getPosition();
+        highp vec3 userWorldPosition = vec3(
+            dot(row0, local),
+            dot(row1, local),
+            dot(row2, local));
+        // Material global 0 is the single typed gameplay bridge:
+        // xyz = Character capsule/actor position in renderer metres.
+        highp vec4 player = getMaterialGlobal0();
+        // `player.w` is one coherent draw-global gate. In editor/orbit mode the old path moved
+        // the actor to Y=-10000 and still evaluated length/normalize/sqrt for every Grass and
+        // Flower vertex, although the clamped falloff was exactly zero. Skip only that
+        // mathematically dead work; Play mode keeps the identical authored interaction DAG.
+        if (player.w > 0.0) {
+            highp vec3 delta = userWorldPosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+
+            // ueassettool flips V during glTF export. Therefore both source masks map to glTF V,
+            // producing the verified v^2.5 combined weight for MI_ShortGrass.
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            userWorldPosition += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+
+        // Filament's MaterialVertexInputs.worldPosition is camera-relative world space,
+        // while the cooked UE transform is expressed in API/user world metres.  Replacing
+        // worldPosition with the absolute value applies the camera origin a second time and
+        // makes the whole Meadow follow the camera as a floating ceiling.  The displacement
+        // between the desired user-world point and the original object-space point is
+        // translation-invariant, so add it to Filament's already shifted position.
+        material.worldPosition.xyz += userWorldPosition - local.xyz;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        // Runtime repacks without resampling: Normal.rgb + Opacity.r in alpha. Alpha is linear.
+        // This is the only surface lookup required by a masked depth variant.
+        highp vec4 normalOpacity = texture(materialParams_normalOpacityTexture, uv);
+        highp float opacity = normalOpacity.a;
+        material.baseColor = vec4(0.0, 0.0, 0.0, opacity);
+#if defined(VARIANT_DEPTH)
+        // Filament's canonical depth shader consumes only baseColor.a for applyAlphaMask().
+        return;
+#endif
+        // Filament v1.71.4 normally evaluates this masked reject only after the complete user
+        // material. Evaluate the same derivative-aware predicate first, so transparent card
+        // fragments do not pay for base color, tangent normal, instance rotation and AO. Return
+        // to Filament instead of discarding here: its canonical applyAlphaMask still executes for
+        // the whole quad, preserving the original derivative and alpha-to-coverage behavior.
+        highp float filteredAlpha =
+            (opacity - getMaskThreshold()) / max(fwidth(opacity), 1e-3) + 0.5;
+        if (filteredAlpha <= getMaskThreshold()) {
+            return;
+        }
+        // BaseColor.rgb keeps sRGB decode; AO.r is carried in the linear alpha channel.
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, uv);
+        highp vec3 tangentNormal = normalize(normalOpacity.rgb * 2.0 - 1.0);
+        highp mat3 localTangentFrame = getWorldTangentFrame();
+        highp mat3 instanceRotation = mat3(
+            variable_instanceRotation0.xyz,
+            variable_instanceRotation1.xyz,
+            variable_instanceRotation2.xyz);
+        highp vec3 rotatedWorldNormal = normalize(
+            instanceRotation * (localTangentFrame * tangentNormal));
+        // material.normal is tangent-space. Convert the authored instance-rotated result back
+        // through Filament's local frame; prepareMaterial then produces rotatedWorldNormal.
+        material.normal = normalize(
+            transpose(localTangentFrame) * rotatedWorldNormal);
+        prepareMaterial(material);
+        material.baseColor = vec4(baseColorAo.rgb, opacity);
+        material.ambientOcclusion = baseColorAo.a;
+        // MI_ShortGrass keeps M_Vegetation's exact Roughness 0.5. UE Specular uses spec.r,
+        // but its Filament reflectance mapping remains a separate fail-closed adapter gate.
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+    }
+}

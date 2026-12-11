@@ -1,0 +1,23 @@
+SOLUM projectile V2 mask family — 2026-09-20
+Original bitmap art generated with the built-in imagegen tool; no reference image supplied.
+Source: /root/.codex-plus10/generated_images/019f92ea-ba3c-7c61-9352-e63d64cee0ff/exec-c11ea9ed-c7cd-4e3e-b06d-7d22c56a9a63.png
+Actual source size: 1254x1254. Runtime: four separate 512x512 masks.
+Mechanical extraction: crop equal 627x627 quadrants, ffmpeg scale to512x512.
+No synthetic final video frames. These are textures sampled by actual Filament materials.
+Core/wake/hit: LINEAR_DATA, RED_OPACITY; black RGB is zero energy/coverage.
+Dust: LINEAR_DATA, DATA_MASK, existing soft-density shader (billboard approximation).
+Runtime size/hash validated by SolumVfxResourceCatalog. Not an Effekseer asset.
+
+PROMPT (built-in generation):
+Production game VFX grayscale MASK ATLAS, exactly 2 by 2 equal square cells,1024x1024 total.
+NOT a scene or poster. Pure black opaque background. Four independent white/gray detailed
+plasma density masks, centered in cells, exact black padding. TOP LEFT dense irregular plasma
+core, white interior with sculpted turbulent gray filaments, no ring/spiral/radial lines.
+TOP RIGHT horizontal flowing plasma wake, intertwined tendrils, broken edge and taper.
+BOTTOM LEFT powerful asymmetric impact cloud, billowing turbulent lobes, no star/circle/rays.
+BOTTOM RIGHT soft rolling aftermath dust with folded density and wispy asymmetric edges.
+Monochrome, full dynamic range/detail. AAA cinematic magic/plasma texture artistry.
+No text/grid/arrows/watermark/objects/checkerboard. Authored mask to animate/color in shader.
+
+Artistic density is not a physical fluid simulation, normal map, or measured volume.
+User visual acceptance and motion review are required independently of import/build success.

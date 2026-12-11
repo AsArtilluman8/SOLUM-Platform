@@ -11,5 +11,5 @@ public final class SolumEnvironmentAudioState {
     public float lowPassMix;
     public float thunderPendingSeconds = -1.0f;
     public String activeProfile = "calm";
-    public String provenance = "SOLUM_NATIVE procedural loops; optional P62B verified hit WAVs";
+    public String provenance = "UDS_VERIFIED packaged WAV; gapless-layer single-voice SOLUM adapter; UDW global/directional mixer and LPF not implemented";
 }

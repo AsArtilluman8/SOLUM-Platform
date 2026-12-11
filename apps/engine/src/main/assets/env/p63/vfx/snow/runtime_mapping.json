@@ -1,0 +1,20 @@
+{
+  "backendId": "SOLUM_FILAMENT_VFX_V1",
+  "execution": {
+    "atlasFrames": 4,
+    "draws": 1,
+    "entityPerParticle": false,
+    "maximumParticles": 2400,
+    "owner": "SolumVfxRuntime",
+    "presenter": "SolumFilamentVfxBackend",
+    "uploadRing": 3
+  },
+  "resourceManifest": {
+    "path": "env/p63/vfx/snow/resource_manifest.json",
+    "sha256": "a396c5eef1cc666ada450b76c52c3abd93c0366a37af9c3f0bd803f786d3633c"
+  },
+  "runtimeMappingId": "UDS_SNOW_MOBILE_FILAMENT_V1",
+  "schema": "solum.vfx.runtime_mapping/v1",
+  "schemaVersion": 1,
+  "systemId": "Snow"
+}

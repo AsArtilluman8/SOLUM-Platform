@@ -1,0 +1,19 @@
+material {
+    name : SOLUM_Coliseum_Editor_Overlay_V1,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : false,
+    doubleSided : true,
+    colorWrite : true,
+    parameters : [
+        { type : float4, name : overlayColor }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = materialParams.overlayColor;
+    }
+}

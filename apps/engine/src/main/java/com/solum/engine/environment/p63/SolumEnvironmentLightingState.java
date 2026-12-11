@@ -19,6 +19,7 @@ public final class SolumEnvironmentLightingState {
     public float sunExtendDawnDuskZ = 1.0f;
     public float moonElevationDegrees;
     public float moonAzimuthDegrees;
+    public float moonTimeCycleDegrees;
     public boolean sunAboveHorizon;
     public boolean moonAboveHorizon;
     public float sunLux;
@@ -26,10 +27,34 @@ public final class SolumEnvironmentLightingState {
     public float sunDiskBrightness;
     public float sunRadiusRadians;
     public float sunSoftness = SolumCelestialControlState.UDS_DEFAULT_SUN_SOFTNESS;
+    /** Exact UDS Sun_Highlight_Intensity curve value at the current sun height. */
+    public float sunHighlightIntensity = 50.0f;
+    /** Exact UDS Sun_Highlight_Radius curve value at the current sun height. */
+    public float sunHighlightRadius = 0.3f;
+    /** Exact UDS Shine_Intensity curve value at the current sun height. */
+    public float shineIntensity = 1.0f;
     public float sunHeight;
     public float sunDirectionalBalance = 1.0f;
     public float moonDiskBrightness;
-    public float moonPhase = 0.62f;
+    public float moonPhase = 1.0f;
+    public float moonLitPercent = 1.0f;
+    public float moonPhaseLightMultiplier = 1.0f;
+    public float moonScaleRadiansUds;
+    public float moonCombinedNightBrightness = 1.0f;
+    public float moonUnfilteredLightIntensity;
+    public float moonMaterialIntensity;
+    public float moonEffectiveIllumination;
+    public final float[] moonAlignmentUe = {0.0f, 0.0f, 0.0f};
+    public final float[] moonXAxisFilament = {1.0f, 0.0f, 0.0f};
+    public final float[] moonPhaseVectorUe = {0.0f, -1.0f, 0.0f};
+    public String moonTrajectorySource = "SOLUM_LEGACY_LUNAR_ORBIT";
+    public String moonTrajectoryStatus = "APPROXIMATION";
+    public String moonValuesSource = "SOLUM_LEGACY_MOON_VALUES";
+    public String moonValuesStatus = "NOT_EVALUATED";
+    public boolean moonCastsShadows = true;
+    public boolean moonLightingChannel0 = true;
+    public boolean moonLightingChannel1;
+    public boolean moonLightingChannel2;
     public float starVisibility;
     public float ambientIntensity;
     public float exposure = 1.0f;
@@ -41,4 +66,8 @@ public final class SolumEnvironmentLightingState {
     public String sunTrajectoryStatus = "APPROXIMATION";
     public String sunValuesSource = "SOLUM_LEGACY_SUN_VALUES";
     public String sunValuesStatus = "APPROXIMATION";
+    /** Selected atmosphere branch consumed by the exact UDS Sun evaluator. */
+    public String sunAtmosphereMode = "PENDING";
+    /** Selected atmosphere branch consumed by the exact UDS Moon evaluator. */
+    public String moonAtmosphereMode = "PENDING";
 }

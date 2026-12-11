@@ -1,0 +1,1811 @@
+{
+  "animationMovementTruth": {
+    "MM_Swim_E_idle": {
+      "clip": "MM_Swim_E_idle",
+      "keyedChannelCount": 267,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "Rifle_Equip": {
+      "clip": "Rifle_Equip",
+      "keyedChannelCount": 267,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r",
+        "weapon_r"
+      ]
+    },
+    "Rifle_Fire": {
+      "clip": "Rifle_Fire",
+      "keyedChannelCount": 267,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r",
+        "weapon_r"
+      ]
+    },
+    "Rifle_Idle_Hipfire": {
+      "clip": "Rifle_Idle_Hipfire",
+      "keyedChannelCount": 267,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r",
+        "weapon_r"
+      ]
+    },
+    "Rifle_Reload": {
+      "clip": "Rifle_Reload",
+      "keyedChannelCount": 267,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r",
+        "weapon_r"
+      ]
+    },
+    "SOLUM_Swim_Dive_V1": {
+      "clip": "SOLUM_Swim_Dive_V1",
+      "keyedChannelCount": 483,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "lowerarm_l",
+        "lowerarm_r",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "Sword_Attack_A": {
+      "clip": "Sword_Attack_A",
+      "keyedChannelCount": 483,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "Sword_Attack_B": {
+      "clip": "Sword_Attack_B",
+      "keyedChannelCount": 483,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "Sword_Attack_C": {
+      "clip": "Sword_Attack_C",
+      "keyedChannelCount": 483,
+      "minimumSemanticBones": 2,
+      "movingSemanticBones": [
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    }
+  },
+  "entries": [
+    {
+      "blockers": [],
+      "evidence": {
+        "semanticOwner": "Quinn locomotion/action graph"
+      },
+      "id": "UNARMED",
+      "normalPlayUi": true,
+      "status": "READY"
+    },
+    {
+      "blockers": [],
+      "evidence": {
+        "acceptance": "DEVICE_ACCEPTED_EXISTING_SWORD_BEHAVIOR",
+        "attacks": [
+          "Sword_Attack_A",
+          "Sword_Attack_B",
+          "Sword_Attack_C"
+        ],
+        "descriptor": "SolumWeaponDescriptor.currentSword",
+        "material": {
+          "boundTextureSlotCount": 0,
+          "materialCount": 1,
+          "materialIndices": [
+            3
+          ],
+          "primitiveCount": 1,
+          "rootNodePresent": true
+        }
+      },
+      "id": "SWORD",
+      "normalPlayUi": true,
+      "status": "READY"
+    },
+    {
+      "blockers": [
+        "ATTACK_ACTION_MISSING",
+        "DEVICE_MATERIAL_GRIP_ACCEPTANCE_PENDING"
+      ],
+      "evidence": {
+        "attackAnimations": [],
+        "material": {
+          "boundTextureSlotCount": 9,
+          "materialCount": 2,
+          "materialIndices": [
+            4,
+            5
+          ],
+          "primitiveCount": 2,
+          "rootNodePresent": true
+        },
+        "transform": {
+          "active": {
+            "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+            "parentBone": "hand_r",
+            "rotation": [
+              0.33905469360331403,
+              -0.06190815097635246,
+              0.9332534918498132,
+              0.10122853124679226
+            ],
+            "rotationMapping": "B*R*B^-1",
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "socketName": "axe_active",
+            "sourceLocationCmXyz": [
+              -7.765531840195073,
+              0.6122678097229406,
+              -11.720407354607724
+            ],
+            "sourceRotationPitchYawRollDegrees": [
+              10.614261847332276,
+              -39.13227427677675,
+              -171.40079362291954
+            ],
+            "translation": [
+              0.006122678097229406,
+              -0.11720407354607724,
+              0.07765531840195072
+            ]
+          },
+          "baseNode": "SOLUM_AXE_INHERITED_BASE",
+          "components": {
+            "blade": {
+              "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+              "object": "/Game/NEO_Gameplay/Public/Blueprints/WeaponsBlueprints/SMA_Axe.SMA_Axe_C.StaticMesh_GEN_VARIABLE",
+              "rotation": [
+                -0.7011058588365203,
+                8.659251335559026e-17,
+                8.659251335559026e-17,
+                0.713057202968391
+              ],
+              "rotationMapping": "B*R*B^-1",
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "sourceRelativeLocationCm": [
+                3.223413823549952,
+                94.22985922263054,
+                -28.09719312410659
+              ],
+              "sourceRelativeRotationPitchYawRollDegrees": [
+                269.0315893619119,
+                540.0,
+                540.0
+              ],
+              "sourceRelativeScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "translation": [
+                0.9422985922263054,
+                -0.2809719312410659,
+                -0.03223413823549952
+              ]
+            },
+            "handle": {
+              "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+              "object": "/Game/NEO_Gameplay/Public/Blueprints/WeaponsBlueprints/SMA_Axe.SMA_Axe_C.StaticMesh1_GEN_VARIABLE",
+              "rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "rotationMapping": "B*R*B^-1",
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "sourceRelativeLocationCm": [
+                2.81936499585975e-08,
+                -2.980816835129921e-07,
+                2.728443277398182
+              ],
+              "sourceRelativeRotationPitchYawRollDegrees": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "sourceRelativeScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "translation": [
+                -2.9808168351299212e-09,
+                0.02728443277398182,
+                -2.8193649958597504e-10
+              ]
+            },
+            "hierarchy": {
+              "bladeNode": "/Game/NEO_Gameplay/Public/Blueprints/WeaponsBlueprints/SMA_Axe.SMA_Axe_C.SimpleConstructionScript_0.SCS_Node_1",
+              "handleNode": "/Game/NEO_Gameplay/Public/Blueprints/WeaponsBlueprints/SMA_Axe.SMA_Axe_C.SimpleConstructionScript_0.SCS_Node_2",
+              "sourceOrder": [
+                "StaticMeshComponent0",
+                "blade",
+                "handle"
+              ],
+              "status": "VERIFIED_EXACT_ULS_SCS_PARENT_CHAIN"
+            },
+            "inheritedBaseScale": [
+              0.4,
+              0.4,
+              0.4
+            ]
+          },
+          "inactive": {
+            "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+            "parentBone": "spine_05",
+            "rotation": [
+              -0.47816917417172966,
+              0.364679103974246,
+              -0.7195346981704601,
+              0.3473229190900191
+            ],
+            "rotationMapping": "B*R*B^-1",
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "socketName": "axe_inactive",
+            "sourceLocationCmXyz": [
+              -0.751079,
+              -12.430171,
+              -2.735171
+            ],
+            "sourceRotationPitchYawRollDegrees": [
+              11.10691,
+              -73.619857,
+              120.142847
+            ],
+            "translation": [
+              -0.12430171,
+              -0.027351709999999998,
+              0.007510790000000001
+            ]
+          },
+          "initialState": "INACTIVE",
+          "materialStatus": "VERIFIED_SOURCE_MATERIAL_ADAPTATION_DEBUG_CANDIDATE",
+          "partNodes": [
+            "SOLUM_AXE_HANDLE",
+            "SOLUM_AXE_BLADE"
+          ],
+          "rootNode": "SOLUM_AXE_ROOT",
+          "runtimeStatus": "PARTIAL_DEBUG_ONLY_ATTACK_BLOCKED_DEVICE_MATERIAL_PENDING"
+        }
+      },
+      "id": "AXE",
+      "normalPlayUi": false,
+      "status": "PARTIAL_DEBUG_ONLY"
+    },
+    {
+      "blockers": [
+        "DEVICE_FIRE_RELOAD_ACCEPTANCE_PENDING",
+        "DEVICE_SECONDARY_HAND_CONTACT_ACCEPTANCE_PENDING",
+        "DEVICE_MATERIAL_GRIP_ACCEPTANCE_PENDING"
+      ],
+      "evidence": {
+        "material": {
+          "boundTextureSlotCount": 4,
+          "materialCount": 1,
+          "materialIndices": [
+            6
+          ],
+          "primitiveCount": 1,
+          "rootNodePresent": true
+        },
+        "rifleAnimations": [
+          "Rifle_Equip",
+          "Rifle_Fire",
+          "Rifle_Idle_Hipfire",
+          "Rifle_Reload"
+        ],
+        "transform": {
+          "active": {
+            "attachRules": {
+              "location": "SnapToTarget",
+              "rotation": "SnapToTarget",
+              "scale": "KeepRelative"
+            },
+            "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+            "parentBone": "weapon_r",
+            "rotation": [
+              -0.012340714939826924,
+              0.7069990853988242,
+              -0.012340714939826922,
+              0.7069990853988243
+            ],
+            "rotationMapping": "B*R*B^-1",
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "sourceFunction": "SkeletalMeshComponent.K2_SetRelativeLocationAndRotation",
+            "sourceLocationCmXyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "sourceRotationPitchYawRollDegrees": [
+              0.0,
+              -90.0,
+              2.0
+            ],
+            "status": "VERIFIED_EXACT_ULS_POST_ATTACH_RELATIVE_TRANSFORM",
+            "translation": [
+              0.0,
+              0.0,
+              -0.0
+            ]
+          },
+          "bonePrefix": "SOLUM_RIFLE_BONE_",
+          "inactive": {
+            "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+            "parentBone": "spine_05",
+            "rotation": [
+              0.0,
+              -0.7747256425397402,
+              0.0,
+              0.6322975397638256
+            ],
+            "rotationMapping": "B*R*B^-1",
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "socketName": "rifle_inactive",
+            "sourceLocationCmXyz": [
+              5.963421668995078,
+              -12.815054466795235,
+              2.0415613644075847e-13
+            ],
+            "sourceRotationPitchYawRollDegrees": [
+              0.0,
+              101.56033,
+              -0.0
+            ],
+            "translation": [
+              -0.12815054466795237,
+              2.041561364407585e-15,
+              -0.05963421668995078
+            ]
+          },
+          "initialState": "INACTIVE",
+          "materialStatus": "VERIFIED_SOURCE_MATERIAL_ADAPTATION_DEBUG_CANDIDATE",
+          "renderableNode": "SOLUM_RIFLE_SKINNED",
+          "rootNode": "SOLUM_RIFLE_ROOT",
+          "runtimeStatus": "EXACT_FIRE_RELOAD_RUNTIME_QA_SECONDARY_IK_DEVICE_PENDING",
+          "skinJointCount": 8
+        }
+      },
+      "id": "RIFLE",
+      "normalPlayUi": false,
+      "status": "PARTIAL_DEBUG_ONLY"
+    },
+    {
+      "blockers": [
+        "DEVICE_MATERIAL_MOVEMENT_ACCEPTANCE_PENDING"
+      ],
+      "evidence": {
+        "material": {
+          "boundTextureSlotCount": 17,
+          "materialCount": 5,
+          "materialIndices": [
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "primitiveCount": 5,
+          "rootNodePresent": true
+        },
+        "runtime": {
+          "boundTextureSlotCount": 17,
+          "componentNode": "SOLUM_SPORTSCAR_MESH_COMPONENT",
+          "materialSlots": [
+            "SOLUM_ULS_SPORTSCAR_CHASSIS_PBR",
+            "SOLUM_ULS_SPORTSCAR_GLASS_PBR",
+            "SOLUM_ULS_SPORTSCAR_BODY_PBR",
+            "SOLUM_ULS_SPORTSCAR_WHEEL_PBR",
+            "SOLUM_ULS_SPORTSCAR_TIRE_PBR"
+          ],
+          "materialStatus": "VERIFIED_MAJOR_UE_GRAPH_CHANNELS_FILAMENT_PBR_BOUND",
+          "renderableNode": "SOLUM_SPORTSCAR_SKINNED",
+          "riderAnimation": "Car_Rider",
+          "rootBoneNode": "SOLUM_SPORTSCAR_BONE_Root",
+          "rootNode": "SOLUM_SPORTSCAR_ROOT",
+          "runtimeStatus": "EXACT_CONTENT_MOBILE_PBR_SOLUM_TERRAIN_VEHICLE_ADAPTER_HOST_PENDING",
+          "scale": [
+            1.1,
+            1.1,
+            1.1
+          ],
+          "skinJointCount": 27,
+          "spawn": {
+            "heightOwner": "exact Meadow SHT1 minus scaled verified mesh minimum Y",
+            "positionMeters": [
+              -26.0,
+              2.2741234,
+              -17.0
+            ]
+          },
+          "wheelBoneNodes": {
+            "Phys_Wheel_BL": "SOLUM_SPORTSCAR_BONE_Phys_Wheel_BL",
+            "Phys_Wheel_BR": "SOLUM_SPORTSCAR_BONE_Phys_Wheel_BR",
+            "Phys_Wheel_FL": "SOLUM_SPORTSCAR_BONE_Phys_Wheel_FL",
+            "Phys_Wheel_FR": "SOLUM_SPORTSCAR_BONE_Phys_Wheel_FR"
+          }
+        }
+      },
+      "id": "SPORTSCAR",
+      "normalPlayUi": false,
+      "status": "PARTIAL_DEBUG_ONLY"
+    },
+    {
+      "blockers": [
+        "DEVICE_MOVEMENT_ACCEPTANCE_PENDING",
+        "DEVICE_CAMERA_ACCEPTANCE_PENDING"
+      ],
+      "evidence": {
+        "runtime": {
+          "animationNames": [
+            "Deer_Idle",
+            "Deer_Walk",
+            "Deer_Jog",
+            "Deer_Sprint",
+            "Deer_Jump",
+            "Deer_JumpApex"
+          ],
+          "bonePrefix": "SOLUM_DEER_BONE_",
+          "capsule": {
+            "halfHeightMeters": 0.9150214386,
+            "radiusMeters": 0.35,
+            "source": "BP_CHAR_Deer.CollisionCylinder"
+          },
+          "componentNode": "SOLUM_DEER_MESH_COMPONENT",
+          "meshComponentTransform": {
+            "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+            "rotation": [
+              0.0,
+              0.7071067811865476,
+              0.0,
+              0.7071067811865475
+            ],
+            "rotationMapping": "B*R*B^-1",
+            "scale": [
+              1.1,
+              1.1,
+              1.1
+            ],
+            "sourceRelativeLocationCm": [
+              -46.55050104030418,
+              6.806913829165454e-13,
+              -95.0
+            ],
+            "sourceRelativeRotationPitchYawRollDegrees": [
+              0.0,
+              270.0,
+              -0.0
+            ],
+            "sourceRelativeScale": [
+              1.1,
+              1.1,
+              1.1
+            ],
+            "translation": [
+              6.806913829165454e-15,
+              -0.9500000000000001,
+              0.46550501040304176
+            ]
+          },
+          "movement": {
+            "accelerationMetersPerSecondSquared": 6.0,
+            "brakingMetersPerSecondSquared": 20.0,
+            "jogForwardMetersPerSecond": 11.0,
+            "sprintForwardMetersPerSecond": 16.0,
+            "walkForwardMetersPerSecond": 3.0
+          },
+          "renderableNode": "SOLUM_DEER_SKINNED",
+          "riderAnimationNames": [
+            "Rider_Idle",
+            "Rider_Walk",
+            "Rider_Jog",
+            "Rider_Jump",
+            "Rider_JumpLoop"
+          ],
+          "rootNode": "SOLUM_DEER_MOUNT_ROOT",
+          "runtimeStatus": "VERIFIED_RIDER_GROUND_AIR_ANDROID_BINDING_HOST_DEVICE_PENDING",
+          "skinJointCount": 45,
+          "sockets": {
+            "enterLeft": {
+              "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+              "parentBone": "root",
+              "rotation": [
+                0.49497175063705495,
+                -0.49866805079630533,
+                0.5012814156797741,
+                0.5050248345184462
+              ],
+              "rotationMapping": "B*R*B^-1",
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "socketName": "EnterRideSlotL",
+              "sourceLocationCmXyz": [
+                48.61165766475029,
+                -79.01900478549013,
+                35.32536128468204
+              ],
+              "sourceRotationPitchYawRollDegrees": [
+                89.15833255864298,
+                30.42676644322191,
+                -59.57053378248727
+              ],
+              "translation": [
+                -0.7901900478549013,
+                0.3532536128468204,
+                -0.4861165766475029
+              ]
+            },
+            "enterRight": {
+              "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+              "parentBone": "root",
+              "rotation": [
+                0.509686289937723,
+                -0.48977286466927233,
+                0.5100354701212564,
+                0.49010840239824827
+              ],
+              "rotationMapping": "B*R*B^-1",
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "socketName": "EnterRideSlotR",
+              "sourceLocationCmXyz": [
+                -51.200768743124335,
+                -74.96692012550102,
+                43.030181242675305
+              ],
+              "sourceRotationPitchYawRollDegrees": [
+                87.7168197354001,
+                -89.01499315220563,
+                -179.01577496245267
+              ],
+              "translation": [
+                -0.7496692012550102,
+                0.430301812426753,
+                0.5120076874312434
+              ]
+            },
+            "rider": {
+              "coordinateMapping": "SOLUM=(UE_Y,UE_Z,-UE_X)*0.01",
+              "parentBone": "spine_3",
+              "rotation": [
+                0.6856661903088316,
+                -0.0077912406595949035,
+                0.727827434112007,
+                0.00827031984204149
+              ],
+              "rotationMapping": "B*R*B^-1",
+              "scale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "socketName": "SlotControl",
+              "sourceLocationCmXyz": [
+                2.512561182716434,
+                -6.129512893157531,
+                -13.129189745838866
+              ],
+              "sourceRotationPitchYawRollDegrees": [
+                1.2997352952991323,
+                -86.58213167502745,
+                -179.92238142482572
+              ],
+              "translation": [
+                -0.061295128931575314,
+                -0.13129189745838868,
+                -0.02512561182716434
+              ]
+            }
+          },
+          "spawn": {
+            "heightOwner": "exact Meadow SHT1 + exact deer capsule half height",
+            "initialTerrainAlignedCenterMeters": [
+              -5.544709291074177,
+              3.059512298284959,
+              -11.191910003051905
+            ],
+            "mappedHorizontalDeltaMeters": [
+              -5.544709291074177,
+              -11.191910003051905
+            ],
+            "sourceDeerCapsuleLocationCm": [
+              1069.3814830179983,
+              4300.43379023865,
+              89.53271177125306
+            ],
+            "sourceDeltaCm": [
+              1119.1910003051905,
+              -554.4709291074178,
+              1.886237560482087
+            ],
+            "sourceHumanCapsuleLocationCm": [
+              -49.80951728719219,
+              4854.904719346067,
+              87.64647421077098
+            ]
+          }
+        }
+      },
+      "id": "DEER",
+      "normalPlayUi": false,
+      "status": "PARTIAL_DEBUG_ONLY"
+    },
+    {
+      "blockers": [
+        "DEVICE_SWIM_PRESENTATION_ACCEPTANCE_PENDING"
+      ],
+      "evidence": {
+        "animations": [
+          "MM_Swim_E_idle",
+          "SOLUM_Swim_Dive_V1",
+          "SOLUM_Swim_Surface_V1"
+        ],
+        "runtime": {
+          "morphTargetCount": 4,
+          "nodeIndex": 263,
+          "nodeName": "SOLUM_CharacterWater_Surface",
+          "profile": {
+            "baseSurfaceY": 5.4315625,
+            "bounds": {
+              "maxX": -7.0,
+              "maxZ": -9.0,
+              "minX": -23.0,
+              "minZ": -25.0
+            },
+            "id": "meadow_basin_v1",
+            "presentation": {
+              "alphaMode": "BLEND",
+              "deepLinearRgb": [
+                0.025,
+                0.11,
+                0.16
+              ],
+              "deepOpacity": 0.48,
+              "depthTest": true,
+              "depthTintRangeMeters": 3.0,
+              "depthWrite": false,
+              "doubleSided": false,
+              "gltfMaterial": "SOLUM_CharacterWater_PBR",
+              "gridSegments": 24,
+              "metallicFactor": 0.0,
+              "morphTargetCount": 4,
+              "policy": "SINGLE_SIDED_BLEND_DEPTH_TEST_NO_DEPTH_WRITE_RETAINS_AT_LEAST_52_PERCENT_CHARACTER_SIGNAL",
+              "roughnessFactor": 0.14,
+              "shallowLinearRgb": [
+                0.055,
+                0.24,
+                0.29
+              ],
+              "shallowOpacity": 0.26,
+              "transparentSortPolicy": "TRANSPARENT_AFTER_OPAQUE"
+            },
+            "runtime": {
+              "animationCoverage": "EXACT_MM_SWIM_E_IDLE_SURFACE_PLUS_AUTHORED_DIVE_FALLBACK",
+              "diveAdmissionMinimumDepthMeters": 2.0,
+              "surfaceAdmissionMinimumDepthMeters": 1.0,
+              "surfaceLock": true,
+              "testRoute": {
+                "deepTestPoint": [
+                  -23.0,
+                  -9.0
+                ],
+                "policy": "walk from any dry boundary into the deterministic basin, then move toward deepTestPoint"
+              },
+              "visibleSurfaceRequiredBeforeRegistry": true
+            },
+            "schema": "solum.character.water_surface/v1",
+            "source": {
+              "heightfieldPath": "private_premium/meadow/meadow_heightfield.sht",
+              "heightfieldSha256": "c0bc4e6319f0722378913e5cc683d0ba12dae347441051d9794f9db837d3e574",
+              "placementAndVisualValues": "SOLUM_AUTHORED_MINIMAL_MOBILE_V1_NOT_UE_EXACT",
+              "semantics": "ULS_WATERTESTINGMAP_PLUS_UE_WATER_RUNTIME_DONOR",
+              "ulsWaterBodyLakeDump": "_work/universal_locomotion_20260811/l4_truth/WaterBodyLake_JX1.dump.json",
+              "ulsWaterBodyLakeDumpSha256": "4d62e5db0986a640f9a2536ff484643ee81eafac3b9aa04d6b7a826735c7988e",
+              "ulsWaterZoneDump": "_work/universal_locomotion_20260811/l4_truth/WaterZone_DFTC.dump.json",
+              "ulsWaterZoneDumpSha256": "6f5751faf8b06f9f1503ed11a51db937fd8f9b5e59a20105ef1ab408d82100f6"
+            },
+            "status": "VERIFIED_VISIBLE_BOUNDED_WATERBODY_GLTF_PBR_MORPH_READY",
+            "terrainEvidence": {
+              "centerX": -15,
+              "centerZ": -17,
+              "deepTestX": -23.0,
+              "deepTestZ": -9.0,
+              "diveSampleCount": 224,
+              "maximumDepthMeters": 3.955,
+              "maximumTerrainY": 5.3515625,
+              "minimumTerrainY": 1.4765625,
+              "sampleCount": 289,
+              "shallowBoundarySampleCount": 6,
+              "surfaceSwimSampleCount": 267
+            },
+            "wave": {
+              "amplitudeMeters": 0.08,
+              "cyclesX": 3.0,
+              "cyclesZ": 2.0,
+              "flowVelocity": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "policy": "SOLUM_LIGHTWEIGHT_TWO_WAVE_VISUAL_AND_QUERY_PARITY",
+              "speedA": 0.85,
+              "speedB": 0.55
+            }
+          },
+          "triangleCount": 1152,
+          "vertexCount": 625
+        }
+      },
+      "id": "WATER",
+      "normalPlayUi": false,
+      "status": "PARTIAL_DEBUG_ONLY"
+    },
+    {
+      "blockers": [
+        "DEVICE_REPEATABILITY_ACCEPTANCE_PENDING"
+      ],
+      "evidence": {
+        "runtime": {
+          "materialStatus": "SOURCE_SLOT_NAME_ONLY_NO_INVENTED_MATERIAL",
+          "motion": {
+            "durationSeconds": 2.133333444595337,
+            "fps": [
+              30,
+              1
+            ],
+            "obstacleCrossingFrames": [
+              27,
+              28
+            ],
+            "obstacleCrossingHeightCm": 106.31749725341797,
+            "path": "/data/data/com.termux/files/home/SOLUM-P63-INTENSITY-TEST/apps/engine/src/main/assets/private_premium/meadow/quinn_vault_motion.svm",
+            "sampleCount": 65,
+            "sha256": "775aa51550a241fae2cd0cf6e3c8de7fce66f01debb529732aa0739d1b103e9c",
+            "size": 584,
+            "sourceAnimationSha256": "91f1c952027361e371824dc5d173a013d0bb13b8e41c7a0ffb5248d9fe45c5a6",
+            "sourceContract": "/data/data/com.termux/files/home/SOLUM-P63-INTENSITY-TEST/_work/universal_locomotion_20260811/parkour_truth/MM_Neutral_Traversal_Vault_1_0_run_F_Lfoot.sequencer_animation.json",
+            "sourceContractSha256": "ff6e83f81689fa6ba00b0b65c1bfc7949c339a8a487dfec91c402ba5cf7fb073",
+            "startForwardCm": -489.06378173828125
+          },
+          "obstacles": [
+            {
+              "family": "VAULT_1_0",
+              "name": "SOLUM_ULS_VAULT_1_0_OBSTACLE",
+              "runtimeBounds": {
+                "max": [
+                  1.5,
+                  2.78125,
+                  -4.0
+                ],
+                "min": [
+                  -1.5,
+                  1.78125,
+                  -6.0
+                ]
+              },
+              "scale": [
+                3.0,
+                1.0,
+                2.0
+              ],
+              "targetPlane": "CENTER",
+              "translation": [
+                -1.5,
+                1.78125,
+                -4.0
+              ]
+            },
+            {
+              "family": "HURDLE_1_0_V1",
+              "name": "SOLUM_ULS_HURDLE_1_0_V1_OBSTACLE",
+              "runtimeBounds": {
+                "max": [
+                  -6.0,
+                  2.78125,
+                  -4.8
+                ],
+                "min": [
+                  -9.0,
+                  1.78125,
+                  -5.2
+                ]
+              },
+              "scale": [
+                3.0,
+                1.0,
+                0.4
+              ],
+              "targetPlane": "CENTER",
+              "translation": [
+                -9.0,
+                1.78125,
+                -4.8
+              ]
+            },
+            {
+              "family": "HURDLE_1_0_V2",
+              "name": "SOLUM_ULS_HURDLE_1_0_V2_OBSTACLE",
+              "runtimeBounds": {
+                "max": [
+                  -2.0,
+                  2.78125,
+                  -4.7
+                ],
+                "min": [
+                  -5.0,
+                  1.78125,
+                  -5.3
+                ]
+              },
+              "scale": [
+                3.0,
+                1.0,
+                0.6
+              ],
+              "targetPlane": "CENTER",
+              "translation": [
+                -5.0,
+                1.78125,
+                -4.7
+              ]
+            },
+            {
+              "family": "MANTLE_1_0",
+              "name": "SOLUM_ULS_MANTLE_1_0_OBSTACLE",
+              "runtimeBounds": {
+                "max": [
+                  6.0,
+                  2.844424975,
+                  -4.0
+                ],
+                "min": [
+                  3.0,
+                  1.78125,
+                  -14.0
+                ]
+              },
+              "scale": [
+                3.0,
+                1.063174975,
+                10.0
+              ],
+              "targetPlane": "ENTRY_FACE",
+              "translation": [
+                3.0,
+                1.78125,
+                -4.0
+              ]
+            },
+            {
+              "family": "CLIMB_2_5",
+              "name": "SOLUM_ULS_CLIMB_2_5_OBSTACLE",
+              "runtimeBounds": {
+                "max": [
+                  11.0,
+                  4.4391873,
+                  -4.0
+                ],
+                "min": [
+                  8.0,
+                  1.78125,
+                  -8.0
+                ]
+              },
+              "scale": [
+                3.0,
+                2.6579373,
+                4.0
+              ],
+              "targetPlane": "ENTRY_FACE",
+              "translation": [
+                8.0,
+                1.78125,
+                -4.0
+              ]
+            }
+          ],
+          "placementStatus": "SOLUM_ADAPTATION_EXACT_HEIGHT_TEST_COURSE",
+          "rootNode": "SOLUM_ULS_VAULT_1_0_OBSTACLE",
+          "sourceMeshBounds": {
+            "max": [
+              1.0,
+              1.0,
+              -0.0
+            ],
+            "min": [
+              -0.0,
+              0.0,
+              -1.0
+            ]
+          },
+          "traversalManifest": {
+            "actionProfiles": [
+              {
+                "action": "VAULT",
+                "approachAngleOwner": {
+                  "rule": "exact forward diagonal Orientation offsets are +/-45 degrees",
+                  "source": "_work/universal_locomotion_20260811/state_truth/Data_AnimSet_UE5_Unarmed.dump.json",
+                  "sourceSha256": "3008beb69a5cf02db4575d717b20369a5f7698d1b142b8f826fd3906bfcd0054"
+                },
+                "dimensionOwner": "exact SOLUM test-course transform generated from verified SM_Cube bounds",
+                "family": "VAULT_1_0",
+                "id": "vault_1_0",
+                "landingPolicy": "GROUND_RECOVERY",
+                "maximumApproachAngleDegrees": 45.0,
+                "obstacleDepthMeters": 2.0,
+                "obstacleHeightMeters": 1.0,
+                "obstacleWidthMeters": 3.0
+              },
+              {
+                "action": "HURDLE",
+                "approachAngleOwner": {
+                  "rule": "exact forward diagonal Orientation offsets are +/-45 degrees",
+                  "source": "_work/universal_locomotion_20260811/state_truth/Data_AnimSet_UE5_Unarmed.dump.json",
+                  "sourceSha256": "3008beb69a5cf02db4575d717b20369a5f7698d1b142b8f826fd3906bfcd0054"
+                },
+                "dimensionOwner": "exact SOLUM test-course transform generated from verified SM_Cube bounds",
+                "family": "HURDLE_1_0_V1",
+                "id": "hurdle_1_0_v1",
+                "landingPolicy": "GROUND_RECOVERY",
+                "maximumApproachAngleDegrees": 45.0,
+                "obstacleDepthMeters": 0.4,
+                "obstacleHeightMeters": 1.0,
+                "obstacleWidthMeters": 3.0
+              },
+              {
+                "action": "HURDLE",
+                "approachAngleOwner": {
+                  "rule": "exact forward diagonal Orientation offsets are +/-45 degrees",
+                  "source": "_work/universal_locomotion_20260811/state_truth/Data_AnimSet_UE5_Unarmed.dump.json",
+                  "sourceSha256": "3008beb69a5cf02db4575d717b20369a5f7698d1b142b8f826fd3906bfcd0054"
+                },
+                "dimensionOwner": "exact SOLUM test-course transform generated from verified SM_Cube bounds",
+                "family": "HURDLE_1_0_V2",
+                "id": "hurdle_1_0_v2",
+                "landingPolicy": "GROUND_RECOVERY",
+                "maximumApproachAngleDegrees": 45.0,
+                "obstacleDepthMeters": 0.6,
+                "obstacleHeightMeters": 1.0,
+                "obstacleWidthMeters": 3.0
+              },
+              {
+                "action": "MANTLE",
+                "approachAngleOwner": {
+                  "rule": "exact forward diagonal Orientation offsets are +/-45 degrees",
+                  "source": "_work/universal_locomotion_20260811/state_truth/Data_AnimSet_UE5_Unarmed.dump.json",
+                  "sourceSha256": "3008beb69a5cf02db4575d717b20369a5f7698d1b142b8f826fd3906bfcd0054"
+                },
+                "dimensionOwner": "exact SOLUM test-course transform generated from verified SM_Cube bounds",
+                "family": "MANTLE_1_0",
+                "id": "mantle_1_0",
+                "landingPolicy": "PLATFORM_TOP",
+                "maximumApproachAngleDegrees": 45.0,
+                "obstacleDepthMeters": 10.0,
+                "obstacleHeightMeters": 1.063174975,
+                "obstacleWidthMeters": 3.0
+              },
+              {
+                "action": "CLIMB",
+                "approachAngleOwner": {
+                  "rule": "exact forward diagonal Orientation offsets are +/-45 degrees",
+                  "source": "_work/universal_locomotion_20260811/state_truth/Data_AnimSet_UE5_Unarmed.dump.json",
+                  "sourceSha256": "3008beb69a5cf02db4575d717b20369a5f7698d1b142b8f826fd3906bfcd0054"
+                },
+                "dimensionOwner": "exact SOLUM test-course transform generated from verified SM_Cube bounds",
+                "family": "CLIMB_2_5",
+                "id": "climb_2_5",
+                "landingPolicy": "PLATFORM_TOP",
+                "maximumApproachAngleDegrees": 45.0,
+                "obstacleDepthMeters": 4.0,
+                "obstacleHeightMeters": 2.6579373,
+                "obstacleWidthMeters": 3.0
+              }
+            ],
+            "entries": [
+              {
+                "approachDistanceMeters": 4.890637817382813,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Vault_1_0_run_F_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.274250819586645,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 2.133333444595337,
+                "family": "VAULT_1_0",
+                "foot": "left",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Vault_1_0_run_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "8687e664223190196ba5a07eb29388f156a1b2edabe9335ded83855b306ac21d",
+                "payloadSize": 592,
+                "sampleCount": 65,
+                "sourceAnimationSha256": "91f1c952027361e371824dc5d173a013d0bb13b8e41c7a0ffb5248d9fe45c5a6",
+                "sourceContractSha256": "ff6e83f81689fa6ba00b0b65c1bfc7949c339a8a487dfec91c402ba5cf7fb073",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 0.7973812103271485,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Vault_1_0_stand_F_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 0.8319562965124577,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 2.200000047683716,
+                "family": "VAULT_1_0",
+                "foot": "left",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Vault_1_0_stand_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "5cab6343618b9e875475981614ac7e2349876c2bac60a35ef234bf78eee6e3b5",
+                "payloadSize": 608,
+                "sampleCount": 67,
+                "sourceAnimationSha256": "b3496c8c8a3a006e1297ae80ee254a4338dd22d6c0480a06e69bb05634e5d18b",
+                "sourceContractSha256": "bffa3cfcb14e632e3fb05b48ce61cd68c72c1f4fe849a8d4aadeff72987c9af3",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 2.4007437133789065,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Vault_1_0_walk_F_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.5666666666666667,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0456244473607863,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 2.933333396911621,
+                "family": "VAULT_1_0",
+                "foot": "right",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Vault_1_0_walk_F_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "5006507179d27a528ae86ac953623d93c864879d622eac417b2fa18e1e7f2b20",
+                "payloadSize": 784,
+                "sampleCount": 89,
+                "sourceAnimationSha256": "3295578172ef8b850e5f0875bd209d76460ac93665fa364a5b60706ce05f6a56",
+                "sourceContractSha256": "b91afc624be50ee18f3c478844e33af6d567d50ab4fed52930f880aa4e129267",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 4.560959777832031,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_run_F_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.0333333333333334,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0567167293469315,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 2.700000047683716,
+                "family": "HURDLE_1_0_V1",
+                "foot": "left",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_run_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "10a050d288fbe0b296343ced3c695abfc12d45fe18852d3d9e0df32655333e89",
+                "payloadSize": 728,
+                "sampleCount": 82,
+                "sourceAnimationSha256": "6e7e17c53b1e8497ea34785a017ffa0650f22e13b262a686b218b83f23e756d7",
+                "sourceContractSha256": "b5f3874d89ec997222f2d50ecc4df04ceaafddc987b58988e067a830fbb4f6eb",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 4.724377136230469,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_run_F_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.0333333333333334,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0601753016713407,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 2.6666667461395264,
+                "family": "HURDLE_1_0_V1",
+                "foot": "right",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_run_F_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "1268f3b9b4139f1a8c53a48ef66e88f437fcbae5a2c8a5a3098fd31a7916261c",
+                "payloadSize": 720,
+                "sampleCount": 81,
+                "sourceAnimationSha256": "528667a49ed89e2f9fe97f1c6b88336f5215cc2fe4277961fc554c4f8d8eb52e",
+                "sourceContractSha256": "3d317830198d1fe8d7791d9bbed9c1ed94f7f098474d96922db504de2f177015",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 5.044795837402344,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_run_F_V2_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.3,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.044637496365426,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 3.066666603088379,
+                "family": "HURDLE_1_0_V2",
+                "foot": "left",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_run_F_V2_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "fc643e58003ccbbb13c00f4c1f9411956f6bab18256a493a04fe7636aed8f312",
+                "payloadSize": 816,
+                "sampleCount": 93,
+                "sourceAnimationSha256": "a229a1b074db410bea8d7ce617e27577eb9ad16686deb3a43c62a889045b5f5e",
+                "sourceContractSha256": "bb539f35da3016c8796aeac619a9c4a65bde3f8e14f366d8b06d8e9c7ef3869b",
+                "variant": "V2"
+              },
+              {
+                "approachDistanceMeters": 5.262216186523438,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_run_F_V2_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.3333333333333333,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 3.133333444595337,
+                "family": "HURDLE_1_0_V2",
+                "foot": "right",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_run_F_V2_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "6eda82e0b81a19b72f1df89e6822d3e16f5848f5ba007cfe69f52972a1e43532",
+                "payloadSize": 832,
+                "sampleCount": 95,
+                "sourceAnimationSha256": "989cc631d62a6e4ab8e26d4143296fc5c18d60ad3def07ab8e6d5cbd89fb3845",
+                "sourceContractSha256": "aa806a0468c2e29e102473dc5ce9961d83684fb583836427e658457345ff4989",
+                "variant": "V2"
+              },
+              {
+                "approachDistanceMeters": 0.7973812103271485,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_stand_F_V2_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 0.8333333333333334,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 1.6666666269302368,
+                "family": "HURDLE_1_0_V2",
+                "foot": "left",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_stand_F_V2_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "c043e249880266bc8da5d7ac2719aab1fc6d17298f3108a59736bcb6bb075ba4",
+                "payloadSize": 480,
+                "sampleCount": 51,
+                "sourceAnimationSha256": "9af44667dbf885316b1c928be05b494b310650dcb55ae1f115987bf74382b09f",
+                "sourceContractSha256": "90bfab0e7f6a6545642a70494225eda9132623615a1ca4dc833abfd1bcd3488e",
+                "variant": "V2"
+              },
+              {
+                "approachDistanceMeters": 0.8505400085449218,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_stand_F_V2_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 0.8666666666666667,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0460930561112198,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 1.7666666507720947,
+                "family": "HURDLE_1_0_V2",
+                "foot": "right",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_stand_F_V2_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "a4bca6b43679ac8e2d8417e7d65909d5d84af03d2987ca888c8a65300b62e593",
+                "payloadSize": 504,
+                "sampleCount": 54,
+                "sourceAnimationSha256": "556178b87b4ce4db090b1d041410a9691ca6ba2d0de080fa060c1e0b620f216a",
+                "sourceContractSha256": "6054323b1c0beb23bab419fd976ac13e8bd4b538bbd577d86c0cccf34fad1aaf",
+                "variant": "V2"
+              },
+              {
+                "approachDistanceMeters": 2.51751220703125,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_walk_F_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.6333333333333333,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 0.8533631785018286,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 4.5333333015441895,
+                "family": "HURDLE_1_0_V1",
+                "foot": "left",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_walk_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "88e557aa5b392fc7b71ef74cb767652d34b7f2849fc3a0fbe642f5947e64b14f",
+                "payloadSize": 1168,
+                "sampleCount": 137,
+                "sourceAnimationSha256": "5375e1d914aa0e1b9f313fc5258104a423f25548932833fd8ab80c1723dcee00",
+                "sourceContractSha256": "664d98671543ae07a3d163c4bfaef8dcc90b07e41f707d5386fd39aaaee583a7",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 3.1216018676757815,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_walk_F_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.8666666666666667,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 0.9983055231090003,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 3.933333396911621,
+                "family": "HURDLE_1_0_V1",
+                "foot": "right",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_walk_F_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "e89e60dfce913f0cf4f93abcd6219daa217d24a432ebb92f2ab4763d62ec502f",
+                "payloadSize": 1024,
+                "sampleCount": 119,
+                "sourceAnimationSha256": "5926736d0ddcade8727d7de1d23ea725d5fd7c2276c62823b9d27acbe5f43688",
+                "sourceContractSha256": "d10a935c960c06f495597d1d19576d6f73872bb9c1a35d4fb29045492c84a44a",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 2.3836114501953127,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_walk_F_V2_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.5,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 4.400000095367432,
+                "family": "HURDLE_1_0_V2",
+                "foot": "left",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_walk_F_V2_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "70925a71c6c98e048128e67cce5425201e59bc339b2fc78abd156629ba8c2302",
+                "payloadSize": 1136,
+                "sampleCount": 133,
+                "sourceAnimationSha256": "9d68f319af31e344c247dfad17f01fd3063b79f8ff1344f6bf6878d17965c4a4",
+                "sourceContractSha256": "94bd556d418af1ef10f56ec94e358ee3bbe82a6e1fd022bbfdafe79c796fbad4",
+                "variant": "V2"
+              },
+              {
+                "approachDistanceMeters": 2.4007437133789065,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Hurdle_1_0_walk_F_V2_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "GROUND_RECOVERY",
+                "completionSeconds": 1.4666666666666666,
+                "completionVerticalMeters": 0.0,
+                "crossingHeightMeters": 0.9813822155330227,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.0,
+                "durationSeconds": 4.666666507720947,
+                "family": "HURDLE_1_0_V2",
+                "foot": "right",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Hurdle_1_0_walk_F_V2_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "40f0ca82a287a8a2570bff22682419254a5651b3f317590632363d88077ee546",
+                "payloadSize": 1200,
+                "sampleCount": 141,
+                "sourceAnimationSha256": "e576109510cf089c64709a5006fc97086738c1fef7d98fbf60cec89664d6b900",
+                "sourceContractSha256": "26ed6c2728019b564bc18a578ac5ee46772b06d27f1f131c358cd4612cf6cfc7",
+                "variant": "V2"
+              },
+              {
+                "approachDistanceMeters": 4.266138305664063,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Mantle_1_0_run_F_Lfoot.stm",
+                "completionForwardMeters": 0.16375732421875,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 0.8333333333333334,
+                "completionVerticalMeters": 1.0631749725341797,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 7.4422241210937505,
+                "discardedPostSupportTailSeconds": 1.4000000158945718,
+                "durationSeconds": 2.2333333492279053,
+                "family": "MANTLE_1_0",
+                "foot": "left",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Mantle_1_0_run_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "758bdb071f2a8f4afe9ead84cac29e5db8616a7ac3e140077e28eabbd0ac1f71",
+                "payloadSize": 616,
+                "sampleCount": 68,
+                "sourceAnimationSha256": "1d5e80bc59c23b1f125c1e057a2e8d5821db571ce950e7efa579540cf6f541e8",
+                "sourceContractSha256": "31cee744565b3550d768a72bbaef30c8c0f9e5e32b420e207a487fe409c3f481",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 4.016624755859375,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Mantle_1_0_run_F_Rfoot.stm",
+                "completionForwardMeters": 0.05887953281402588,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 0.7666666666666667,
+                "completionVerticalMeters": 1.0631749725341797,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 7.796616072654724,
+                "discardedPostSupportTailSeconds": 1.4666666825612387,
+                "durationSeconds": 2.2333333492279053,
+                "family": "MANTLE_1_0",
+                "foot": "right",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Mantle_1_0_run_F_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "1ffa6bc862e0c87faf5592380582bdda5ad6a053cf8f8bde7355e8edb7e114d8",
+                "payloadSize": 616,
+                "sampleCount": 68,
+                "sourceAnimationSha256": "3e76e0b2602ace315dc4cc897236a70df16f97c8df3de0785c5e12f68e6c8b00",
+                "sourceContractSha256": "409467158976bb8f6c9c13ac435743b0c66d9e84d15a6b43f2e3f19e2fc9602b",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 1.2545484924316406,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Mantle_1_0_stand_F_Lfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 1.3666666666666667,
+                "completionVerticalMeters": 1.0631803131103517,
+                "crossingHeightMeters": 1.0631803131103517,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 0.6333333333333333,
+                "durationSeconds": 2.0,
+                "family": "MANTLE_1_0",
+                "foot": "left",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Mantle_1_0_stand_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "0a9bad76cb239d1cfb4d852172226743d7d3f4940c49bfd628a63227573f333b",
+                "payloadSize": 560,
+                "sampleCount": 61,
+                "sourceAnimationSha256": "e6187e6a7a7eb7532333c747497f46d672d800d3a09c2430de47a9f323bf660b",
+                "sourceContractSha256": "2f57566455aa59ec182be9ca2ef4827716f954e4e60ba26be56e7701efd37727",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 1.0828723907470703,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Mantle_1_0_stand_F_Rfoot.stm",
+                "completionForwardMeters": 0.00010616238228976727,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 1.7,
+                "completionVerticalMeters": 1.0631781005859375,
+                "crossingHeightMeters": 1.0631781005859375,
+                "discardedPostSupportTailMeters": -0.00010616238228976727,
+                "discardedPostSupportTailSeconds": 0.30000000000000004,
+                "durationSeconds": 2.0,
+                "family": "MANTLE_1_0",
+                "foot": "right",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Mantle_1_0_stand_F_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "6b3efb56b05e13c85f95bd1cc21dd3d44564b6e22405caa6212394aad317bbe8",
+                "payloadSize": 560,
+                "sampleCount": 61,
+                "sourceAnimationSha256": "902d727a2fcc15fb013491d8c45f1df3d138a9b229ab916511e8515bfa8da161",
+                "sourceContractSha256": "62fcee6bbe6fa746c65abde2045ec7aeb6053d6a6d125fec6f65308bf965bfbb",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 2.2143234252929687,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Mantle_1_0_walk_F_Lfoot.stm",
+                "completionForwardMeters": 0.1088094711303711,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 0.9666666666666667,
+                "completionVerticalMeters": 1.0631749725341797,
+                "crossingHeightMeters": 1.043045771883289,
+                "discardedPostSupportTailMeters": 5.387939796447754,
+                "discardedPostSupportTailSeconds": 2.433333428700765,
+                "durationSeconds": 3.4000000953674316,
+                "family": "MANTLE_1_0",
+                "foot": "left",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Mantle_1_0_walk_F_Lfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "4e47a74747c98a25f46212b339d65933a1fd8579968f2595b391c176ab37494b",
+                "payloadSize": 896,
+                "sampleCount": 103,
+                "sourceAnimationSha256": "abca9e6c7f4d39583c6949c40a2cf2c5150786df9b6e77c1e5dd2e01200657db",
+                "sourceContractSha256": "7c1bc0781bf3464335977a38beff921250ce5814003498f284d615f00b1300fb",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 2.832955017089844,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Mantle_1_0_walk_F_Rfoot.stm",
+                "completionForwardMeters": 0.035883772373199466,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 1.3666666666666667,
+                "completionVerticalMeters": 1.0631749725341797,
+                "crossingHeightMeters": 1.0631749725341797,
+                "discardedPostSupportTailMeters": 5.070711381435395,
+                "discardedPostSupportTailSeconds": 2.4333332856496175,
+                "durationSeconds": 3.799999952316284,
+                "family": "MANTLE_1_0",
+                "foot": "right",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Mantle_1_0_walk_F_Rfoot",
+                "nominalObstacleHeightMeters": 1.0,
+                "payloadSha256": "130cf6716870a472015c5c821d51927f30870c327ca1a0a8f17d6a490fce5bd6",
+                "payloadSize": 992,
+                "sampleCount": 115,
+                "sourceAnimationSha256": "65c6ce3b3e2e8391dbed2e2caf3d566809012525d5744ddda02bb7403da6ce83",
+                "sourceContractSha256": "e11433c1c7e9d318ed19bba3b72d73cca3cb585426a2d37e4af0891faba887bb",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 4.1265478515625,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Climb_Start_2_5_run_F_Lfoot.stm",
+                "completionForwardMeters": 0.01337286949157715,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 1.9666666666666666,
+                "completionVerticalMeters": 2.661228942871094,
+                "crossingHeightMeters": 2.6613096924089894,
+                "discardedPostSupportTailMeters": 0.5091030979156494,
+                "discardedPostSupportTailSeconds": 2.033333333333333,
+                "durationSeconds": 4.0,
+                "family": "CLIMB_2_5",
+                "foot": "left",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Climb_Start_2_5_run_F_Lfoot",
+                "nominalObstacleHeightMeters": 2.5,
+                "payloadSha256": "a24b02563e28377079bfd6d40cbfa37a920a864e1c6f2c44125c3f37309a8cb4",
+                "payloadSize": 1040,
+                "sampleCount": 121,
+                "sourceAnimationSha256": "931686c142e8afccd415ccdc3c151042d9d15b0bd832d023abe1f068067c6634",
+                "sourceContractSha256": "787a15d27f6b6ebfe1d21b2d55315de88babdcdd66e021c480b9cf4d6d441279",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 5.007568969726562,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Climb_Start_2_5_run_F_Rfoot.stm",
+                "completionForwardMeters": 0.0,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 2.8333333333333335,
+                "completionVerticalMeters": 2.657933349609375,
+                "crossingHeightMeters": 2.657933349609375,
+                "discardedPostSupportTailMeters": 0.0,
+                "discardedPostSupportTailSeconds": 1.133333365122477,
+                "durationSeconds": 3.9666666984558105,
+                "family": "CLIMB_2_5",
+                "foot": "right",
+                "gait": "run",
+                "name": "MM_Neutral_Traversal_Climb_Start_2_5_run_F_Rfoot",
+                "nominalObstacleHeightMeters": 2.5,
+                "payloadSha256": "45c275ae1296392ffa43726ea4d8fba45abac0335a20b387739e5f96f64a6e70",
+                "payloadSize": 1032,
+                "sampleCount": 120,
+                "sourceAnimationSha256": "878cdb6841a765c0abc3d8586d59ff1fde1d93ad62b46a48f1cc110ee24b87f4",
+                "sourceContractSha256": "d38bdea671f1af6f08a34bc52dc2ef6f64562be10866e1745cc80e51e27d1547",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 0.7973812103271485,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Climb_Start_2_5_stand_F_Lfoot.stm",
+                "completionForwardMeters": 0.006616246700286865,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 1.5333333333333334,
+                "completionVerticalMeters": 2.6579373168945315,
+                "crossingHeightMeters": 2.6579373168945315,
+                "discardedPostSupportTailMeters": 0.524971239566803,
+                "discardedPostSupportTailSeconds": 1.7999999205271402,
+                "durationSeconds": 3.3333332538604736,
+                "family": "CLIMB_2_5",
+                "foot": "left",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Climb_Start_2_5_stand_F_Lfoot",
+                "nominalObstacleHeightMeters": 2.5,
+                "payloadSha256": "34660a24ef6bd4bffc372a7f602021e58771e4d4ec805022b069eb8bc10eaf38",
+                "payloadSize": 880,
+                "sampleCount": 101,
+                "sourceAnimationSha256": "96c76bd1f5de5692b6cda3248829b9718a84e770359a4b3c52550efa1b336226",
+                "sourceContractSha256": "0e313181dd087ffcf04f7ee587e7e42147f50025788e2238883ebb5a41d4bb49",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 1.0631749725341797,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Climb_Start_2_5_stand_F_Rfoot.stm",
+                "completionForwardMeters": 0.07280742168426514,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 1.6,
+                "completionVerticalMeters": 2.6579373168945315,
+                "crossingHeightMeters": 2.6009408381271606,
+                "discardedPostSupportTailMeters": 0.6182562685012818,
+                "discardedPostSupportTailSeconds": 1.9,
+                "durationSeconds": 3.5,
+                "family": "CLIMB_2_5",
+                "foot": "right",
+                "gait": "stand",
+                "name": "MM_Neutral_Traversal_Climb_Start_2_5_stand_F_Rfoot",
+                "nominalObstacleHeightMeters": 2.5,
+                "payloadSha256": "b5701d993473bcac0c2c6794fb1b31927915d8217a226232d0dfaf5075892665",
+                "payloadSize": 920,
+                "sampleCount": 106,
+                "sourceAnimationSha256": "cd91b612fee60e88d2261f3eef1d366f3879e2e39579605c2147a1537ebad87f",
+                "sourceContractSha256": "1f190902f4f1ad0f6000956d6fe17b74c6b340c180a03e5da5cc78e4cb0daf84",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 3.771431274414063,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Climb_Start_2_5_walk_F_Lfoot.stm",
+                "completionForwardMeters": 0.22006092071533204,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 2.7666666666666666,
+                "completionVerticalMeters": 2.6579373168945315,
+                "crossingHeightMeters": 2.467853855514517,
+                "discardedPostSupportTailMeters": 0.31152656555175784,
+                "discardedPostSupportTailSeconds": 1.4666664441426596,
+                "durationSeconds": 4.233333110809326,
+                "family": "CLIMB_2_5",
+                "foot": "left",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Climb_Start_2_5_walk_F_Lfoot",
+                "nominalObstacleHeightMeters": 2.5,
+                "payloadSha256": "c68078e91226bd559fb8988e2e28b6f46c7b9724527174d3fa977e57d5092d98",
+                "payloadSize": 1096,
+                "sampleCount": 128,
+                "sourceAnimationSha256": "6f1f0e0b08deecfbd38af28947109318e899090397adaa95d8ae43a12a9ee2f4",
+                "sourceContractSha256": "5c16ab932f7955f8315759f72208f35819dfc08e4e4f3b49225b8c407a4c03a6",
+                "variant": "V1"
+              },
+              {
+                "approachDistanceMeters": 3.784231872558594,
+                "assetPath": "private_premium/meadow/traversal/MM_Neutral_Traversal_Climb_Start_2_5_walk_F_Rfoot.stm",
+                "completionForwardMeters": 0.003341953456401825,
+                "completionMode": "PLATFORM_TOP",
+                "completionSeconds": 2.5,
+                "completionVerticalMeters": 2.6579373168945315,
+                "crossingHeightMeters": 2.6579373168945315,
+                "discardedPostSupportTailMeters": 0.528245532810688,
+                "discardedPostSupportTailSeconds": 1.7333331108093262,
+                "durationSeconds": 4.233333110809326,
+                "family": "CLIMB_2_5",
+                "foot": "right",
+                "gait": "walk",
+                "name": "MM_Neutral_Traversal_Climb_Start_2_5_walk_F_Rfoot",
+                "nominalObstacleHeightMeters": 2.5,
+                "payloadSha256": "6bce71560378c673090c863dc1cc89634c167d0276dd4ea90f58846013d579b6",
+                "payloadSize": 1096,
+                "sampleCount": 128,
+                "sourceAnimationSha256": "181edd1ba763d37f179b1a65fd69e22e958a585e322de474956351d1d71677ef",
+                "sourceContractSha256": "508327a085c85fbd245592cf482c688db35c6ab18b6e5d88e6dd5166943711f7",
+                "variant": "V1"
+              }
+            ],
+            "entryCount": 25,
+            "manifestPath": "/data/data/com.termux/files/home/SOLUM-P63-INTENSITY-TEST/apps/engine/src/main/assets/private_premium/meadow/quinn_traversal_manifest.json",
+            "manifestSha256": "24097a3efbbf66b851285282c7e7e32237e6b2eac654da5fc3476495f875a24b",
+            "schema": "solum.exact-traversal-motion/v1",
+            "selectionPolicy": {
+              "alternateSuffix1": "EVIDENCE_ONLY_POSE_DIFF_ROOT_IDENTICAL",
+              "family": "TEST_OBSTACLE_IDENTITY",
+              "foot": "CANONICAL_DETERMINISTIC_VARIANT_NO_RANDOM_POSE_SEARCH",
+              "gait": "CURRENT_CHARACTER_SPEED"
+            },
+            "status": "VERIFIED_25_CANONICAL_PRIMARY_UE_ROOT_MOTIONS"
+          }
+        }
+      },
+      "id": "PARKOUR",
+      "normalPlayUi": false,
+      "status": "PARTIAL_DEBUG_ONLY"
+    },
+    {
+      "blockers": [],
+      "evidence": {
+        "material": {
+          "boundTextureSlotCount": 8,
+          "materialCount": 2,
+          "materialIndices": [
+            1,
+            2
+          ],
+          "primitiveCount": 2,
+          "rootNodePresent": true
+        },
+        "materialPolicy": "SOURCE_TO_FILAMENT_MOBILE_PBR_VERIFIED"
+      },
+      "id": "QUINN",
+      "normalPlayUi": true,
+      "status": "READY"
+    },
+    {
+      "blockers": [
+        "NO_DESCRIPTOR",
+        "NO_VERIFIED_MESH",
+        "NO_ACTION_COVERAGE"
+      ],
+      "evidence": {},
+      "id": "SPEAR",
+      "normalPlayUi": false,
+      "status": "BLOCKED_CONTENT"
+    }
+  ],
+  "policy": "READY entries are normal actions. Explicit Character Rescue QA may equip PARTIAL candidates, while unavailable actions stay hidden.",
+  "schema": "solum.character-content-readiness/v1",
+  "stage": {
+    "path": "private_premium/meadow/meadow_quinn_stage.glb",
+    "sha256": "18ce21d22eaa230c4c951ed4b7148e2e99f7f640677824dc8f611f9ae4a81370"
+  }
+}

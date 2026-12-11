@@ -1,0 +1,172 @@
+// Generic scene-lit soft VFX card. It shares the atlas/mask ABI with SolumVfxSmokeV1,
+// but current Filament lights own its final illumination. This is one material capability
+// in the existing presenter, not a second renderer or a cached lighting result.
+material {
+    name : SolumVfxLitSmokeV1,
+    parameters : [
+        { type : sampler2d, name : smokeAtlas },
+        { type : sampler2d, name : erosionMask },
+        { type : sampler2d, name : opacityMap },
+        { type : sampler2d, name : emissiveMap },
+        { type : sampler2d, name : alphaRemapMap },
+        { type : sampler2d, name : normalMap },
+        { type : sampler2d, name : flowMap },
+        { type : float4, name : maskUv },
+        { type : float2, name : maskOptions },
+        { type : float4, name : vfxChannelFlags },
+        { type : float4, name : vfxChannelStrengths },
+        { type : float4, name : vfxFlowControls },
+        { type : float, name : vfxTime },
+        { type : float4, name : vfxControls },
+        { type : float4, name : vfxAtlas },
+        { type : float, name : vfxTextureSemantic }
+        ,{ type : float, name : vfxLighting }
+    ],
+    requires : [ uv0, uv1, color, custom0 ],
+    variables : [ surfaceControls ],
+    shadingModel : lit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.surfaceControls = getCustom0();
+    }
+}
+fragment {
+    highp vec2 featureFlowUv(highp vec2 uv) {
+        if (materialParams.vfxFlowControls.x < 0.5) return uv;
+        highp vec2 f = texture(materialParams_flowMap,
+            uv * vec2(1.6, 1.9) + materialParams.vfxTime * materialParams.vfxFlowControls.zw).rg
+            * 2.0 - 1.0;
+        return clamp(uv + f * materialParams.vfxFlowControls.y, vec2(0.002), vec2(0.998));
+    }
+    highp float featureDensity(highp float density, highp vec2 uv) {
+        if (materialParams.vfxChannelFlags.x > 0.5) {
+            highp float source = texture(materialParams_opacityMap, uv).r;
+            density = mix(density, density * source,
+                min(1.0, materialParams.vfxChannelStrengths.x));
+        }
+        if (materialParams.vfxChannelFlags.z > 0.5) {
+            highp float remapped = texture(materialParams_alphaRemapMap,
+                vec2(0.5, clamp(density, 0.0, 1.0))).r;
+            density = mix(density, remapped, materialParams.vfxChannelStrengths.z);
+        }
+        return density;
+    }
+    highp vec3 featureEmission(highp float density) {
+        if (materialParams.vfxChannelFlags.y < 0.5) return vec3(1.0);
+        highp vec3 ramp = texture(materialParams_emissiveMap,
+            vec2(0.5, clamp(density, 0.0, 1.0))).rgb;
+        highp float weight = min(1.0, materialParams.vfxChannelStrengths.y * 0.25);
+        if (materialParams.vfxChannelFlags.y > 1.5) return mix(vec3(1.0), ramp, weight);
+        return vec3(mix(1.0, 0.55 + 1.65 * ramp.r, weight));
+    }
+    highp float erosionCoverage(highp vec2 uv) {
+        if (materialParams.maskOptions.x < 0.5) return 1.0;
+        highp float threshold = clamp(variable_surfaceControls.z, 0.0, 1.0);
+        if (threshold <= 0.0) return 1.0;
+        if (threshold >= 1.0) return 0.0;
+        highp float m = texture(materialParams_erosionMask,
+            uv * materialParams.maskUv.xy + materialParams.vfxTime * materialParams.maskUv.zw).r;
+        m = mix(m, 1.0-m, materialParams.maskOptions.y);
+        return smoothstep(threshold, threshold + max(0.001, abs(variable_surfaceControls.w)), m);
+    }
+    highp float densityHash(highp vec2 p) {
+        highp vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+    highp float densityNoise(highp vec2 p) {
+        highp vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.0-2.0*f);
+        return mix(mix(densityHash(i), densityHash(i+vec2(1,0)), f.x),
+            mix(densityHash(i+vec2(0,1)), densityHash(i+vec2(1,1)), f.x), f.y);
+    }
+    void material(inout MaterialInputs material) {
+        // Restore authored row-major PNG coordinates before frame/normal lookup.
+        highp vec2 sourceUv = getUV0();
+        sourceUv.y = 1.0 - sourceUv.y;
+        highp vec2 rawUv = clamp(sourceUv, vec2(0.0), vec2(0.99999));
+        highp vec2 rawGrid = max(vec2(1.0), materialParams.vfxAtlas.xy);
+        highp vec2 normalUv = featureFlowUv(fract(rawUv * rawGrid));
+        if (materialParams.vfxChannelFlags.w > 0.5) {
+            highp vec3 sampledNormal = texture(materialParams_normalMap, normalUv).xyz * 2.0 - 1.0;
+            material.normal = normalize(mix(vec3(0.0,0.0,1.0), sampledNormal,
+                materialParams.vfxChannelStrengths.w));
+        }
+        prepareMaterial(material);
+        highp vec2 uv = rawUv;
+        highp vec2 grid = max(vec2(1.0), materialParams.vfxAtlas.xy);
+        highp vec2 invGrid = vec2(1.0) / grid;
+        highp vec2 cellCoord = floor(uv * grid);
+        highp vec2 cell = cellCoord * invGrid;
+        highp vec2 local = fract(uv * grid);
+        highp vec2 materialLocal = featureFlowUv(local);
+        // Same visible FLOW contract as unlit smoke and energy; atlas cell isolation
+        // and the two-frame blend are preserved. Disabled FLOW returns local unchanged.
+        highp vec2 paddedLocal = clamp(materialLocal, materialParams.vfxAtlas.zw,
+            vec2(1.0) - materialParams.vfxAtlas.zw);
+        highp vec2 centred = materialLocal - vec2(0.5);
+        highp float angle = materialParams.vfxTime * materialParams.vfxControls.y;
+        highp float cs = cos(angle), sn = sin(angle);
+        highp vec2 detailLocal = mat2(cs, -sn, sn, cs) * centred + vec2(0.5);
+        detailLocal = clamp(detailLocal + vec2(
+            sin(getUV1().x * 6.0) * materialParams.vfxControls.x,
+            cos(getUV1().x * 4.0) * materialParams.vfxControls.x),
+            vec2(0.002), vec2(0.998));
+        highp vec2 atlasDx = dFdx(uv), atlasDy = dFdy(uv);
+        highp vec4 shape = textureGrad(materialParams_smokeAtlas,
+            cell + paddedLocal * invGrid, atlasDx, atlasDy);
+        highp float nextIndex = min(grid.x*grid.y-1.0, cellCoord.y*grid.x+cellCoord.x+1.0);
+        highp vec2 nextCell = vec2(mod(nextIndex,grid.x),floor(nextIndex/grid.x))*invGrid;
+        shape = mix(shape, textureGrad(materialParams_smokeAtlas,
+            // Raw blend lives in CUSTOM0.y, not the automatically flipped UV1.y.
+            nextCell+paddedLocal*invGrid, atlasDx, atlasDy), variable_surfaceControls.y);
+        highp vec4 tint = getColor();
+        bool genericRgba = materialParams.vfxTextureSemantic > 2.5;
+        bool authoredAlpha = materialParams.vfxTextureSemantic > 0.5;
+        if (genericRgba) {
+            highp float authored = featureDensity(shape.a, materialLocal);
+            highp float opacity = clamp(authored*tint.a,0.0,1.0)*erosionCoverage(local);
+            if (opacity < 0.002) discard;
+            material.baseColor = vec4(shape.rgb*tint.rgb*opacity*featureEmission(authored),opacity);
+            material.roughness = 0.94;
+            material.reflectance = 0.0;
+            material.metallic = 0.0;
+            return;
+        }
+        highp vec4 detail = texture(materialParams_smokeAtlas,
+            cell + clamp(detailLocal, materialParams.vfxAtlas.zw,
+                vec2(1.0)-materialParams.vfxAtlas.zw)*invGrid);
+        highp float shapeDensity = authoredAlpha ? shape.a : shape.r;
+        highp float detailDensity = authoredAlpha ? detail.a : detail.b;
+        highp vec2 flow = local*7.0 + vec2(getUV1().x*0.41,-materialParams.vfxTime*0.13);
+        highp float coarse=densityNoise(flow);
+        highp float fine=densityNoise(flow*2.07+coarse*1.6);
+        highp float micro=densityNoise(flow*4.13+fine);
+        highp float structure=coarse*0.55+fine*0.30+micro*0.15;
+        highp float density=featureDensity(shapeDensity,materialLocal)
+            *mix(0.25,1.45,structure)*mix(0.85,1.10,detailDensity);
+        highp float threshold=0.035+(materialParams.maskOptions.x>0.5?0.0:variable_surfaceControls.z);
+        highp float edge=smoothstep(threshold,
+            threshold+max(0.01,abs(variable_surfaceControls.w)),density);
+        highp float opacity=clamp((1.0-exp(-max(0.0,density-threshold)*3.4))*edge*tint.a
+            *materialParams.vfxControls.w,0.0,0.82)*erosionCoverage(local);
+        if (opacity < 0.002) discard;
+        // Intrinsic density relief remains asset truth; current Filament lights perform the
+        // final illumination. There is no baked final RGB or stale camera/light reuse here.
+        highp float intrinsicRelief = authoredAlpha ? mix(0.34,1.0,structure)
+            : mix(0.20,1.0,shape.g*shape.g);
+        material.baseColor=vec4(tint.rgb*intrinsicRelief*opacity,opacity);
+        material.emissive=vec4(tint.rgb*intrinsicRelief*opacity
+            *max(0.0,materialParams.vfxLighting)*featureEmission(density),0.0);
+        material.roughness=0.98;
+        material.reflectance=0.0;
+        material.metallic=0.0;
+    }
+}

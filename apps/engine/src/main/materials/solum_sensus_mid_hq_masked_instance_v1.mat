@@ -1,0 +1,56 @@
+// Cardinal Full V1 MID_HQ masked representation-frequency material.
+//
+// Keeps source textures, normal, AO, specular response, mask, two-sided state and Character
+// interaction. It removes only the subsurface-frequency terms that are below the selected
+// MID_HQ projected footprint; SOURCE remains the fail-closed reference.
+material {
+    name : SolumSensusMidHqMaskedInstanceV1,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalOpacityTexture },
+        { type : sampler2d, name : sourceSpecularTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ], shadingModel : lit, blending : masked,
+    maskThreshold : 0.3333, doubleSided : true, instanced : true,
+    useDefaultDepthVariant : false
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 p = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 d = p - player.xyz;
+            highp float l = length(d);
+            highp float f = 1.0 - clamp(
+                l / max(materialParams.interactionRadius, 0.00001), 0.0, 1.0);
+            highp float v = clamp(material.uv0.y, 0.0, 1.0);
+            material.worldPosition.xyz += vec3(
+                l > 0.00001 ? d.x / l : 0.0, 0.0,
+                l > 0.00001 ? d.z / l : 0.0)
+                * materialParams.interactionStrength * f * v * v * sqrt(v);
+        }
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        highp vec4 no = texture(materialParams_normalOpacityTexture, uv);
+        material.baseColor = vec4(0.0, 0.0, 0.0, no.a);
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 bc = texture(materialParams_baseColorAoTexture, uv);
+        material.normal = normalize(no.rgb * 2.0 - 1.0);
+        prepareMaterial(material);
+        highp float sourceSpecular = clamp(
+            texture(materialParams_sourceSpecularTexture, uv).r, 0.0, 1.0);
+        material.baseColor = vec4(bc.rgb, no.a);
+        material.ambientOcclusion = bc.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+        material.reflectance = sqrt(0.5 * sourceSpecular);
+    }
+}

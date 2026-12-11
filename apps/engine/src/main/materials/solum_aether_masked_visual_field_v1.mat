@@ -1,0 +1,65 @@
+// SOLUM Field Stage-1 material for authored masked foliage and flowers.
+//
+// One normal/opacity sample and one base-colour/AO sample preserve source coverage and surface
+// attributes while Filament evaluates current light, IBL, fog and shadow response.  No screen history
+// or baked-daylight colour is used.
+material {
+    // R25 Cardinal classifies the actual compiled material owner at command generation.
+    // This is a real compact Field material, so its owner participates in the MID_HQ ABI.
+    name : SolumSensusMidHqFieldMaskedV1A,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalOpacityTexture },
+        { type : float, name : appearanceScale },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : masked,
+    maskThreshold : 0.3333,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false,
+    variantFilter : [ vsm, ssr ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 absolutePosition = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 delta = absolutePosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            material.worldPosition.xyz += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        highp vec2 uv = getUV0();
+        highp vec4 normalOpacity = texture(
+            materialParams_normalOpacityTexture, uv);
+        highp float opacity = normalOpacity.a;
+        highp vec4 authored = texture(
+            materialParams_baseColorAoTexture, uv);
+        material.normal = normalize(normalOpacity.rgb * 2.0 - 1.0);
+        prepareMaterial(material);
+        material.baseColor = vec4(
+            authored.rgb * materialParams.appearanceScale, opacity);
+        material.ambientOcclusion = authored.a;
+        material.roughness = 0.55;
+        material.metallic = 0.0;
+        material.reflectance = 0.0;
+    }
+}

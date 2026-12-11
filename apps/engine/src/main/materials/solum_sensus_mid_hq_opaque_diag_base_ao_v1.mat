@@ -1,0 +1,44 @@
+// PATCH 3 / SESSION C diagnostic-only MID_HQ component tournament D2.
+// D1 plus the source packed AO term; all other material features remain isolated.
+material {
+    name : SolumSensusMidHqOpaqueDiagBaseAoV1,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ], shadingModel : lit, blending : opaque,
+    doubleSided : true, instanced : true, useDefaultDepthVariant : false
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 p = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 d = p - player.xyz;
+            highp float l = length(d);
+            highp float f = 1.0 - clamp(
+                l / max(materialParams.interactionRadius, 0.00001), 0.0, 1.0);
+            highp float v = clamp(material.uv0.y, 0.0, 1.0);
+            material.worldPosition.xyz += vec3(
+                l > 0.00001 ? d.x / l : 0.0, 0.0,
+                l > 0.00001 ? d.z / l : 0.0)
+                * materialParams.interactionStrength * f * v * v * sqrt(v);
+        }
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 bc = texture(materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(bc.rgb, 1.0);
+        material.ambientOcclusion = bc.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+        material.reflectance = 0.0;
+    }
+}

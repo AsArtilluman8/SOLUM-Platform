@@ -1,0 +1,16 @@
+// Actual geometry tangents uploaded from native triangles; standard Filament lighting.
+material {
+    name : SolumDeformationPanelV1,
+    shadingModel : lit,
+    parameters : [ { type : float3, name : panelColor }, { type : float, name : panelMetallic } ],
+    doubleSided : true,
+    culling : none
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.panelColor, 1.0);
+        material.metallic = materialParams.panelMetallic;
+        material.roughness = 0.32;
+    }
+}

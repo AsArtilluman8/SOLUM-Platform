@@ -1,0 +1,17 @@
+#version 450
+// Pure GPU gather from accepted typed state into an existing Filament vertex
+// stream. No particle math,clock,identity changes,CPU readback or defaults.
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) readonly buffer Source { vec4 sourceData[]; };
+layout(set=0,binding=1,std430) writeonly buffer Target { vec4 targetData[]; };
+layout(set=0,binding=2,std140) uniform Spec {
+    uvec4 layoutInfo; // capacity,source stride in float4 lanes,output stride,0
+    uvec4 sourceLanes[13];
+} spec;
+void main() {
+    uint index=gl_GlobalInvocationID.x;
+    if(index>=spec.layoutInfo.x)return;
+    uint from=index*spec.layoutInfo.y,to=index*spec.layoutInfo.z;
+    for(uint lane=0;lane<spec.layoutInfo.z;++lane)
+        targetData[to+lane]=sourceData[from+spec.sourceLanes[lane].x];
+}

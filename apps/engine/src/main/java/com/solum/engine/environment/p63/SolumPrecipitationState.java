@@ -4,6 +4,10 @@ public final class SolumPrecipitationState {
     public float rain;
     public float snow;
     public float dust;
+    /** Exact UDS Local Weather State.Dust input after the normalized SOLUM control adapter. */
+    public float dustUdsAmount;
+    /** Exact UDS mapRangeClamped(Dust, 3, 10, 0, 1) particle scale. */
+    public float dustSpawnScale;
     public int rainParticles;
     public int snowParticles;
     public int dustParticles;

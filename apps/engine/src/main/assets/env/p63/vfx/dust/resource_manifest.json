@@ -1,0 +1,26 @@
+{
+  "backendId": "SOLUM_FILAMENT_VFX_V1",
+  "resources": [
+    {
+      "byteLength": 90135,
+      "path": "env/p63/vfx/dust/solum_uds_dust.filamat",
+      "role": "FILAMENT_MATERIAL",
+      "sha256": "4a94a69e16bd3286288edd57c93c1f21a1615f0f90392268a487cc78711c3ed4"
+    },
+    {
+      "byteLength": 406860,
+      "path": "env/p63/vfx/dust/Dust_Alpha.png",
+      "role": "TEXTURE_ATLAS",
+      "sha256": "0509d1bdbf18a84013ace71d464bc3410b69b7f803fba18cf526c3b301696372"
+    },
+    {
+      "byteLength": 19049,
+      "path": "env/p63/vfx/dust/RainSnow_Sheet.png",
+      "role": "TEXTURE_ATLAS",
+      "sha256": "fbc82ce33c451a694983c80d6b899b98dcd7e76829d1cf93802b1105f9f53dd7"
+    }
+  ],
+  "schema": "solum.vfx.resource_manifest/v1",
+  "schemaVersion": 1,
+  "systemId": "Dust"
+}

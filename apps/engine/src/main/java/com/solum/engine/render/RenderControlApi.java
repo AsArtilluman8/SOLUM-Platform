@@ -15,6 +15,7 @@ public interface RenderControlApi {
     void setQualityProfile(String profileName);
     void setRenderScale(float scale);
     void setDynamicResolution(boolean enabled);
+    void setDynamicResolutionPolicy(String policy);
     void setMsaa(int sampleCount);
     void setFxaa(boolean enabled);
     void setTaa(boolean enabled);
@@ -22,6 +23,7 @@ public interface RenderControlApi {
     void setSsr(boolean enabled);
     void setRefraction(boolean enabled);
     void setAoMode(String mode);
+    void setAoPipeline(String tier, float resolution);
     void setBloomMode(String mode);
     void setBloomStrength(float strength);
     void setBloomHighlight(float highlight);

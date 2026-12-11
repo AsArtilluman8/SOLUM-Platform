@@ -1,0 +1,97 @@
+// Final Cloud V3 presentation only.
+//
+// This material owns no UDS density, lighting, weather, atmosphere, or celestial math. It
+// presents the renderer-owned, temporally resolved premultiplied Cloud RGBA exactly once after
+// the opaque sky. Keeping this pass independent prevents SkyMat branch selection from making
+// an otherwise valid Cloud snapshot disappear.
+material {
+    name : SolumP63_10CloudPresent,
+    parameters : [
+        { type : sampler2d, name : cloudResolved },
+        // Camera that produced cloudResolved. The independent Cloud work is prepared after one
+        // presented main frame and consumed by the next one, so presentation must reproject that
+        // completed snapshot instead of pinning its pixels to the new viewport.
+        { type : mat4, name : captureViewProjection, precision : high },
+        // x = shell bottom altitude km, y = shell thickness km, z = reprojection valid.
+        { type : float4, name : cloudShell, precision : high }
+    ],
+    variables : [
+        { name : "eyeDirection", precision : "high" }
+    ],
+    vertexDomain : device,
+    depthWrite : false,
+    // Test against the main scene depth so the independent Cloud layer stays behind opaque
+    // geometry. It does not write depth and therefore cannot disturb later transparent FX.
+    depthCulling : true,
+    shadingModel : unlit,
+    blending : transparent,
+    culling : none
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getPosition();
+        // Match the opaque SkyMat reverse-Z far plane. Opaque stage geometry remains nearer.
+        position.z = position.z * -0.5 + 0.5;
+        highp vec3 viewRay = (getViewFromClipMatrix() * position).xyz;
+        material.eyeDirection.xyz =
+            mat3(getWorldFromViewMatrix()) * viewRay;
+    }
+}
+
+fragment {
+    highp float raySphere(highp vec3 observerPosition, highp vec3 direction,
+                          highp float shellRadius) {
+        highp float b = dot(observerPosition, direction);
+        highp float c = dot(observerPosition, observerPosition)
+            - shellRadius * shellRadius;
+        highp float discriminant = b * b - c;
+        return discriminant < 0.0 ? -1.0 : -b + sqrt(discriminant);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 viewportUv = getNormalizedViewportCoord().xy;
+        highp vec2 captureUv = viewportUv;
+        highp float captureValid = materialParams.cloudShell.z;
+        if (captureValid > 0.5) {
+            highp float planetRadiusKm = 6371.0;
+            highp vec3 cameraPositionMeters = (getUserWorldFromWorldMatrix()
+                * vec4(getWorldCameraPosition(), 1.0)).xyz;
+            highp vec3 observerKm = vec3(
+                cameraPositionMeters.x * 0.001,
+                planetRadiusKm + cameraPositionMeters.y * 0.001,
+                cameraPositionMeters.z * 0.001);
+            highp vec3 viewDirection = normalize(variable_eyeDirection.xyz);
+            // The midpoint is not a new visual parameter: it is the geometric centre of the exact
+            // active UDS shell and gives the retained 2D snapshot a stable world-space parallax
+            // anchor until the next current-camera volume trace is ready.
+            highp float shellRadiusKm = planetRadiusKm
+                + materialParams.cloudShell.x
+                + max(materialParams.cloudShell.y, 0.01) * 0.5;
+            highp float shellDistanceKm =
+                raySphere(observerKm, viewDirection, shellRadiusKm);
+            if (shellDistanceKm > 0.0) {
+                highp vec3 shellWorldMeters = cameraPositionMeters
+                    + viewDirection * shellDistanceKm * 1000.0;
+                highp vec4 captureClip = materialParams.captureViewProjection
+                    * vec4(shellWorldMeters, 1.0);
+                highp float validW = step(1.0e-5, abs(captureClip.w));
+                captureUv = captureClip.xy
+                    / max(abs(captureClip.w), 1.0e-6) * 0.5 + vec2(0.5);
+                captureValid *= validW
+                    * step(0.0, captureUv.x) * step(captureUv.x, 1.0)
+                    * step(0.0, captureUv.y) * step(captureUv.y, 1.0);
+            } else {
+                captureValid = 0.0;
+            }
+        }
+        highp vec2 resolvedUv = uvToRenderTargetUV(
+            clamp(captureUv, vec2(0.0), vec2(1.0)));
+        highp vec4 cloud = texture(materialParams_cloudResolved, resolvedUv);
+        cloud *= clamp(captureValid, 0.0, 1.0);
+        material.baseColor = vec4(
+            max(cloud.rgb, vec3(0.0)),
+            clamp(cloud.a, 0.0, 0.985));
+    }
+}

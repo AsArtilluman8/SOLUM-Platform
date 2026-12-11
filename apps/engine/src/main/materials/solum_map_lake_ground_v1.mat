@@ -1,0 +1,62 @@
+// Camera-independent local masks on the same Lake bed geometry.
+// Track, meadow, damp waterline and below-water mineral bed do not share a grade.
+material {
+    name : SolumMapLakeGroundV1,
+    shadingModel : lit,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : sandColor },
+        { type : sampler2d, name : sandNormal },
+        { type : sampler2d, name : sandRoughness },
+        { type : sampler2d, name : grassColor },
+        { type : sampler2d, name : grassNormal },
+        { type : sampler2d, name : gravelColor },
+        { type : sampler2d, name : gravelNormal },
+        { type : float, name : waterLevel }
+    ]
+}
+fragment {
+#define WATER_POND_REVIEW
+#include "solum_water_bed_material.inc"
+    void material(inout MaterialInputs m) {
+        highp float3 world=getUserWorldPosition();
+        highp float2 p=world.xz;
+        float above=world.y-materialParams.waterLevel;
+        float wet=solumLegacyBedWetness(world.y,materialParams.waterLevel);
+        float land=smoothstep(.025,.51,above+.076*sin(p.x*1.63+p.y*.8)*cos(p.y*1.23));
+        // The footpath bends from the pier approach towards the north/east
+        // grove. Irregular shoulders are world-stable, not an image overlay.
+        highp float centre=23.7+1.35*sin((p.y+1.0)*.125)+.039*p.y;
+        float edge=.14*sin(p.y*3.77)+.09*sin(p.y*8.15+p.x*.65);
+        float width=.82+.17*sin(p.y*.52);
+        float track=(1.0-smoothstep(width-.10,width+.52,abs(p.x-centre)+edge))*
+            smoothstep(-22.5,-18.0,p.y)* (1.0-smoothstep(21.0,27.5,p.y)) * land;
+        highp float2 grassUv=p*float2(.78,-.78);
+        highp float2 grassUvB=float2(.58*p.x+.82*p.y,.82*p.x-.58*p.y)*.32;
+        highp float2 gravelUv=p*float2(.81,-.81);
+        float grassVariation=.5+.5*sin(p.x*.51+sin(p.y*.49))*cos(p.y*.37+p.x*.18);
+        float3 grass=mix(texture(materialParams_grassColor,grassUv).rgb,
+            texture(materialParams_grassColor,grassUvB).rgb,.31);
+        grass*=mix(float3(.65,.75,.54),float3(1.15,1.04,.83),grassVariation);
+        float3 gravel=texture(materialParams_gravelColor,gravelUv).rgb*vec3(.88,.81,.70);
+        float3 bed=solumPondBedColour(materialParams_sandColor,getUV0(),p,above,wet);
+        // Dream local adjustments. Use surface masks before lighting, not a
+        // screen look: cool raised forest soil and separate damp shore from
+        // dry path, without changing the underwater optical bed material.
+        float incline=1.0-clamp(getWorldTangentFrame()[2].y,0.0,1.0);
+        float upland=smoothstep(1.0,4.5,above)*land*(1.0-track);
+        float earth=smoothstep(.055,.24,incline)*upland*.38;
+        float damp=land*(1.0-smoothstep(.08,.55,above))*(1.0-track);
+        grass=mix(grass,grass*float3(.91,1.02,1.08),upland);
+        grass=mix(grass,bed*float3(.76,.81,.73),earth);
+        grass*=mix(float3(1.0),float3(.76,.85,.87),damp);
+        float2 ns=(texture(materialParams_sandNormal,getUV0()).xy*2.0-1.0)*.25;
+        float2 ng=(texture(materialParams_grassNormal,grassUv).xy*2.0-1.0)*.56;
+        float2 np=(texture(materialParams_gravelNormal,gravelUv).xy*2.0-1.0)*.73;
+        m.normal=normalize(float3(mix(mix(ns,ng,land),np,track),1.0));
+        prepareMaterial(m);
+        m.baseColor=float4(mix(mix(bed,grass,land),gravel,track),1.0);
+        m.roughness=mix(mix(.36,.88,land),.78,track)-.16*damp;
+        m.metallic=0.0;
+    }
+}

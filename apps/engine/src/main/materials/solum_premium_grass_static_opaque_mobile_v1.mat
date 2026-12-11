@@ -1,0 +1,30 @@
+// OPT-G18 fixture material for generic STATIC_PATCH_V1 opaque foliage.
+//
+// Instance transforms are baked by the asset-neutral Prism cooker. The fragment contract is the
+// accepted Mobile Coverage V1 Grass surface; no texture, coverage, lighting or two-sided term is
+// removed. With no custom vertex code, Filament may use its standard default depth variant.
+material {
+    name : SolumPremiumGrassStaticOpaqueMobileV1,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : opaque,
+    doubleSided : true,
+    useDefaultDepthVariant : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(baseColorAo.rgb, 1.0);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+    }
+}

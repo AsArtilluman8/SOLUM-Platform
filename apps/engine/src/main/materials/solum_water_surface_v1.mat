@@ -1,0 +1,1057 @@
+// Shared surface profile matches Matter FluidSurface (metres / simulation seconds).
+// Filament owns PBR/Fresnel/refraction. No custom screen-copy or second renderer.
+material {
+    name : SolumWaterSurfaceV1,
+    shadingModel : lit,
+    vertexDomain : object,
+    refractionType : thin,
+    refractionMode : screenspace,
+    reflections : screenspace,
+    doubleSided : true,
+    culling : none,
+    // Filter the actual analytic shading normal,not interpolated mesh normals.
+    specularAntiAliasing : false,
+    // custom0.xy is the maximum adjacent world-space cell span in X/Z.
+    // Geometry bandwidth is independent of the fragment/pixel bandwidth.
+    requires : [ uv0, custom0 ],
+    variables : [ waterLabel ],
+    parameters : [
+        { type : float, name : simulationTime, precision : high },
+        { type : float4, name : waveBounds, precision : high },
+        { type : float4, name : waveShape, precision : high },
+        { type : float2, name : waveSpeed, precision : high },
+        { type : float, name : waveModel },
+        { type : float, name : waveWind, precision : high },
+        // Height data feeds derivatives: reduced sampler precision creates
+        // staircase normals even when the backing texture is R32F.
+        { type : sampler2d, name : bedHeight, precision : high },
+        { type : float4, name : bedBounds, precision : high },
+        { type : float, name : bedEnabled },
+        { type : float, name : bedMaskDepth, precision : high },
+        { type : float, name : bedRunupWidth, precision : high },
+        { type : sampler2d, name : bedBaseColor },
+        { type : float4, name : bedUvTransform, precision : high },
+        { type : float, name : bedMaterialAvailable },
+        { type : sampler2d, name : bedSceneColor, precision : high },
+        { type : float, name : bedSceneAvailable },
+        { type : float, name : lakeBedSourceScale, precision : high },
+        { type : sampler2d, name : lakePlanar, precision : high },
+        { type : float, name : lakePlanarReady },
+        { type : float3, name : absorption },
+        { type : float3, name : scattering },
+        { type : sampler2d, name : foamCells },
+        { type : float3, name : deepWaterColor },
+        { type : float, name : opticalThickness },
+        { type : float, name : roughness },
+        { type : float, name : foamStrength }
+        ,{ type : sampler2d, name : capillaryNormal }
+        ,{ type : sampler2dArray, name : microWaveMoments, precision : high }
+        ,{ type : float4, name : microWaveInfo, precision : high }
+        ,{ type : float4, name : floatContactA, precision : high }
+        ,{ type : float4, name : floatContactB, precision : high }
+    ]
+}
+vertex {
+#include "solum_water_gerstner.inc"
+    highp float geometryBand(highp float phaseSpan) {
+        // Keep four samples/cycle,fade to zero BEFORE violating Nyquist.
+        return 1.0-smoothstep(1.5707963,3.1415927,phaseSpan);
+    }
+    void materialVertex(inout MaterialVertexInputs material) {
+        // Object-domain transform includes Filament's render-origin shift.
+        // Profile bounds are user/world SI,not the temporary render origin.
+        highp float2 p=material.worldPosition.xz+getWorldOffset().xz;
+        highp float2 size=materialParams.waveBounds.yw-materialParams.waveBounds.xz;
+        highp float2 k=6.2831853*materialParams.waveShape.yz/size;
+        highp float a=(p.x-materialParams.waveBounds.x)*k.x+materialParams.simulationTime*materialParams.waveSpeed.x;
+        highp float b=(p.y-materialParams.waveBounds.z)*k.y-materialParams.simulationTime*materialParams.waveSpeed.y;
+        highp float h=materialParams.waveShape.x;
+        highp float2 cell=max(getCustom0().xy,float2(0.0));
+        material.waterLabel=float4(p,0,0);
+        highp float2 legacyBand=float2(geometryBand(k.x*cell.x),geometryBand(k.y*cell.y));
+        material.worldPosition.y=materialParams.waveShape.w+h*(.62*sin(a)*legacyBand.x+.38*sin(b)*legacyBand.y)-getWorldOffset().y;
+        material.worldNormal=normalize(float3(-h*.62*cos(a)*k.x*legacyBand.x,1,-h*.38*cos(b)*k.y*legacyBand.y));
+        if(materialParams.waveModel>.5&&materialParams.waveModel<1.5){
+            highp float base=sqrt(k.x*k.y),omega=sqrt(9.80665*base);
+            highp float2 local=p-(materialParams.waveBounds.xz+materialParams.waveBounds.yw)*.5;
+            highp float height=0.0,dx=0.0,dz=0.0;
+#define SOLUM_WAVE(DX,DZ,F,R,W,P,M) { \
+            highp float2 axis=base*float(F)*float2(DX,DZ); \
+            highp float speed=omega*float(R)*mix(materialParams.waveSpeed.x,materialParams.waveSpeed.y,float(M)); \
+            highp float phase=dot(local,axis)-materialParams.simulationTime*speed+float(P); \
+            highp float sn=sin(phase),cs=cos(phase),amp=h*float(W); \
+            highp float span=dot(abs(axis),cell); \
+            highp float fundamental=geometryBand(span),harmonic=geometryBand(2.0*span); \
+            height+=amp*(cs*fundamental+.15*(2.0*cs*cs-1.0)*harmonic); \
+            highp float derivative=-amp*sn*(fundamental+.6*cs*harmonic); \
+            dx+=derivative*axis.x;dz+=derivative*axis.y; }
+#include "../cpp/matter/SolumWaterSpectrum.inc"
+#undef SOLUM_WAVE
+            material.worldPosition.y=materialParams.waveShape.w+height-getWorldOffset().y;
+            material.worldNormal=normalize(float3(-dx,1,-dz));
+        }
+        if(materialParams.waveModel>1.5){
+            highp float3 displacement,J;highp float2 gradient;highp float foam,variance;
+            choppyField(p,cell,1000.0,1000.0,displacement,J,gradient,foam,variance);
+            highp float2 worldXZ=p+displacement.xz;
+            highp float available;highp float bed=bedHeightAt(worldXZ,available);
+            highp float mask=mix(1.0,waterDepthMask(materialParams.waveShape.w-bed),available);
+            material.worldPosition.xz=worldXZ-getWorldOffset().xz;
+            material.worldPosition.y=materialParams.waveShape.w+mask*displacement.y-getWorldOffset().y;
+            // Fragment computes the fine field;never interpolate coarse normal
+            // facets into the reflection/refraction interface.
+            material.worldNormal=float3(0,1,0);
+        }
+#ifdef WATER_DIAG_FLAT_SURFACE
+        material.worldPosition.y=materialParams.waveShape.w-getWorldOffset().y;
+        material.worldNormal=float3(0.0,1.0,0.0);
+#endif
+    }
+}
+fragment {
+#include "solum_water_gerstner.inc"
+#include "solum_water_bed_material.inc"
+#ifdef WATER_FLOAT_CONTACTS
+    // Visual contact normal only, anchored to a committed rigid pose.
+    // No persistent flow field, extra pass, or physics displacement.
+    highp float2 floatContactSlope(highp float3 world,highp float4 contact,highp float t) {
+        highp float2 delta=world.xz-contact.xy;
+        highp float r2=dot(delta,delta);
+        if(r2<.64*.64||r2>1.63*1.63)return float2(0.0);
+        highp float r=sqrt(r2);
+        highp float immersion=smoothstep(.008,.057,world.y-(contact.z-.144));
+        highp float support=smoothstep(.66,.82,r)*(1.0-smoothstep(1.05,1.61,r));
+        float phase=19.0*(r-.8)-5.2*t;
+        float ripple=(.035+.065*contact.w)*cos(phase)*support*immersion;
+        return float2(-delta.x,delta.y)*(ripple/r);
+    }
+#endif
+#ifdef WATER_SHORE_SURF_PACKAGE
+#include "solum_water_shore_wetting.inc"
+#endif
+#if !defined(VARIANT_DEPTH) && !defined(VARIANT_HAS_SSR)
+    // Pinned Filament1.71 lit helper,defined later in the same shader. Reuse
+    // its actual SH/cubemap dispatch rather than a second irradiance policy.
+    float3 diffuseIrradiance(const float3 n);
+    float3 prefilteredDFG(float perceptualRoughness,float NoV);
+#ifdef WATER_LAKE_STABLE_REVIEW
+    highp float2 lakeBedUv(highp float2 uv) {
+        return (uv-.5)*materialParams.lakeBedSourceScale+.5;
+    }
+    float lakeBedCoverage(highp float2 uv) {
+        highp float2 margin = min(uv,1.0-uv)*float2(textureSize(materialParams_bedSceneColor,0));
+        return smoothstep(0.0,8.0,min(margin.x,margin.y));
+    }
+    // Same Filament 1.71 directional shadow receiver used by the lit BRDF.
+    // When unavailable, custom volume lighting stays sky-only instead of
+    // inventing an unshadowed directional contribution.
+#if defined(VARIANT_HAS_SHADOWING) && defined(VARIANT_HAS_DIRECTIONAL_LIGHTING)
+    int getShadowCascade();
+    highp vec4 getShadowPosition(const int cascade);
+#ifdef VARIANT_HAS_VSM
+    float shadow(const bool directional,const highp sampler2DArray map,const int index,highp vec4 position,highp float zLight);
+#else
+    float shadow(const bool directional,const mediump sampler2DArrayShadow map,const int index,highp vec4 position,highp float zLight);
+#endif
+#endif
+    float lakeVolumeSunVisibility() {
+#if defined(VARIANT_HAS_SHADOWING) && defined(VARIANT_HAS_DIRECTIONAL_LIGHTING)
+        int cascade=getShadowCascade();
+        if((frameUniforms.directionalShadows&1)!=0 && (frameUniforms.cascades&((1<<cascade)<<8))!=0)
+            return shadow(true,sampler0_shadowMap,cascade,getShadowPosition(cascade),0.0);
+#endif
+        return 0.0;
+    }
+#endif
+#endif
+#if !defined(VARIANT_DEPTH)
+    highp float2 opaqueDepthUv(highp float2 uv) {
+#ifdef WATER_NATIVE_DEPTH_UV
+        return uv;
+#else
+        return uvToRenderTargetUV(uv);
+#endif
+    }
+    highp float interpolatedOpaqueDepth(highp float2 uv,out highp float coverage) {
+        // Reverse projection depth is affine over a planar triangle. A nearest
+        // texel Z comparison amplifies subpixel offsets into metre-scale errors
+        // at a grazing bed. Reconstruct depth at the actual projected UV.
+        // Do not interpolate a missing/sky corner into a fictitious bed hit.
+        int2 dimensions=textureSize(sampler0_structure,0);
+        highp float2 q=clamp(uv*float2(dimensions)-.5,float2(0),float2(dimensions-1));
+        int2 lo=int2(floor(q)),hi=min(lo+1,dimensions-1);
+        highp float2 f=q-float2(lo);
+        highp float a=texelFetch(sampler0_structure,lo,0).r;
+        highp float b=texelFetch(sampler0_structure,int2(hi.x,lo.y),0).r;
+        highp float c=texelFetch(sampler0_structure,int2(lo.x,hi.y),0).r;
+        highp float d=texelFetch(sampler0_structure,hi,0).r;
+        coverage=step(1.0/16777216.0,min(min(a,b),min(c,d)));
+        return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+    }
+    highp float opaquePointIsBed(highp float2 uv,highp float depth,highp mat4 invProjection) {
+        highp float4 viewHit=invProjection*float4(uv*2.0-1.0,depth,1.0);
+        highp float4 userHit=getUserWorldFromWorldMatrix()*getWorldFromViewMatrix()*viewHit;
+        highp float3 sourcePoint=userHit.xyz/max(userHit.w,.000001);
+        highp float available;
+        highp float bed=bedHeightAt(sourcePoint.xz,available);
+        return available*step(.000001,userHit.w)*(1.0-step(.03,abs(sourcePoint.y-bed)));
+    }
+#ifdef WATER_OPTICS_REPAIR
+    highp float repairDepthZ(highp float raw,highp mat4 invProjection) {
+        return (raw*invProjection[2].z+invProjection[3].z)/
+            max(raw*invProjection[2].w+invProjection[3].w,1.0/16777216.0);
+    }
+    highp float exitAxisDistance(highp float p,highp float d,highp float low,highp float high) {
+        if(abs(d)<.00001)return 1e6;
+        return ((d>0.0?high:low)-p)/d;
+    }
+#ifdef WATER_OBJECT_RAY_SEARCH
+    highp float raySceneGap(highp float4 startClip,highp float4 rayClip,highp float t,
+            highp float startZ,highp float directionZ,highp mat4 invProjection,
+            out highp float2 uv,out highp float raw) {
+        highp float4 clip=startClip+rayClip*t;
+        uv=clip.xy/max(clip.w,.000001)*.5+.5;
+        raw=0.0;
+        if(clip.w<=.000001||any(lessThan(uv,float2(0.0)))||any(greaterThan(uv,float2(1.0))))
+            return -1e6;
+        raw=textureLod(sampler0_structure,opaqueDepthUv(uv),0.0).r;
+        if(raw<=1.0/16777216.0)return -1e6;
+        return repairDepthZ(raw,invProjection)-(startZ+t*directionZ);
+    }
+#endif
+#endif
+#endif
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        // Custom wet-domain coverage must also work in a depth-only pass,
+        // which deliberately has no opaque-scene/IBL samplers.
+        highp float available;highp float bed=bedHeightAt(getUserWorldPosition().xz,available);
+        if(available>.5&&getUserWorldPosition().y<=bed)discard;
+        prepareMaterial(material);
+#else
+        highp float2 p=getUserWorldPosition().xz;
+        highp float t=materialParams.simulationTime;
+        // Fine capillary normal detail is visual-only,not an extra displacement
+        // or a second fluid surface height used by physics.
+        // Seeded broadband normal data, filtered with mipmaps. Two scales,
+        // independent drift and rotated basis avoid the crossed-sine grid.
+        highp float2 uv=p/1.7+float2(t*.026,t*.011);
+        highp float2 rotated=float2(.763*p.x-.646*p.y,.646*p.x+.763*p.y)/3.91;
+        float2 n0=texture(materialParams_capillaryNormal,uv).xy*2.0-1.0;
+        float2 n1=texture(materialParams_capillaryNormal,rotated+float2(-t*.009,t*.018)).xy*2.0-1.0;
+        float2 slope=.65*n0+.35*float2(.763*n1.x+.646*n1.y,-.646*n1.x+.763*n1.y);
+        highp float microVariance=0.0;
+        if(materialParams.microWaveInfo.w>.5){
+            // Immutable loopable slope/moment DATA. The shared native clock
+            // selects layers;no per-frame texture uploads or second solver.
+            highp float cs=cos(materialParams.waveWind),sn=sin(materialParams.waveWind);
+            highp float2 local=float2(cs*p.x+sn*p.y,-sn*p.x+cs*p.y)/materialParams.microWaveInfo.x;
+            highp float microClock=t;
+#ifdef WATER_LAKE_STABLE_REVIEW
+            // Only the unresolved render detail uses this 8m/8s periodic
+            // map. Slowly warp its local domain and clock with independent
+            // world-scale periods, no added texture taps/history/random pop.
+            highp float2 warped=local*materialParams.microWaveInfo.x;
+            local+=.14*float2(sin(dot(warped,float2(.23,.091))+t*.167),
+                sin(dot(warped,float2(-.122,.197))-t*.127+1.83));
+            microClock+=.41*sin(dot(warped,float2(.065,.092))+t*.229);
+#endif
+            highp float layer=fract(microClock/materialParams.microWaveInfo.z)*materialParams.microWaveInfo.y;
+            highp float first=floor(layer),next=mod(first+1.0,materialParams.microWaveInfo.y);
+            highp float4 m0=texture(materialParams_microWaveMoments,float3(local,first));
+            highp float4 m1=texture(materialParams_microWaveMoments,float3(local,next));
+            highp float4 m=mix(m0,m1,fract(layer));
+            highp float2 worldSlope=float2(cs*m.x-sn*m.y,sn*m.x+cs*m.y);
+            slope=float2(-worldSlope.x,worldSlope.y);
+            // Filtered E[s^2]-E[s]^2 retains unresolved wave energy in BRDF.
+            // Isotropic diagonal-moment approximation,not full anisotropic LEAN.
+            // Temporal interpolation reconstructs an instant,not a shutter
+            // average. Mixing raw moments first adds false variance between
+            // the two instantaneous means (even at a fully resolved pixel).
+            microVariance=mix(max(m0.z+m0.w-dot(m0.xy,m0.xy),0.0),
+                max(m1.z+m1.w-dot(m1.xy,m1.xy),0.0),fract(layer));
+        }
+#ifdef WATER_LAKE_STABLE_REVIEW
+        // Sand-sized capillaries should change the reflection only slightly
+        // at this scale. Reduce high-frequency slope and its moment energy
+        // together; preserve the world-space main waves and Filament Fresnel.
+        slope*=.62;
+        microVariance*=.62*.62;
+#endif
+#ifdef WATER_DIAG_NO_DETAIL
+        slope=float2(0.0);microVariance=0.0;
+#endif
+        // Sparse-vertex normals alias short waves into moving quad facets.
+        // Same native field evaluated per pixel; subpixel bands become normal
+        // variance/roughness,not flickering geometry-dependent highlights.
+        highp float2 size=materialParams.waveBounds.yw-materialParams.waveBounds.xz;
+        highp float2 k=6.2831853*materialParams.waveShape.yz/size;
+        highp float h=materialParams.waveShape.x;
+        highp float2 gradient=float2(0.0);
+        float lostVariance=microVariance;
+        highp float bedAvailable;highp float2 bedGradient;
+        highp float bed=bedHeightAndGradient(p,bedAvailable,bedGradient);
+        // Shared wet-domain coverage. Do not draw a water fragment inside the
+        // authored bed just because the coarser shore mesh lies slightly lower.
+        highp float filmDepth=getUserWorldPosition().y-bed;
+#ifdef WATER_POND_REVIEW
+        // Calm sheltered water: amplitude, and squared amplitude for the
+        // unresolved slope variance. Smooth the ripples in very shallow
+        // water, not the geometric water/bed boundary or native wave state.
+        highp float filmBand=clamp(max(.085,2.0*fwidth(filmDepth)),.085,.19);
+        highp float shoreDamping=mix(.14,.39,smoothstep(.015,.44,filmDepth));
+        slope*=shoreDamping;
+        lostVariance*=shoreDamping*shoreDamping;
+#endif
+#ifdef WATER_FLOAT_CONTACTS
+        highp float3 waterWorld=getUserWorldPosition();
+        slope+=floatContactSlope(waterWorld,materialParams.floatContactA,t)
+            +floatContactSlope(waterWorld,materialParams.floatContactB,t);
+#endif
+#ifdef WATER_SHORE_SURF_PACKAGE
+        // Thin water breaks small glare before the large form; retain
+        // unresolved-frequency energy on deeper and more distant water.
+        highp float shallowRipple=mix(1.0,mix(.25,1.0,smoothstep(.04,.65,filmDepth)),bedAvailable);
+        slope*=shallowRipple;
+        lostVariance*=shallowRipple*shallowRipple;
+#endif
+        bool dryBed=bedAvailable>.5&&filmDepth<=0.0;
+        highp float bedDepth=materialParams.waveShape.w-bed;
+        highp float waveFoam=0.0;
+        if(materialParams.waveModel>.5&&materialParams.waveModel<1.5){
+            highp float base=sqrt(k.x*k.y),omega=sqrt(9.80665*base);
+            highp float2 local=p-(materialParams.waveBounds.xz+materialParams.waveBounds.yw)*.5;
+#define SOLUM_WAVE(DX,DZ,F,R,W,P,M) { \
+            highp float2 axis=base*float(F)*float2(DX,DZ); \
+            highp float speed=omega*float(R)*mix(materialParams.waveSpeed.x,materialParams.waveSpeed.y,float(M)); \
+            highp float phase=dot(local,axis)-t*speed+float(P); \
+            highp float sn=sin(phase),cs=cos(phase),amp=h*float(W); \
+            float footprint=max(abs(dFdx(phase)),abs(dFdy(phase))); \
+            float band=1.0-smoothstep(1.5707963,3.1415927,footprint); \
+            float harmonic=1.0-smoothstep(1.5707963,3.1415927,2.0*footprint); \
+            gradient+=-amp*sn*(band+.6*cs*harmonic)*axis; \
+            lostVariance+=.5*amp*amp*dot(axis,axis)*((1.0-band*band)+.09*(1.0-harmonic*harmonic)); }
+#include "../cpp/matter/SolumWaterSpectrum.inc"
+#undef SOLUM_WAVE
+        }else if(materialParams.waveModel<.5){
+            highp float a=(p.x-materialParams.waveBounds.x)*k.x+t*materialParams.waveSpeed.x;
+            highp float b=(p.y-materialParams.waveBounds.z)*k.y-t*materialParams.waveSpeed.y;
+            highp float2 fullGradient=float2(h*.62*cos(a)*k.x,h*.38*cos(b)*k.y);
+            float2 band=1.0-smoothstep(float2(1.5707963),float2(3.1415927),
+                max(abs(dFdx(float2(a,b))),abs(dFdy(float2(a,b)))));
+            gradient=fullGradient*band;
+        }
+        if(materialParams.waveModel>1.5){
+            highp float2 label=variable_waterLabel.xy;
+            highp float2 footprint=abs(dFdx(label))+abs(dFdy(label));
+            highp float3 displacement,J;highp float2 g;highp float phaseFoam,variance;
+            choppyField(label,footprint,bedDepth,filmDepth,displacement,J,g,phaseFoam,variance);
+            highp float det=J.x*J.z-J.y*J.y;
+            highp float2 fullGradient=float2(J.z*g.x-J.y*g.y,J.x*g.y-J.y*g.x)/max(det,.01);
+            highp float maskSlope;
+            highp float mask=mix(1.0,waterDepthMaskAndSlope(bedDepth,maskSlope),bedAvailable);
+            highp float2 maskGradient=-maskSlope*bedGradient;
+            gradient=fullGradient*mask+displacement.y*maskGradient;
+            lostVariance+=variance*mask*mask;
+            waveFoam=clamp(phaseFoam*bedAvailable,0.0,1.0);
+#ifdef WATER_SHORE_SURF_PACKAGE
+            // Compression of the resolved wave field, not travelling white
+            // noise. The aged spectral contribution becomes a trailing lace.
+            highp float compression=smoothstep(.035,.22,1.0-det);
+            highp float wetFront=smoothstep(.004,.026,filmDepth)
+                *(1.0-smoothstep(.32,1.05,filmDepth));
+            waveFoam=max(waveFoam*.70,compression*wetFront*bedAvailable);
+#endif
+        }
+#ifdef WATER_DIAG_FLAT_SURFACE
+        gradient=float2(0);lostVariance=0.0;
+#endif
+        highp float3 filteredNormal=normalize(float3(-gradient.x+slope.x,1,-gradient.y-slope.y));
+        highp mat3 frame=getWorldTangentFrame();
+        material.normal=normalize(float3(slope,1)); // SOURCE for degenerate TBN
+        if(abs(determinant(frame))>.00001)material.normal=inverse(frame)*filteredNormal;
+        float variance=lostVariance+.15*(dot(dFdx(filteredNormal),dFdx(filteredNormal))
+            +dot(dFdy(filteredNormal),dFdy(filteredNormal)));
+        prepareMaterial(material);
+        // Clear dielectric interface,not blue/green opaque paint. Colour is
+        // produced by the volume absorption below; dark baseColor would tint
+        // transmission a SECOND time and make the whole sheet nearly black.
+        float3 water=float3(.94,.98,.99);
+        material.metallic=0.0;
+        // Let Filament derive dielectric F0 from IOR. Its reflectance input
+        // is NOT a direct F0 value; setting .0204 there nearly removes reflection.
+        material.ior=1.333;
+#ifdef WATER_DIAG_NO_REFRACTION
+        material.ior=1.0;
+#endif
+        material.absorption=materialParams.absorption;
+        if(materialParams.waveModel>1.5)material.absorption+=materialParams.scattering;
+#ifdef WATER_DIAG_NO_ABSORPTION
+        material.absorption=float3(0.0);
+#endif
+        // Reuse the accepted current opaque-depth input,not an authored
+        // uniform1.25m slab in front of every shallow object. Units metres.
+        highp float2 originalDepthUv=opaqueDepthUv(getNormalizedPhysicalViewportCoord().xy);
+        highp float rawScene=textureLod(sampler0_structure,originalDepthUv,0.0).r;
+        highp float rawSurface=getNormalizedPhysicalViewportCoord().z;
+        highp mat4 invProjection=getViewFromClipMatrix();
+        highp float sceneZ=(rawScene*invProjection[2].z+invProjection[3].z)
+            /max(rawScene*invProjection[2].w+invProjection[3].w,1.0/16777216.0);
+        highp float surfaceZ=(rawSurface*invProjection[2].z+invProjection[3].z)
+            /max(rawSurface*invProjection[2].w+invProjection[3].w,1.0/16777216.0);
+        highp float3 toEye=getWorldViewVector();
+        highp float viewCos=max(abs((getViewFromWorldMatrix()*float4(toEye,0.0)).z),.05);
+        highp float airRayMetres=max(surfaceZ-sceneZ,0.0)/viewCos;
+        highp float3 intoWater=refract(-toEye,getWorldNormalVector(),1.0/material.ior);
+        // Scene depth lies on the UNREFRACTED camera ray. Convert that gap
+        // to local tangent-plane depth,then intersect the REFRACTED direction
+        // with that plane. Reusing airRayMetres directly gives wrong parallax.
+        // World-Y heightfield: a negative wave-normal/view dot does NOT mean
+        // zero liquid depth. That old clamp painted grazing wave facets white
+        // (false contact foam) and collapsed their refraction to the source UV.
+        // Start from the actual vertical separation to the opaque hit; the
+        // bounded projected-depth iterations below refine against its geometry.
+        highp float verticalDepth=airRayMetres*max(toEye.y,0.0);
+        highp float rayMetres=min(materialParams.opticalThickness,
+            verticalDepth/max(abs(intoWater.y),.05));
+        // Thin refraction projects the exit point and samples a CLAMP texture.
+        // An offscreen ray therefore used to stretch the screen edge through
+        // the ocean. Refine against the SAME opaque depth, bounded2 extra taps;
+        // unavailable/disoccluded rays use the deep-medium fallback below.
+        float originalOpaque=step(1.0/16777216.0,rawScene);
+        float rayValid=originalOpaque;
+        float bedSolutionValid=0.0,projectedBedVisible=0.0,projectedBedCoverage=0.0;
+        highp float bedHitHeight=bed;highp float2 bedHitGradient=bedGradient;
+        highp float directionZ=(getViewFromWorldMatrix()*float4(intoWater,0.0)).z;
+        // At a grazing shore, iterating projected scene depth is not a
+        // contraction: a tiny normal change can jump to a very different
+        // camera ray and produce repeated teeth on an otherwise smooth bed.
+        // Intersect the EXISTING shared heightfield in world metres instead.
+        // Opaque objects above that field still use the screen-depth path.
+        highp float localBedGap=max(getUserWorldPosition().y-bed,0.0);
+        // A grazing AIR ray can see sky although the refracted WATER ray
+        // reaches the known bed. Original screen coverage is not a condition
+        // for testing that world-space intersection.
+        float originalIsBed=step(localBedGap,verticalDepth+.15);
+#if defined(WATER_DIAG_WORLD_BED_CLASSIFICATION) || defined(WATER_COHERENT_OBJECT_SOURCE)
+        if (bedAvailable>.5 && originalOpaque>.5) {
+            // The old test compared unrelated points: the bed directly
+            // below the entry and the opaque hit farther down the AIR ray.
+            // On a shelf or upslope the same terrain was mislabelled as a
+            // foreground object. Reconstruct at the nearest depth texel's
+            // centre, not at the possibly subpixel colour coordinate.
+            highp float2 dim=float2(textureSize(sampler0_structure,0));
+            highp float2 texel=clamp(floor(originalDepthUv*dim),float2(0.0),dim-1.0);
+            highp float2 logicalUv=opaqueDepthUv((texel+.5)/dim);
+            originalIsBed=opaquePointIsBed(logicalUv,rawScene,invProjection);
+        }
+#endif
+        bool sharedBottom=bedAvailable>.5 && (originalOpaque<.5||originalIsBed>.5);
+#ifdef WATER_COHERENT_OBJECT_SOURCE
+        // Independently solve the background when the original air pixel
+        // contains an object. The two receivers must not share a distance.
+        highp float bedDistance=0.0;
+        bool needBed=bedAvailable>.5;
+#else
+        bool needBed=sharedBottom;
+#endif
+#ifdef WATER_OPTICS_REPAIR
+        bool longBedSegment=false;
+#endif
+        if(needBed){
+            if(sharedBottom)rayValid=1.0;
+            highp float derivative=intoWater.y-dot(bedGradient,intoWater.xz);
+            highp float distance=clamp(localBedGap/max(-derivative,.001),0.0,materialParams.opticalThickness);
+            highp float available=1.0;
+            for(int iteration=0;iteration<2;iteration++){
+                highp float sampleAvailable;highp float2 g;
+                highp float height=bedHeightAndGradient(p+intoWater.xz*distance,sampleAvailable,g);
+                available*=sampleAvailable;
+                highp float residual=getUserWorldPosition().y+intoWater.y*distance-height;
+                derivative=intoWater.y-dot(g,intoWater.xz);
+                available*=step(.001,-derivative);
+                distance=clamp(distance-residual/min(derivative,-.001),0.0,materialParams.opticalThickness);
+            }
+            highp float sampleAvailable;
+            highp float height=bedHeightAndGradient(p+intoWater.xz*distance,sampleAvailable,bedHitGradient);
+            bedHitHeight=height;
+            highp float residual=abs(getUserWorldPosition().y+intoWater.y*distance-height);
+            bedSolutionValid=available*sampleAvailable*(1.0-step(.015,residual));
+#ifdef WATER_OPTICS_REPAIR
+            if(bedSolutionValid<.5 && localBedGap>0.0 && intoWater.y<-.001) {
+                // Newton can step over a slope or leave the finite tile. A
+                // valid bracket inside the authored tile is independent of
+                // that step. Never read a clamped texel as an infinite floor.
+                highp float cap=materialParams.opticalThickness;
+                highp float2 edge=float2(
+                    exitAxisDistance(p.x,intoWater.x,materialParams.bedBounds.x,materialParams.bedBounds.y),
+                    exitAxisDistance(p.y,intoWater.z,materialParams.bedBounds.z,materialParams.bedBounds.w));
+                highp float hi=max(0.0,min(cap,min(edge.x,edge.y)-.002));
+                highp float entryY=getUserWorldPosition().y;
+                highp float gHi=entryY+intoWater.y*hi-bedHeightAt(p+intoWater.xz*hi,sampleAvailable);
+                if(sampleAvailable>.5 && hi>.0 && gHi<0.0){
+                    highp float lo=0.0,gLo=localBedGap;
+                    for(int i=0;i<8;i++){
+                        highp float mid=.5*(lo+hi);
+                        highp float gMid=entryY+intoWater.y*mid-bedHeightAt(p+intoWater.xz*mid,sampleAvailable);
+                        if(gMid>0.0){lo=mid;gLo=gMid;}else{hi=mid;gHi=gMid;}
+                    }
+                    distance=mix(lo,hi,gLo/max(gLo-gHi,.000001));
+                    bedHitHeight=bedHeightAndGradient(p+intoWater.xz*distance,sampleAvailable,bedHitGradient);
+                    bedSolutionValid=sampleAvailable*(1.0-step(.03,abs(entryY+intoWater.y*distance-bedHitHeight)));
+                }else if(sampleAvailable>.5 && hi>=cap-.01 && gHi>0.0){
+                    // This branch models the bounded open-shelf profile.
+                    // A signed interval is not a general first-hit proof for
+                    // arbitrary overhangs or nonmonotone bathymetry.
+                    longBedSegment=sharedBottom;
+                    distance=cap;
+                }
+            }
+#endif
+            if(sharedBottom){rayValid*=bedSolutionValid;rayMetres=distance;}
+#ifdef WATER_COHERENT_OBJECT_SOURCE
+            bedDistance=distance;
+#endif
+        }
+        for(int iteration=0;iteration<2;iteration++){
+          if(!sharedBottom){
+            highp float4 clip=getClipFromWorldMatrix()*float4(getWorldPosition()+intoWater*rayMetres,1.0);
+            highp float2 rayUv=clip.xy/max(clip.w,.00001)*.5+.5;
+            float onScreen=step(.00001,clip.w)*step(0.0,rayUv.x)*step(rayUv.x,1.0)
+                *step(0.0,rayUv.y)*step(rayUv.y,1.0);
+            highp float hitRaw=textureLod(sampler0_structure,opaqueDepthUv(clamp(rayUv,float2(0),float2(1))),0.0).r;
+            highp float hitZ=(hitRaw*invProjection[2].z+invProjection[3].z)
+                /max(hitRaw*invProjection[2].w+invProjection[3].w,1.0/16777216.0);
+            highp float distance=(hitZ-surfaceZ)/min(directionZ,-.0001);
+            rayValid*=onScreen*step(1.0/16777216.0,hitRaw)*step(.0,distance);
+            rayMetres=clamp(distance,0.0,materialParams.opticalThickness);
+          }
+        }
+#ifdef WATER_OBJECT_TEXEL_PROOF
+        bool certifiedSearchTexel=false;
+#endif
+#ifdef WATER_OBJECT_RAY_SEARCH
+        // The air ray may see the bed while the water ray hits a nearer
+        // object. Traverse that bounded segment instead of classifying
+        // solely by the original pixel. No hidden-layer claims.
+        if(bedSolutionValid>.5 && bedDistance>.04 && bedDistance<10.0 &&
+                surfaceZ> -35.0 && intoWater.y<-.05 && directionZ<-.001){
+            highp mat4 clipFromWorld=getClipFromWorldMatrix();
+            highp float4 startClip=clipFromWorld*float4(getWorldPosition(),1.0);
+            highp float4 rayClip=clipFromWorld*float4(intoWater,0.0);
+            highp float lo=0.0,loGap;
+            highp float2 sampleUv; highp float sampleRaw;
+            loGap=raySceneGap(startClip,rayClip,lo,surfaceZ,directionZ,invProjection,sampleUv,sampleRaw);
+            for(int j=1;j<=12;j++){
+                highp float hi=bedDistance*float(j)/12.0;
+                highp float hiGap=raySceneGap(startClip,rayClip,hi,surfaceZ,directionZ,invProjection,sampleUv,sampleRaw);
+                if(loGap<0.0 && loGap> -1e5 && hiGap>=0.0){
+                    highp float left=lo,right=hi;
+                    for(int i=0;i<4;i++){
+                        highp float mid=.5*(left+right);
+                        highp float gap=raySceneGap(startClip,rayClip,mid,surfaceZ,directionZ,invProjection,sampleUv,sampleRaw);
+                        if(gap<0.0)left=mid;else right=mid;
+                    }
+                    highp float gap=raySceneGap(startClip,rayClip,right,surfaceZ,directionZ,invProjection,sampleUv,sampleRaw);
+                    highp float2 dim=float2(textureSize(sampler0_structure,0));
+                    highp float2 texel=clamp(floor(opaqueDepthUv(sampleUv)*dim),float2(0.0),dim-1.0);
+                    highp float2 logical=opaqueDepthUv((texel+.5)/dim);
+                    highp float targetZ=repairDepthZ(sampleRaw,invProjection);
+                    // Reject a discontinuous crossing over the silhouette
+                    // or a ray that terminates on the terrain owner.
+                    if(gap>=0.0 && gap<.035+.002*abs(targetZ) && targetZ<surfaceZ-.002 &&
+                            opaquePointIsBed(logical,sampleRaw,invProjection)<.5){
+                        sharedBottom=false;
+                        rayMetres=right;
+                        rayValid=1.0;
+#if defined(WATER_OBJECT_TEXEL_PROOF) && !defined(VARIANT_HAS_SSR)
+                        certifiedSearchTexel=all(equal(textureSize(sampler0_ssr,0).xy,textureSize(sampler0_structure,0)));
+#endif
+                        break;
+                    }
+                }
+                lo=hi;
+                loGap=hiGap;
+            }
+        }
+#endif
+        highp float4 exitClip=getClipFromWorldMatrix()*float4(getWorldPosition()+intoWater*rayMetres,1.0);
+        highp float2 exitUv=exitClip.xy/max(exitClip.w,.00001)*.5+.5;
+        rayValid*=step(.00001,exitClip.w)*step(0.0,exitUv.x)*step(exitUv.x,1.0)
+            *step(0.0,exitUv.y)*step(exitUv.y,1.0);
+#ifdef WATER_OPTICS_REPAIR
+        if(!sharedBottom && rayValid>0.0
+#ifdef WATER_OBJECT_TEXEL_PROOF
+                && !certifiedSearchTexel
+#endif
+                ){
+            // A projected update is only a guess. Validate at the final
+            // coordinate; blending UVs on a reject can sweep through the
+            // silhouette of a different surface and duplicate its colour.
+            highp float coverage;
+            highp float hitRaw=interpolatedOpaqueDepth(opaqueDepthUv(exitUv),coverage);
+            highp float expectedZ=surfaceZ+directionZ*rayMetres;
+            highp float hitZ=repairDepthZ(hitRaw,invProjection);
+            highp float nearestRaw=textureLod(sampler0_structure,opaqueDepthUv(exitUv),0.0).r;
+            highp float nearestZ=repairDepthZ(nearestRaw,invProjection);
+            highp float tolerance=.025+.002*abs(expectedZ);
+            rayValid*=coverage*step(.002,surfaceZ-hitZ)*step(.002,surfaceZ-nearestZ)
+                *(1.0-smoothstep(tolerance,2.0*tolerance,max(abs(hitZ-expectedZ),abs(nearestZ-expectedZ))));
+        }
+        // The open-shelf long-segment fallback must not recover colour from
+        // a shorter, unrelated camera ray.
+        if(longBedSegment){originalOpaque=0.0;rayValid=0.0;}
+#endif
+        if(sharedBottom){
+            // Known bathymetry does not prove that its screen sample is
+            // visible: an intervening object may cover the projected point.
+            highp float coverage;
+            highp float hitRaw=interpolatedOpaqueDepth(opaqueDepthUv(clamp(exitUv,float2(0),float2(1))),coverage);
+            highp float hitZ=(hitRaw*invProjection[2].z+invProjection[3].z)
+                /max(hitRaw*invProjection[2].w+invProjection[3].w,1.0/16777216.0);
+            projectedBedCoverage=coverage*step(1.0/16777216.0,hitRaw);
+            // Validate the actual visible SOURCE against the same bed owner.
+            // Camera-Z error is ill-conditioned near the terrain silhouette:
+            // tiny sampling offsets become a large range error. World-height
+            // consistency still rejects an intervening object above the bed.
+            projectedBedVisible=projectedBedCoverage*opaquePointIsBed(clamp(exitUv,float2(0),float2(1)),hitRaw,invProjection);
+            rayValid*=projectedBedVisible;
+        }
+        // Revert smoothly to the KNOWN original opaque sample at screen
+        // boundaries. A missing refracted hit must not erase visible shallows.
+        highp float2 edgePixels=min(exitUv,1.0-exitUv)*getResolution().xy;
+        rayValid*=smoothstep(0.0,8.0,min(edgePixels.x,edgePixels.y));
+        // Filament divides by the SHADING-normal cosine. Match its contract
+        // while retaining the geometric tangent plane for the depth query.
+        // Only fade the sample location toward SOURCE if that original sample
+        // actually contains geometry. Otherwise fade transmission confidence,
+        // NOT the ray endpoint back into the sky.
+        highp float displayedDistance=rayMetres*mix(step(.00001,rayValid),rayValid,originalOpaque);
+        material.microThickness=displayedDistance*max(abs(dot(getWorldNormalVector(),intoWater)),.001);
+#ifdef WATER_DIAG_UNIFORM_THICKNESS
+        material.microThickness=materialParams.opticalThickness;
+#endif
+        // Only opaque geometry close below the surface can produce this
+        // intersection foam. Mesh bounds are NOT a shore/contact source.
+        // This is depth-contact foam,not a simulated wake or airborne splash.
+        float breakup=clamp(.5+2.5*(n0.x+n1.y)
+            +.18*sin(dot(p,float2(3.31,4.87))+t*.37),0.0,1.0);
+        float validOpaque=originalOpaque;
+        float foam=validOpaque*(1.0-smoothstep(.025,.22,verticalDepth))
+            *smoothstep(.25,.65,breakup)*materialParams.foamStrength;
+        if(materialParams.waveModel>1.5){
+            // Separate weak object contact from a phase-aged breaker trail.
+            // Bed depth is world data,not mesh bounds or screen-edge thickness.
+            float objectAboveBed=mix(1.0,1.0-originalIsBed,bedAvailable);
+            float contact=validOpaque*(1.0-smoothstep(.01,.09,verticalDepth))*objectAboveBed;
+            float shore=waveFoam*(1.0-smoothstep(.3,2.5,max(bedDepth,0.0)));
+            highp float2 drift=p+float2(-t*.024,t*.013);
+            float bubble=texture(materialParams_foamCells,drift*1.5).r;
+            float bubble2=texture(materialParams_foamCells,float2(.763*drift.x-.646*drift.y,.646*drift.x+.763*drift.y)*2.17).r;
+            float cells=bubble*bubble2;
+#ifdef WATER_SHORE_GROUP_FOAM
+            // Preserve cellular breaks at the crest while avoiding a
+            // product of two tiny values that removes nearly all coverage.
+            cells=bubble*mix(.42,1.0,bubble2);
+#endif
+#ifdef WATER_LAKE_STABLE_REVIEW
+            float gaps=smoothstep(.17,.67,bubble*mix(.49,1.0,bubble2));
+            cells=gaps*mix(.51,1.0,smoothstep(-.55,.72,sin(dot(p,float2(.74,-.62))+t*.21)));
+            shore=waveFoam*(1.0-.70*smoothstep(.38,2.8,max(bedDepth,0.0)));
+#endif
+#ifdef WATER_SHORE_SURF_PACKAGE
+            // Preserve a bright connected crest; finer turbulence cuts holes
+            // in the edges instead of replacing the whole crest with specks.
+            float broad=texture(materialParams_foamCells,p*.31+float2(t*.021,0)).r;
+            cells=mix(.36,1.0,smoothstep(.12,.75,.65*broad+.35*cells));
+            shore=smoothstep(.055,.58,shore);
+#ifdef WATER_SHORE_SUNSET_REVIEW
+            // Do not cut holes in the strongest leading front. Outside it,
+            // keep the same bubble mask on the lower-density trailing lace.
+            cells=mix(cells,1.0,smoothstep(.38,.83,shore));
+#endif
+#endif
+            foam=clamp(.18*contact+shore*cells,0.0,1.0)*materialParams.foamStrength;
+        }
+#ifdef WATER_DIAG_NO_FOAM
+        foam=0.0;
+#endif
+        // No opaque scene hit means a screen-space refracted ray cannot locate
+        // the bottom. Do not stretch the sky image below water. Use an authored
+        // opaque deep-medium fallback,retaining ordinary PBR/Fresnel reflection.
+        // This is NOT a volumetric scattering solution or hidden-geometry proof.
+        // A validated projected bed hit is also a legal transmission SOURCE.
+        // Never turn sky into a bottom hit when both sources are unavailable.
+        float transmissionValid=max(originalOpaque,rayValid);
+        highp float originalPath=mix(rayMetres,min(materialParams.opticalThickness,
+            verticalDepth/max(-intoWater.y,.05)),originalOpaque);
+        highp float transportPath=mix(originalPath,rayMetres,rayValid);
+        // Filament attenuates along the displayed (possibly faded) refracted
+        // segment. Account for the remaining physical path exactly once.
+        highp float3 sourceTint=exp(-material.absorption*max(transportPath-displayedDistance,0.0));
+        float3 medium=mix(materialParams.deepWaterColor,water*sourceTint,transmissionValid);
+        material.baseColor=float4(mix(medium,float3(.82,.87,.84),foam),1);
+        float baseR=materialParams.roughness;
+        float filteredR=sqrt(sqrt(clamp(baseR*baseR*baseR*baseR+min(2.0*variance,.08),0.0,1.0)));
+        material.roughness=mix(filteredR,.55,foam);
+        material.transmission=transmissionValid*(1.0-foam);
+#if !defined(VARIANT_HAS_SSR)
+        if(materialParams.waveModel>1.5){
+            // The SSR G-buffer variant exports normal/roughness only and has
+            // no IBL sampler. Radiance belongs to the ordinary lit colour pass.
+            // Homogeneous single-scattering integral,not opaque blue paint.
+            // Filament already applies exp(-extinction*path) to transmission.
+            // Its IBL and directional-light uniforms are PRE-exposed;w=0 keeps
+            // the integrated radiance from being exposed for a second time.
+            highp float3 extinction=max(materialParams.absorption+materialParams.scattering,float3(.00001));
+            // A screen-space miss does not make shallow water20m deep. Use
+            // the shared bathymetry when available;unknown coverage keeps the
+            // authored cap. This changes transport length,not the bed colour.
+            highp float bedRay=max(getUserWorldPosition().y-bed,0.0)/max(-intoWater.y,.05);
+            highp float fallbackPath=mix(materialParams.opticalThickness,
+                min(bedRay,materialParams.opticalThickness),bedAvailable);
+            highp float path=mix(fallbackPath,transportPath,transmissionValid);
+#ifdef WATER_LAKE_STABLE_REVIEW
+            // The visible original air ray may stay on screen even after the
+            // actual refracted bed ray has left it. In that case the same
+            // solved world endpoint should remain the transport receiver.
+            bool lakeKnownBed=sharedBottom&&bedSolutionValid>.5&&materialParams.bedMaterialAvailable>.5;
+            if(lakeKnownBed)path=rayMetres;
+#endif
+#ifdef WATER_OPTICS_REPAIR
+            if(longBedSegment)path=materialParams.opticalThickness;
+#endif
+#ifdef WATER_SINGLE_LAYER_TRANSPORT
+            highp float dedicatedBedWeight=0.0;
+            float3 dedicatedBed=float3(0.0);
+#ifdef WATER_COHERENT_BED_SOURCE
+            // A known bottom hit is one surface, whether or not the main
+            // opaque colour/mip is covered by foreground objects or sky.
+            // Choose the same radiance source and underwater path for all such hits.
+            if (bedSolutionValid>.5 && materialParams.bedSceneAvailable>.5) {
+                highp float bedPath=rayMetres;
+#ifdef WATER_COHERENT_OBJECT_SOURCE
+                bedPath=bedDistance;
+#endif
+                highp float4 clip=getClipFromWorldMatrix()*float4(getWorldPosition()+intoWater*bedPath,1.0);
+                highp float2 uv=clip.xy/max(clip.w,.00001)*.5+.5;
+#ifdef WATER_LAKE_STABLE_REVIEW
+                uv=lakeBedUv(uv);
+#endif
+                if (clip.w>.00001 && all(greaterThanEqual(uv,float2(0.0))) &&
+                    all(lessThanEqual(uv,float2(1.0)))) {
+                    float4 sampleBed=texture(materialParams_bedSceneColor,uvToRenderTargetUV(uv));
+                    dedicatedBedWeight=smoothstep(.5,.99,sampleBed.a);
+#ifdef WATER_LAKE_STABLE_REVIEW
+                    dedicatedBedWeight*=lakeBedCoverage(uv);
+#endif
+#ifdef WATER_COHERENT_OBJECT_SOURCE
+                    // When the displaced object receiver is rejected,
+                    // use the actual known bottom as a disocclusion proxy
+                    // instead of projecting the air view of the object a
+                    // second time. No invented bed on unavailable coverage.
+                    if(!sharedBottom)dedicatedBedWeight*=1.0-rayValid;
+#endif
+#ifdef WATER_POND_REVIEW
+                    // The unoccupied clear of this bed-only render target is
+                    // transparent black. Bilinear RGB over that clear is
+                    // already weighted by coverage. Undo that once, then
+                    // apply the validated receiver weight below; otherwise
+                    // both factors darken the same edge.
+                    sampleBed.rgb/=max(sampleBed.a,.5);
+#endif
+                    dedicatedBed=sampleBed.rgb*getExposure()*exp(-extinction*bedPath);
+                    path=mix(path,bedPath,dedicatedBedWeight);
+                }
+            }
+#endif
+#endif
+            highp float3 amount=clamp(materialParams.scattering*(1.0-exp(-extinction*path))/extinction,0.0,1.0);
+            float g=.4,cosTheta=dot(frameUniforms.lightDirection,intoWater);
+            float phase=(1.0-g*g)/(12.5663706*pow(max(1.0+g*g-2.0*g*cosTheta,.001),1.5));
+            // Current Filament1.71 float IBL decode is identity(.rgb);the helper
+            // is defined AFTER user material code and cannot be called here.
+            float3 sky=textureLod(sampler0_iblSpecular,float3(0,1,0),5.0).rgb*frameUniforms.iblLuminance;
+#ifdef WATER_LAKE_STABLE_REVIEW
+            // Broad incident radiance from the current sun-disc-free UDS
+            // cloud/sky capture, not directional sunset RGB across the pond.
+            // Let direction influence the scatter without painting a second
+            // sharp sky reflection over the existing Fresnel lobe.
+            float3 reflectedSky=reflect(-toEye,getWorldNormalVector());
+            reflectedSky.y=max(reflectedSky.y,.16);
+            sky=mix(sky,textureLod(sampler0_iblSpecular,normalize(reflectedSky),4.0).rgb
+                *frameUniforms.iblLuminance,.35);
+            float3 incoming=.5*sky+lakeVolumeSunVisibility()*phase
+                *frameUniforms.lightColorIntensity.rgb*frameUniforms.lightColorIntensity.w;
+#else
+            float3 incoming=.5*sky+phase*frameUniforms.lightColorIntensity.rgb*frameUniforms.lightColorIntensity.w;
+#endif
+            // Match Filament's integrated rough-interface energy. The former
+            // smooth-normal Schlick term approached1 at grazing views while
+            // the built-in rough refraction still transmitted substantial
+            // energy;losing a screen sample therefore painted a dark silhouette.
+            float NoV=max(dot(toEye,getWorldNormalVector()),.0001);
+            float3 dfg=prefilteredDFG(clamp(material.roughness,.045,1.0),NoV);
+            float f0=(material.ior-1.0)/(material.ior+1.0);f0*=f0;
+            float energy=clamp(mix(dfg.x,dfg.y,f0),0.0,1.0);
+            // Existing thin-interface series for a full transmitted path:
+            // E -> 2E/(1+E),therefore Ft weight=(1-E)/(1+E).
+            float interfaceTransmission=(1.0-energy)/(1.0+energy);
+#ifdef WATER_SINGLE_LAYER_TRANSPORT
+            // A water/air boundary is one interface,not a thin glass shell.
+            // Filament still owns reflected GGX;this material owns fluid volume.
+            interfaceTransmission=1.0-energy;
+#endif
+            material.emissive=float4(incoming*amount*interfaceTransmission*(1.0-foam),0);
+#ifdef WATER_LAKE_STABLE_REVIEW
+            if(materialParams.lakePlanarReady>.5){
+                // Mirror camera projects the mean water plane at the main
+                // camera's UV with Y reversed. Disturb that stable projection
+                // with resolved wave slopes, not subpixel capillary noise.
+                highp float3 flatPoint=getWorldPosition();
+                flatPoint.y=materialParams.waveShape.w-getWorldOffset().y;
+                highp float4 flatClip=getClipFromWorldMatrix()*float4(flatPoint,1.0);
+                highp float2 uv=flatClip.xy/max(flatClip.w,.0001)*.5+.5;
+                highp float2 waveView=(getViewFromWorldMatrix()*float4(-gradient.x,0.0,-gradient.y,0.0)).xy;
+                uv+=clamp(.047*waveView,float2(-.009),float2(.009));
+                uv.y=1.0-uv.y;
+                highp float2 margin=min(uv,1.0-uv);
+                float edge=step(.0001,flatClip.w)*smoothstep(0.0,.028,min(margin.x,margin.y));
+                float4 reflected=texture(materialParams_lakePlanar,uvToRenderTargetUV(uv));
+                // Only verified reflected geometry replaces native specular
+                // radiance. The sky remains the sun-disc-free IBL; keep the
+                // ordinary SSR/IBL route at empty pixels and at target edges.
+                float planarWeight=.96*edge*smoothstep(.20,.88,reflected.a)*(1.0-foam);
+                material.specularFactor*=1.0-planarWeight;
+                material.emissive.rgb+=reflected.rgb*(energy*planarWeight/max(reflected.a,.20));
+            }
+#endif
+#ifdef WATER_SINGLE_LAYER_TRANSPORT
+            if(transmissionValid>0.0 && dedicatedBedWeight<1.0
+#ifdef WATER_LAKE_STABLE_REVIEW
+                    && !lakeKnownBed
+#endif
+                    ){
+#ifdef WATER_OPTICS_REPAIR
+                if(!sharedBottom){
+                    // Blend independently validated radiance at the two
+                    // endpoints, not an interpolated lookup position. The
+                    // fallback is the actual visible submerged front layer.
+                    highp float2 sourceUv=getNormalizedPhysicalViewportCoord().xy;
+                    highp float sourceWeight=originalOpaque*step(.002,surfaceZ-sceneZ);
+                    float3 originalLight=textureLod(sampler0_ssr,float3(uvToRenderTargetUV(sourceUv),0.0),0.0).rgb;
+                    highp float originalWeight=1.0-rayValid;
+#ifdef WATER_COHERENT_OBJECT_SOURCE
+                    originalWeight=max(0.0,originalWeight-dedicatedBedWeight);
+#endif
+                    float3 transmitted=originalLight*exp(-extinction*originalPath)*sourceWeight*originalWeight;
+                    if(rayValid>0.0){
+                        highp float2 hitUv=uvToRenderTargetUV(exitUv);
+                        float3 hitLight;
+#ifdef WATER_OBJECT_TEXEL_PROOF
+                        if(certifiedSearchTexel){
+                            // The crossing was tested against one current
+                            // opaque-depth texel. Do not replace this with a
+                            // mixed depth/colour across the silhouette.
+                            int2 size=textureSize(sampler0_ssr,0).xy;
+                            int2 pixel=clamp(int2(floor(hitUv*float2(size))),int2(0),size-1);
+                            hitLight=texelFetch(sampler0_ssr,int3(pixel,0),0).rgb;
+                        }else
+#endif
+                        hitLight=textureLod(sampler0_ssr,float3(hitUv,0.0),0.0).rgb;
+                        transmitted+=hitLight*exp(-extinction*rayMetres)*rayValid;
+                    }
+                    material.emissive.rgb+=transmitted*interfaceTransmission*(1.0-foam);
+                }else
+#endif
+                {
+                highp float3 samplePoint=getWorldPosition()+intoWater*displayedDistance;
+                highp float4 clip=getClipFromWorldMatrix()*float4(samplePoint,1.0);
+                highp float2 uv=clip.xy/max(clip.w,.00001)*.5+.5;
+                highp float cameraDistance=max(-(getViewFromWorldMatrix()*float4(samplePoint,1.0)).z,.1);
+                // Snell's small-normal-perturbation derivative. Project the
+                // actual underwater cone to pixels,not a generic glass cone
+                // independent of path/camera distance. Reuse Filament's source
+                // Gaussian mip calibration and current opaque colour texture.
+                float snell=max(1.0-NoV/(material.ior*max(-dot(getWorldNormalVector(),intoWater),.001)),.001);
+                float radiusRatio=max(displayedDistance*snell/cameraDistance,.00001);
+                float lod=max(0.0,(2.0*log2(max(material.roughness,.045))
+                    +frameUniforms.refractionLodOffset+log2(radiusRatio))*.8614);
+                float3 radiance=textureLod(sampler0_ssr,float3(uvToRenderTargetUV(uv),0.0),lod).rgb;
+                material.emissive.rgb+=radiance*sourceTint*exp(-extinction*displayedDistance)
+                    *transmissionValid*interfaceTransmission*(1.0-foam)*(1.0-dedicatedBedWeight);
+                }
+            }
+            material.emissive.rgb+=dedicatedBed*dedicatedBedWeight*interfaceTransmission*(1.0-foam);
+#endif
+            float missingBedColour=(1.0-transmissionValid)*bedSolutionValid*materialParams.bedMaterialAvailable;
+#ifdef WATER_LAKE_STABLE_REVIEW
+            if(lakeKnownBed)missingBedColour=1.0;
+#endif
+#ifdef WATER_COHERENT_OBJECT_SOURCE
+            if(!sharedBottom)missingBedColour=0.0;
+#endif
+#ifdef WATER_SINGLE_LAYER_TRANSPORT
+            missingBedColour*=1.0-dedicatedBedWeight;
+#endif
+            if(missingBedColour>0.0){
+                // Screen-space disocclusion is not an empty/dark seabed.
+                // Optional known-bed material fallback:unshadowed diffuse only,
+                // never invents a hidden object's material,normal or lighting.
+                highp float2 bedPoint=p+intoWater.xz*rayMetres;
+                highp float2 bedUv=bedPoint*materialParams.bedUvTransform.xy+materialParams.bedUvTransform.zw;
+                float wet=solumLegacyBedWetness(bedHitHeight,materialParams.waveShape.w);
+#ifdef WATER_SHORE_SURF_PACKAGE
+                wet=solumShoreWetness(bedPoint,materialParams.waveShape.w-bedHitHeight,materialParams.simulationTime,
+                    materialParams.waveBounds,materialParams.waveShape.xyz,materialParams.waveSpeed,
+                    materialParams.waveWind,materialParams.bedMaskDepth,materialParams.bedRunupWidth);
+#endif
+#ifdef WATER_POND_REVIEW
+                float3 base=solumPondBedColour(materialParams_bedBaseColor,bedUv,bedPoint,
+                    bedHitHeight-materialParams.waveShape.w,wet);
+#else
+                float3 base=solumWetBedColour(materialParams_bedBaseColor,bedUv,wet);
+#endif
+                float3 normal=normalize(float3(-bedHitGradient.x,1,-bedHitGradient.y));
+                float3 irradiance=diffuseIrradiance(normal)*frameUniforms.iblLuminance;
+#ifndef WATER_LAKE_STABLE_REVIEW
+                irradiance+=frameUniforms.lightColorIntensity.rgb*frameUniforms.lightColorIntensity.w
+                    *max(dot(normal,frameUniforms.lightDirection),0.0)/3.14159265;
+#endif
+                float3 bedRadiance=base*irradiance*exp(-extinction*rayMetres);
+                if(materialParams.bedSceneAvailable>.5
+#ifdef WATER_LAKE_STABLE_REVIEW
+                        && !lakeKnownBed
+#endif
+                        ){
+                    highp float4 bedClip=getClipFromWorldMatrix()*float4(getWorldPosition()+intoWater*rayMetres,1.0);
+                    highp float2 bedUv=bedClip.xy/max(bedClip.w,.00001)*.5+.5;
+#ifdef WATER_LAKE_STABLE_REVIEW
+                    bedUv=lakeBedUv(bedUv);
+#endif
+                    float4 actualBed=texture(materialParams_bedSceneColor,uvToRenderTargetUV(bedUv));
+#ifdef WATER_LAKE_STABLE_REVIEW
+                    float visible=step(.00001,bedClip.w)*lakeBedCoverage(bedUv)*smoothstep(.5,.99,actualBed.a);
+                    actualBed.rgb/=max(actualBed.a,.5);
+#else
+                    float visible=step(.00001,bedClip.w)*step(0.0,bedUv.x)*step(bedUv.x,1.0)
+                        *step(0.0,bedUv.y)*step(bedUv.y,1.0)*step(.5,actualBed.a);
+#endif
+                    // Dedicated SOURCE is scene-linear at exposure1. Convert
+                    // once to the main view's pre-exposed radiance convention.
+                    bedRadiance=mix(bedRadiance,actualBed.rgb*getExposure()*exp(-extinction*rayMetres),visible);
+                }
+                material.emissive.rgb+=bedRadiance*interfaceTransmission*(1.0-foam)*missingBedColour;
+            }
+            material.baseColor=float4(mix(sourceTint*transmissionValid,float3(.82,.87,.84),foam),1);
+#ifdef WATER_SINGLE_LAYER_TRANSPORT
+            // No opaque Lambertian layer on clear water;foam remains diffuse.
+            // Disable only built-in thin-glass transmission,not GGX reflection.
+            material.baseColor=float4(float3(.82,.87,.84)*foam,1.0);
+            material.transmission=0.0;
+#ifdef WATER_OPTICS_REPAIR
+#ifdef WATER_POND_REVIEW
+            // The original air sample already has a world-space receiver
+            // classification. Do not invent bed colour on a visible object
+            // or repeat an extra depth lookup. Roughly two pixel footprints,
+            // capped in world units, keep a grazing bank from going jagged.
+            if(bedAvailable>.5 && localBedGap<filmBand && originalOpaque>.5 && originalIsBed>.5){
+                highp float layerWeight=smoothstep(0.0,filmBand,localBedGap);
+                float3 bedSource=textureLod(sampler0_ssr,
+                    float3(uvToRenderTargetUV(getNormalizedPhysicalViewportCoord().xy),0.0),0.0).rgb;
+                material.emissive.rgb=mix(bedSource,material.emissive.rgb,layerWeight);
+                material.baseColor.rgb*=layerWeight;
+                material.specularFactor*=layerWeight;
+            }
+#else
+            if(bedAvailable>.5 && localBedGap<.06 && originalOpaque>.5){
+                // At a vanishing wet film the result must converge to the
+                // actual scene-lit wet sand, not expose the second bed
+                // lighting source as a hard parallel shore contour.
+                highp float2 dim=float2(textureSize(sampler0_structure,0));
+                highp float2 texel=clamp(floor(originalDepthUv*dim),float2(0.0),dim-1.0);
+                if(opaquePointIsBed(opaqueDepthUv((texel+.5)/dim),rawScene,invProjection)>.5){
+                    highp float layerWeight=smoothstep(0.0,.06,localBedGap);
+                    float3 sand=textureLod(sampler0_ssr,
+                        float3(uvToRenderTargetUV(getNormalizedPhysicalViewportCoord().xy),0.0),0.0).rgb;
+                    material.emissive.rgb=mix(sand,material.emissive.rgb,layerWeight);
+                    material.baseColor.rgb*=layerWeight;
+                    material.specularFactor*=layerWeight;
+                }
+            }
+#endif
+#endif
+#endif
+        }
+#endif
+#ifdef WATER_DIAG_DEPTH_FIELD
+        // RGB diagnostic: R=non-zero bed depth falsely reported as contact,
+        // G=world bed depth/2m,B=sampled opaque depth is in front of water.
+        // Not a beauty pass and NOT a numerical depth readback.
+        float falseContact=bedAvailable*step(.25,bedDepth)*step(verticalDepth,.002);
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.transmission=0.0;
+        material.emissive=float4(clamp(verticalDepth*.5,0.0,1.0),clamp(bedDepth*.5,0.0,1.0),step(surfaceZ+.001,sceneZ),0);
+#endif
+#ifdef WATER_DIAG_AVAILABILITY_FIELD
+        // Categorical evidence only,not radiometric depth readback:
+        // R=original opaque source,G=shared bed coverage,B=refracted hit.
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.transmission=0.0;
+        material.emissive=float4(validOpaque,bedAvailable,rayValid,0);
+#endif
+#ifdef WATER_DIAG_RAY_REASON_FIELD
+        // R=world bed solution,G=projected hit validation,B=depth coverage.
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.transmission=0.0;
+        material.emissive=float4(bedSolutionValid,projectedBedVisible,projectedBedCoverage,0);
+#endif
+#if defined(WATER_DIAG_SOURCE_RAY_COLOR) && !defined(VARIANT_HAS_SSR)
+        // Read the exact ray endpoint's opaque colour,without BRDF/volume.
+        // Separates projection/source alignment from the built-in thin model.
+        highp float4 sampleClip=getClipFromWorldMatrix()*float4(getWorldPosition()+intoWater*displayedDistance,1);
+        highp float2 sampleUv=sampleClip.xy/max(sampleClip.w,.00001)*.5+.5;
+        float3 sourceColour=textureLod(sampler0_ssr,float3(uvToRenderTargetUV(sampleUv),0.0),0.0).rgb;
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.transmission=0.0;
+        material.emissive=float4(sourceColour*transmissionValid,0);
+#endif
+#if defined(WATER_DIAG_ORIGINAL_SOURCE_PARITY) && !defined(VARIANT_HAS_SSR)
+        highp float2 originalUv=getNormalizedPhysicalViewportCoord().xy;
+        float3 sourceColour=textureLod(sampler0_ssr,float3(uvToRenderTargetUV(originalUv),0.0),0.0).rgb;
+        highp float4 viewSource=invProjection*float4(originalUv*2.0-1.0,rawScene,1.0);
+        highp float4 worldSource=getUserWorldFromWorldMatrix()*getWorldFromViewMatrix()*viewSource;
+        highp float3 point=worldSource.xyz/max(worldSource.w,.000001);
+        highp float available;highp float floorHeight=bedHeightAt(point.xz,available);
+        float objectMask=originalOpaque*available*step(.12,point.y-floorHeight);
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.transmission=0.0;
+        material.emissive=float4(mix(sourceColour,float3(1,0,0),objectMask*.7),0);
+#endif
+#ifdef WATER_DIAG_STATE_BITS
+        // Calibrated categorical readback,not artistic RGB interpretation.
+        // bit0=originalOpaque,bit1=bedSolution,bit2=transmission source.
+        float bits=step(.5,originalOpaque)+2.0*step(.5,bedSolutionValid)+4.0*step(.5,transmissionValid);
+        highp float2 screen=getNormalizedPhysicalViewportCoord().xy;
+        if(screen.y<.08)bits=min(floor(clamp((screen.x-.2)/.8,0.0,1.0)*8.0),7.0);
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.specularFactor=0.0;material.transmission=0.0;
+        material.emissive=float4(float3(bits/7.0),0);
+#endif
+#ifdef WATER_DIAG_ENDPOINT_WEIGHTS
+        // Tag only real contributions of the non-bed branch. The original
+        // colour is red, the displaced endpoint green. Bed uses blue.
+        // Rendered as emissive diagnostic weights, not decoded percentages.
+        highp float sourceWeight=originalOpaque*step(.002,surfaceZ-sceneZ);
+        float3 weights=sharedBottom?float3(0.0,0.0,bedSolutionValid):
+            float3(sourceWeight*(1.0-rayValid),rayValid,0.0);
+        material.baseColor=float4(0,0,0,1);material.ior=1.0;
+        material.reflectance=0.0;material.specularFactor=0.0;material.transmission=0.0;
+        material.emissive=float4(weights,0.0);
+#endif
+        // Preserve derivative helper lanes through all normal/foam sampling.
+        // Discard before dFdx/dFdy makes shoreline derivatives undefined.
+        if(dryBed)discard;
+#endif
+    }
+}

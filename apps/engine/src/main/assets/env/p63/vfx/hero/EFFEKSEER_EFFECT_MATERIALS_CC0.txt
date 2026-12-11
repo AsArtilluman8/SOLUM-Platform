@@ -1,0 +1,28 @@
+Source: https://github.com/effekseer/EffectMaterials
+Upstream commit: 8bf8edfedb51ac09af3d4cf788cb81746ea75a82
+Upstream license declaration: "All data are under CC0."
+Imported source files:
+- Effects/Textures/tx_fire_flipbook01_1024.png
+- Effects/Textures/tx_fire_sparks01_1024.png
+- Effects/Textures/tx_smoke01_256.png
+- Effects/Textures/tx_smoke02_256.png
+- Effects/Textures/tx_hit01_256.png
+- Effects/Textures/tx_shockring01_256.png
+- Effects/Textures/tx_shockring02_256.png
+- Effects/Textures/tx_magiccircle01_512.png
+- Effects/Textures/tx_debris01_128.png
+- Effects/Textures/tx_gradient01_256.png
+- Effects/Textures/tx_noise03_256.png
+- Effects/Textures/tx_noise03_t_256.png
+- Effects/Textures/tx_normal03_256.png
+- Effects/Textures/tx_trail03_256.png
+- Effects/Textures/tx_trail03_256_90.png
+
+The second import set supplies generic alpha-remap, breakup/flow noise, lit-normal and
+trail-shape inputs. VFX_MATERIAL_FEATURE_SET_V2 admits them only through independent typed
+slots, hash validation and the existing Filament presenter. Presence on disk alone is not a
+capability; execution is proved separately by the material-channel physical receipt.
+
+The PNG payloads are copied without visual modification and hash-gated by
+SolumVfxResourceCatalog. SOLUM does not embed or execute the Effekseer runtime;
+the assets are consumed by the canonical Solum VFX compiler/runtime/Filament backend.

@@ -1,0 +1,35 @@
+{
+  "schema": "solum.p63.r1_lean_stage/v1",
+  "status": "VERIFIED_GENERATOR_OWNED",
+  "asset": "env/p63/p63_r1_lean_stage.glb",
+  "sha256": "77f188ee5e12607319ff50814c225b93403b3c6629ac27ca1ff899cdde0b12e2",
+  "generator": "tools/generate_p63_environment_assets.py::generate_r1_lean_stage_glb",
+  "renderableCount": 17,
+  "meshPrimitiveCount": 10,
+  "materialCount": 7,
+  "textureCount": 0,
+  "semanticRenderables": [
+    "P63_HORIZON_LANDSCAPE",
+    "P63_STAGE_GROUND",
+    "P63_REFLECTION_PAD",
+    "P63_MATTE_SPHERE",
+    "P63_ROUGH_METAL",
+    "P63_POLISHED_METAL",
+    "P63_GLASS",
+    "P63_SHADOW_PILLAR",
+    "P63_VERTICAL_WALL",
+    "P63_INTERIOR_FLOOR",
+    "P63_ROOF",
+    "P63_TREE_TRUNK",
+    "P63_TREE_BRANCH_LEFT",
+    "P63_TREE_BRANCH_RIGHT",
+    "P63_TREE_CROWN_LOW",
+    "P63_TREE_CROWN_MID",
+    "P63_TREE_CROWN_TOP"
+  ],
+  "preservationEvidence": {
+    "fullStageComparison": "17/17 translation, scale, material JSON and raw vertex/index payloads identical",
+    "devicePerformance": "PENDING_R1_DEVICE_AB",
+    "visualAcceptance": "PENDING_R1_DEVICE_AB"
+  }
+}

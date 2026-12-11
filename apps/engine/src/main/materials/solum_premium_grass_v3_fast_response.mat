@@ -1,0 +1,112 @@
+// V3 Phase 1 discriminator for the 79 proven-opaque Grass groups only.
+//
+// The material keeps the existing geometry, transform/interaction path, base color, packed AO,
+// roughness/metallic inputs, Filament shadows, punctual/directional lights, standard IBL and fog.
+// Only direct-light BRDF evaluation is specialized: Lambert diffuse plus a bounded fast GGX
+// dielectric lobe replaces Filament's full standard direct-light response. Flowers stay on the
+// existing masked Mobile V1 family. This is session-only and has an exact material rollback.
+material {
+    name : SolumPremiumGrassV3FastResponse,
+    parameters : [
+        { type : sampler2d, name : transformTexture },
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength },
+        { type : float, name : instanceBase }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : opaque,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false,
+    customSurfaceShading : true
+}
+
+vertex {
+    ivec2 transformTexelCoord(int flatIndex) {
+        return ivec2(flatIndex & 1023, flatIndex >> 10);
+    }
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        int instanceIndex = int(materialParams.instanceBase) + int(getInstanceIndex());
+        int transformBase = instanceIndex * 3;
+        highp vec4 row0 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase), 0);
+        highp vec4 row1 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 1), 0);
+        highp vec4 row2 = texelFetch(
+            materialParams_transformTexture, transformTexelCoord(transformBase + 2), 0);
+        highp vec4 local = getPosition();
+        highp vec3 userWorldPosition = vec3(
+            dot(row0, local), dot(row1, local), dot(row2, local));
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 delta = userWorldPosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            userWorldPosition += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+        material.worldPosition.xyz += userWorldPosition - local.xyz;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(baseColorAo.rgb, 1.0);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+    }
+
+    vec3 surfaceShading(
+            const MaterialInputs materialInputs,
+            const ShadingData shadingData,
+            const LightData lightData) {
+        highp float NoL = lightData.NdotL;
+        if (NoL <= 0.0 || lightData.visibility <= 0.0
+                || lightData.attenuation <= 0.0) {
+            return vec3(0.0);
+        }
+
+        highp vec3 normal = getWorldNormalVector();
+        highp vec3 view = getWorldViewVector();
+        highp vec3 halfVector = normalize(view + lightData.l);
+        highp float NoV = max(getNdotV(), 1.0e-4);
+        highp float NoH = max(dot(normal, halfVector), 0.0);
+        highp float LoH = max(dot(lightData.l, halfVector), 0.0);
+
+        // Same GGX distribution and Schlick dielectric color semantics as the standard family,
+        // with Filament's documented fast correlated visibility and Lambert diffuse response.
+        highp float alpha = max(shadingData.roughness, 0.001);
+        highp float alpha2 = alpha * alpha;
+        highp float denominator = NoH * NoH * (alpha2 - 1.0) + 1.0;
+        highp float distribution = alpha2
+            / max(3.14159265 * denominator * denominator, 1.0e-4);
+        highp float visibility = 0.5 / max(
+            mix(2.0 * NoL * NoV, NoL + NoV, alpha), 1.0e-4);
+        highp float oneMinusLoH = 1.0 - LoH;
+        highp float oneMinusLoH2 = oneMinusLoH * oneMinusLoH;
+        highp float oneMinusLoH5 = oneMinusLoH2 * oneMinusLoH2 * oneMinusLoH;
+        highp vec3 fresnel = shadingData.f0
+            + (vec3(1.0) - shadingData.f0) * oneMinusLoH5;
+        highp vec3 response = shadingData.diffuseColor * (1.0 / 3.14159265)
+            + distribution * visibility * fresnel;
+        highp vec3 light = lightData.colorIntensity.rgb
+            * lightData.colorIntensity.w;
+        return response * light
+            * (NoL * lightData.attenuation * lightData.visibility);
+    }
+}

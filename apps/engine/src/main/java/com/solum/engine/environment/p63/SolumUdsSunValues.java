@@ -20,6 +20,23 @@ public final class SolumUdsSunValues {
         key(-0.06863726675510406, 0.44999995827674866, -1.8855160474777222, -1.8855160474777222, 2),
         key(0.011251073330640793, 3.4696359563213264e-8, -5.311466217041016, -5.311466217041016, 2));
 
+    // Exact extracted UDS float curves owning the authored Sun-centred sky highlight.
+    // Domain is the shared remapped sun height (0.5 = horizon). Radius/intensity therefore
+    // stop being SOLUM constants: the huge constant daytime lobe was never authored.
+    private static final SolumUdsRichCurve SUN_HIGHLIGHT_INTENSITY = curve(
+        key(0.5, 280.0, -5855.8544921875, -5855.8544921875, 2),
+        key(0.6000000238418579, 50.0, 0.0, 0.0, 0));
+    private static final SolumUdsRichCurve SUN_HIGHLIGHT_RADIUS = curve(
+        key(0.20000000298023224, 0.03749999403953552,
+            0.0270797498524189, 0.0270797498524189, 2),
+        key(0.5, 0.17499998211860657, 0.4880998730659485, 0.4880998730659485, 2),
+        key(1.0, 0.29999998211860657, 0.0, 0.0, 0));
+    private static final SolumUdsRichCurve SHINE_INTENSITY = curve(
+        key(0.47904253005981445, 0.2499999701976776, 0.0, 0.0, 0),
+        key(0.5, 0.949999988079071, 0.5171208381652832, 0.0, 0),
+        key(0.699999988079071, 1.0, 0.0, 0.0, 0),
+        key(1.0, 1.0, 0.0, 0.0, 0));
+
     private static final SolumUdsRichCurve[] SUN_DISK_COLOR = {
         curve(key(0.4448404312133789, 0.0, 0.0, 0.0, 2),
             key(0.5, 0.5747108459472656, 0.0, 0.0, 2),
@@ -94,6 +111,9 @@ public final class SolumUdsSunValues {
         public float currentSunLightIntensityLux;
         public float currentSunDiskIntensity;
         public float sunSoftness;
+        public float sunHighlightIntensity;
+        public float sunHighlightRadius;
+        public float shineIntensity;
         public final float[] currentSunLightColor = new float[4];
         public final float[] currentSunDiskColor = new float[4];
         public String formulaStatus = "NOT_EVALUATED";
@@ -179,6 +199,9 @@ public final class SolumUdsSunValues {
         }
 
         out.sunHeight = (float)sunHeight;
+        out.sunHighlightIntensity = (float)SUN_HIGHLIGHT_INTENSITY.evaluate(sunHeight);
+        out.sunHighlightRadius = (float)SUN_HIGHLIGHT_RADIUS.evaluate(sunHeight);
+        out.shineIntensity = (float)SHINE_INTENSITY.evaluate(sunHeight);
         out.currentSceneLightingBrightnessScale = (float)sceneBrightness;
         out.scaledDirectionalBalance = (float)scaledBalance;
         out.currentSunRadiusRadians = (float)radius;

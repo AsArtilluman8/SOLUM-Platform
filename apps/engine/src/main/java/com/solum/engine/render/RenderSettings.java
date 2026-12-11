@@ -4,6 +4,7 @@ public class RenderSettings {
     private String qualityProfileName = "MEDIUM";
     private float renderScale = 0.95f;
     private boolean dynamicResolution = true;
+    private String dynamicResolutionPolicy = "FILAMENT_MAJOR_AXIS_FIRST";
     private int msaaSampleCount = 2;
     private boolean fxaa = true;
     private boolean taa = false;
@@ -11,6 +12,8 @@ public class RenderSettings {
     private boolean ssr = false;
     private boolean refraction = true;
     private String aoMode = "OFF";
+    private String aoPipelineTier = "FILAMENT_QUALITY";
+    private float aoResolution = 1.0f;
     private String bloomMode = "OFF";
     private float bloomStrength = 0.0f;
     private float bloomHighlight = 1000.0f;
@@ -58,6 +61,10 @@ public class RenderSettings {
     public void setRenderScale(float value) { renderScale = clamp(value, 0.50f, 1.00f); }
     public boolean isDynamicResolution() { return dynamicResolution; }
     public void setDynamicResolution(boolean value) { dynamicResolution = value; }
+    public String getDynamicResolutionPolicy() { return dynamicResolutionPolicy; }
+    public void setDynamicResolutionPolicy(String value) {
+        dynamicResolutionPolicy = safe(value, "FILAMENT_MAJOR_AXIS_FIRST");
+    }
     public int getMsaaSampleCount() { return msaaSampleCount; }
     public void setMsaaSampleCount(int value) { msaaSampleCount = sanitizeMsaa(value); }
     public boolean isFxaa() { return fxaa; }
@@ -72,6 +79,10 @@ public class RenderSettings {
     public void setRefraction(boolean value) { refraction = value; }
     public String getAoMode() { return aoMode; }
     public void setAoMode(String value) { aoMode = safe(value, "OFF"); }
+    public String getAoPipelineTier() { return aoPipelineTier; }
+    public void setAoPipelineTier(String value) { aoPipelineTier = safe(value, "FILAMENT_QUALITY"); }
+    public float getAoResolution() { return aoResolution; }
+    public void setAoResolution(float value) { aoResolution = value < 0.75f ? 0.5f : 1.0f; }
     public String getBloomMode() { return bloomMode; }
     public void setBloomMode(String value) { bloomMode = safe(value, "OFF"); }
     public float getBloomStrength() { return bloomStrength; }

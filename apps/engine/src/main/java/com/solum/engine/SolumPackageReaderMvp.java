@@ -142,7 +142,7 @@ public final class SolumPackageReaderMvp {
     }
 
     public static SolumPackageReaderMvp open(byte[] bytes) throws IOException {
-        if (bytes.length < HEADER_SIZE) {
+        if (bytes == null || bytes.length < HEADER_SIZE) {
             throw new IOException("ERR_TRUNCATED: file shorter than header");
         }
 
@@ -170,7 +170,7 @@ public final class SolumPackageReaderMvp {
         if (headerSize != HEADER_SIZE) {
             throw new IOException("ERR_BAD_HEADER_SIZE: " + headerSize);
         }
-        if (version > CONTAINER_VERSION) {
+        if (version != CONTAINER_VERSION) {
             throw new IOException("ERR_UNSUPPORTED_VERSION: " + version);
         }
         if (entrySize != CHUNK_ENTRY_SIZE) {
@@ -184,8 +184,13 @@ public final class SolumPackageReaderMvp {
         }
 
         long tableEnd = tableOffset + (long) chunkCount * CHUNK_ENTRY_SIZE;
-        if (tableEnd > bytes.length) {
+        if (chunkCount < 0 || tableEnd > bytes.length) {
             throw new IOException("ERR_TRUNCATED: chunk table out of file");
+        }
+        if (!(stringPoolOffset == 0 && stringPoolSize == 0)
+                && (stringPoolOffset < tableEnd || stringPoolSize < 0
+                    || stringPoolOffset > bytes.length || stringPoolSize > bytes.length - stringPoolOffset)) {
+            throw packageFailure("STRING_POOL_BOUNDS", "pool_span", "outside_payload");
         }
 
         Header header = new Header(headerSize, version, entrySize, flags, chunkCount,
@@ -219,9 +224,16 @@ public final class SolumPackageReaderMvp {
             if (offset + compressedSize > bytes.length) {
                 throw new IOException("ERR_CHUNK_OOB: " + type + " offset=" + offset + " size=" + compressedSize);
             }
+            if (offset < tableEnd || (compressedSize != 0 && stringPoolSize != 0
+                    && offset < stringPoolOffset + stringPoolSize
+                    && stringPoolOffset < offset + compressedSize)) {
+                throw packageFailure("CHUNK_METADATA_OVERLAP", type, "overlaps_table_or_pool");
+            }
             if (compression != 0) {
                 throw new IOException("ERR_UNSUPPORTED_COMPRESSION: " + type + " compression=" + compression);
             }
+            if (compressedSize != uncompressedSize)
+                throw packageFailure("CHUNK_SIZE_MISMATCH", type, "uncompressed_size_differs");
 
             if ("MANI".equals(type)) hasMani = true;
             if ("SCNE".equals(type)) hasScne = true;
@@ -237,8 +249,14 @@ public final class SolumPackageReaderMvp {
             throw new IOException("ERR_MISSING_CHUNK: SCNE");
         }
 
-        if (stringPoolOffset + stringPoolSize > bytes.length) {
-            throw new IOException("ERR_STRING_POOL_OOB");
+        ArrayList<Chunk> spans = new ArrayList<>(chunks);
+        Collections.sort(spans, java.util.Comparator.comparingLong(chunk -> chunk.offset));
+        long previousEnd = tableEnd;
+        for (Chunk chunk : spans) {
+            if (chunk.compressedSize == 0) continue;
+            if (chunk.offset < previousEnd)
+                throw packageFailure("CHUNK_PAYLOAD_OVERLAP", chunk.type, "overlapping_spans");
+            previousEnd = chunk.offset + chunk.compressedSize;
         }
 
         byte[] pool = new byte[(int) stringPoolSize];
@@ -275,6 +293,60 @@ public final class SolumPackageReaderMvp {
         byte[] out = new byte[(int) c.compressedSize];
         System.arraycopy(data, (int) c.offset, out, 0, out.length);
         return out;
+    }
+
+    /** GLB container validation only. glTF JSON/accessors/extensions remain the loader's job. */
+    public byte[] readValidatedGlb() throws IOException {
+        // Current SLPK v1 producers define DEPS only as a zero-count block. Never pretend to
+        // resolve an unknown nonempty dependency payload or guess AssetIDs from its bytes.
+        int glbCount = 0, depsCount = 0;
+        for (Chunk chunk : chunks) {
+            if ("GLB ".equals(chunk.type)) {
+                glbCount++;
+                if (chunk.schemaVersion != 1)
+                    throw packageFailure("GLB_SCHEMA_UNSUPPORTED", "GLB", "not_schema_v1");
+            }
+            if ("DEPS".equals(chunk.type)) depsCount++;
+        }
+        if (glbCount != 1 || depsCount > 1)
+            throw packageFailure("GLB_DEPENDENCY_CHUNKS_AMBIGUOUS", "chunk_count", "not_unique");
+        Chunk deps = findChunk("DEPS");
+        if (deps != null && (deps.schemaVersion != 1 || deps.compressedSize != 4
+                || ByteBuffer.wrap(data, (int) deps.offset, 4).order(ByteOrder.LITTLE_ENDIAN).getInt() != 0))
+            throw packageFailure("DEPENDENCY_SCHEMA_UNSUPPORTED", "DEPS", "not_v1_empty_block");
+        byte[] glb = readChunkBytes("GLB ");
+        validateGlbContainer(glb);
+        return glb;
+    }
+
+    public static void validateGlbContainer(byte[] glb) throws IOException {
+        if (glb == null || glb.length < 20)
+            throw packageFailure("GLB_TRUNCATED", "header_json_chunk", "missing");
+        ByteBuffer input = ByteBuffer.wrap(glb).order(ByteOrder.LITTLE_ENDIAN);
+        if (input.getInt() != 0x46546c67 || input.getInt() != 2)
+            throw packageFailure("GLB_HEADER_INVALID", "magic_version", "unsupported");
+        if (u32(input) != glb.length)
+            throw packageFailure("GLB_LENGTH_MISMATCH", "declared_length", "not_actual_length");
+        int index = 0;
+        while (input.hasRemaining()) {
+            if (input.remaining() < 8)
+                throw packageFailure("GLB_CHUNK_TRUNCATED", "chunk_header", "short");
+            long length = u32(input); int type = input.getInt();
+            if ((length & 3) != 0 || length > input.remaining())
+                throw packageFailure("GLB_CHUNK_BOUNDS", "chunk_length", "unaligned_or_outside_file");
+            if ((index == 0 && (type != 0x4e4f534a || length == 0))
+                    || (index != 0 && type == 0x4e4f534a)
+                    || (type == 0x004e4942 && index != 1))
+                throw packageFailure("GLB_CHUNK_ORDER", "JSON_BIN", "invalid_order_or_duplicate");
+            input.position(input.position() + (int) length);
+            index++;
+        }
+    }
+
+    private static IOException packageFailure(String reason, String input, String actual) {
+        return new IOException("OWNER=SolumPackageReaderMvp;REASON_CODE=" + reason
+            + ";INPUT_STATE=" + input + ";EXPECTED=bounded_supported_container"
+            + ";ACTUAL=" + actual + ";ACTION_TAKEN=REJECT_BEFORE_GLB_EXTRACTION");
     }
 
     public Summary fastSummary() throws IOException {

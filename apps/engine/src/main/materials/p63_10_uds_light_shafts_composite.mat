@@ -1,0 +1,51 @@
+// HDR additive consumer for the bounded UDS/Filament Light Rays trace.
+material {
+    name : SolumP63_10UdsLightShaftComposite,
+    parameters : [
+        { type : sampler2d, name : lightShaftTrace },
+        { type : sampler2d, name : lakeOccluders }
+    ],
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    shadingModel : unlit,
+    blending : add,
+    culling : none
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getPosition();
+        position.z = 0.0;
+        material.worldPosition = position;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv=uvToRenderTargetUV(getNormalizedViewportCoord().xy);
+        highp vec3 shaft=texture(materialParams_lightShaftTrace,uv).rgb;
+#ifdef WATER_LAKE_SHAFT_POST
+        // Matches the existing UDS Lens Flare contract for a TRANSLUCENT
+        // post-main View. Alpha=1 would replace the whole already-lit image.
+        // A soft shoulder limits additive brightness in display space.
+        shaft=max(shaft,vec3(0.0));
+        highp float peak=max(shaft.r,max(shaft.g,shaft.b));
+        // The filtered quarter-res light trace cannot own foreground edges.
+        // Re-test the current opaque mask at output coordinates, with a
+        // conservative one-texel shoulder to keep the blur off the hull.
+        highp vec2 d=.55/vec2(textureSize(materialParams_lakeOccluders,0));
+        float opaque=max(texture(materialParams_lakeOccluders,uv).a,max(
+            max(texture(materialParams_lakeOccluders,uv+vec2(d.x,0.0)).a,
+                texture(materialParams_lakeOccluders,uv-vec2(d.x,0.0)).a),
+            max(texture(materialParams_lakeOccluders,uv+vec2(0.0,d.y)).a,
+                texture(materialParams_lakeOccluders,uv-vec2(0.0,d.y)).a)));
+        float clearMask=1.0-smoothstep(.04,.34,opaque);
+        material.baseColor=vec4(shaft*(.045/(.045+peak))*clearMask,0.0);
+#else
+        // Default UDS uses this material inside the main HDR scene.
+        material.baseColor = vec4(max(shaft, vec3(0.0)), 1.0);
+#endif
+    }
+}

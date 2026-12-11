@@ -1,0 +1,112 @@
+// PROBE ONLY — FIELD foliage compact current-light resolve V1, opaque coverage class.
+//
+// FIELD0 is the existing authored baseColor/AO payload.  Foliage response is supplied by a
+// compact per-profile descriptor instead of the generic direct-light BRDF.  Filament still owns
+// current IBL, fog and the LightData visibility/attenuation passed to surfaceShading().  Nothing
+// here caches final daylight colour or changes the fixed FIELD geometry.
+material {
+    // The compact current-light Field resolve is an actual MID_HQ representation, not SOURCE.
+    name : SolumSensusMidHqCompactOpaqueV1A,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : float, name : appearanceScale },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength },
+        { type : float, name : profileRoughness },
+        { type : float, name : profileReflectance },
+        { type : float, name : profileNormalVariance },
+        { type : float, name : profileThickness },
+        { type : float, name : profileSubsurfacePower }
+    ],
+    requires : [ uv0 ],
+    shadingModel : lit,
+    blending : opaque,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false,
+    variantFilter : [ vsm, ssr ],
+    customSurfaceShading : true
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 absolutePosition = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 delta = absolutePosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            material.worldPosition.xyz += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec4 field0 = texture(
+            materialParams_baseColorAoTexture, getUV0());
+        prepareMaterial(material);
+        material.baseColor = vec4(
+            field0.rgb * materialParams.appearanceScale, 1.0);
+        material.ambientOcclusion = field0.a;
+        material.roughness = sqrt(clamp(
+            materialParams.profileRoughness * materialParams.profileRoughness
+                + materialParams.profileNormalVariance,
+            0.002025, 1.0));
+        material.metallic = 0.0;
+        // Restores current environment/specular response from the compact foliage profile without
+        // adding the rejected per-fragment source-specular texture lookup.
+        material.reflectance = materialParams.profileReflectance;
+    }
+
+    vec3 surfaceShading(
+            const MaterialInputs materialInputs,
+            const ShadingData shadingData,
+            const LightData lightData) {
+        if (lightData.visibility <= 0.0 || lightData.attenuation <= 0.0) {
+            return vec3(0.0);
+        }
+        highp float NoL = dot(getWorldNormalVector(), lightData.l);
+        highp float front = max(NoL, 0.0);
+        highp float scatterVoH = clamp(
+            dot(getWorldViewVector(), -lightData.l), 0.0, 1.0);
+        // Same source/Filament subsurface profile terms, but no generic direct GGX lobe.  Direct
+        // transmission is kept shadow-aware for this conservative mobile adapter.
+        highp float forwardScatter = exp2(
+            scatterVoH * materialParams.profileSubsurfacePower
+                - materialParams.profileSubsurfacePower);
+        highp float backScatter = clamp(
+            NoL * materialParams.profileThickness
+                + (1.0 - materialParams.profileThickness), 0.0, 1.0) * 0.5;
+        highp float subsurface = mix(backScatter, 1.0, forwardScatter)
+            * (1.0 - materialParams.profileThickness);
+        highp vec3 halfVector = normalize(
+            getWorldViewVector() + lightData.l);
+        highp float NoH = max(
+            dot(getWorldNormalVector(), halfVector), 0.0);
+        highp float NoH2 = NoH * NoH;
+        highp float NoH8 = NoH2 * NoH2 * NoH2 * NoH2;
+        highp vec3 compactSpecular = shadingData.f0
+            * (NoH8 * (0.15 + 0.85 * front));
+        highp vec3 response = shadingData.diffuseColor
+                * (front * (1.0 / 3.14159265))
+            + materialInputs.baseColor.rgb
+                * (subsurface * (1.0 / 3.14159265))
+            + compactSpecular;
+        highp vec3 light = lightData.colorIntensity.rgb
+            * lightData.colorIntensity.w;
+        return response * light
+            * (lightData.attenuation * lightData.visibility);
+    }
+}

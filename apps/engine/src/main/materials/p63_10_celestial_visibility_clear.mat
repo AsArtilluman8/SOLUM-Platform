@@ -1,0 +1,31 @@
+// Deterministic color/depth initialization for the P63.10 celestial blocker target.
+//
+// Filament Renderer.ClearOptions applies only to the SwapChain, while a Skybox does not preserve
+// a transparent alpha contract on the current Android backend. This device-domain triangle writes
+// RGBA zero at reverse-Z far depth. Real layer-0 stage geometry then depth-tests and writes the
+// blocker mask over it in the same standalone View.
+material {
+    name : SolumP63_10CelestialVisibilityClear,
+    vertexDomain : device,
+    depthWrite : true,
+    depthCulling : true,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 position = getPosition();
+        // Filament's device-domain conversion uses reverse Z. Input Z=1 becomes far depth 0.
+        position.z = position.z * -0.5 + 0.5;
+        material.worldPosition = position;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.0);
+    }
+}

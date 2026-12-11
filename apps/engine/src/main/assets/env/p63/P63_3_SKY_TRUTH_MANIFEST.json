@@ -14,7 +14,7 @@
     "license": "Apache-2.0",
     "adaptedMaterialPath": "web/examples/materials/simulated_skybox.mat"
   },
-  "policy": "Packed channel semantics are never inferred. The Moon requires exact UDS 1024 Moon_Color and Moon_PhaseNormal TextureSource payloads with the verified R,B,G phase vector swizzle. Visible stars require exact UDS Tiling_Stars 2048 plus Stars_Noise and the translated Tiling_Stars_UVs graph; the failed Filament procedural grid is removed. Volumetric clouds require the exact UDS FormationVolume, separate 3D_Cells_32 erosion VolumeTexture, Cloud_Profile and verified density/extinction graphs. Missing exact payload disables the affected system instead of selecting a procedural fallback.",
+  "policy": "Packed channel semantics are never inferred. The Moon requires exact UDS 1024 Moon_Color and Moon_PhaseNormal TextureSource payloads with the verified R,B,G phase vector swizzle. Visible stars require exact UDS Tiling_Stars 2048 plus Stars_Noise and the translated Tiling_Stars_UVs graph; the failed Filament procedural grid is removed. Volumetric clouds require the exact UDS FormationVolume, separate 3D_Cells_32 erosion VolumeTexture, Cloud_Profile and verified density/extinction graphs. Aurora uses the exact current-source ParticleClouds TextureSource only as the verified material-preview input; it is not relabeled as the verified but not runtime-bound Blueprint-default Aurora_Clouds payload. Missing exact payload disables the affected system instead of selecting a procedural fallback.",
   "starRuntime": {
     "renderer": "FILAMENT_UDS_TEXTURE_PARTIAL_UV_MAPPING",
     "uvContract": "UDS_TILING_STARS_UVS_PARTIAL_TILING_3_0_VS_UDS_2_5",
@@ -127,17 +127,18 @@
       "provenance": "UDS_VERIFIED_TEXTURESOURCE"
     },
     {
+      "sourceAsset": "/Game/UltraDynamicSky/Textures/Weather/ParticleClouds",
       "runtimePath": "private_premium/p63_3/sky/ParticleClouds.png",
-      "sha256": "af0b7f04a1fe4f745e92ea2a73401401eda3754784b30feaafa50beaeb8256a0",
+      "sha256": "f5ba527f22278a073fb3f6d9d031162479fb59c6f2772aa5e1055b9c99be7f55",
       "format": "PNG RGBA8",
       "dimensions": "256x256",
-      "channels": "G sampled by verified UDS Aurora material reference; other channels unbound",
-      "colorSpace": "linear scalar data at runtime",
-      "semanticRole": "AURORA_MOBILE_PANNING_SHAPE_GREEN",
+      "channels": "R powered Aurora mask, G mobile shape pair, B three-color variation; A preserved",
+      "colorSpace": "linear",
+      "semanticRole": "AURORA_MATERIAL_PREVIEW_PARTICLECLOUDS_UDS_EXACT_NOT_BLUEPRINT_DEFAULT",
       "confidence": "HIGH",
       "runtimeSuitability": true,
-      "provenance": "UDS_DERIVED_MAPPING",
-      "sourceRef": "owned-audit:AURORA_MOBILE_PANNING_SHAPE_GREEN"
+      "provenance": "UDS_VERIFIED_TEXTURESOURCE",
+      "sourceRef": "owned-contract:Textures__Weather__ParticleClouds.auto.json#dce8f357d942e85d00cdcb3dddc25d61872fe375fb76397cb57694ab2ffd8880"
     },
     {
       "sha256": "d4b43f37932ca539f685c1f595bdb968c10eca09008e8a0d5939f797e54c13ec",
@@ -178,7 +179,7 @@
     },
     {
       "path": "apps/engine/src/main/materials/p63_3_analytic_sky.mat",
-      "sha256": "430769d43a548bd2ec2da3a7554d4fc0c326b99134bbf6f353f8e7b6a3fd85bf",
+      "sha256": "004d37951e64532fc2581fc6955497616e36f877a12cebb2b7d995ca28b1757c",
       "format": "Filament MAT source",
       "dimensions": "N/A",
       "channels": "N/A",
@@ -190,12 +191,48 @@
     },
     {
       "path": "apps/engine/src/main/assets/env/p63/analytic_sky_mobile.filamat",
-      "sha256": "feadce396cd6faad0265ff3f60d74c7bd8b6e4cfb8fb97448f164eceb4b44ce3",
+      "sha256": "174fec407121102a5075f3eb0fae7e24699969ed44919629361e153821889864",
       "format": "Filament material package v71, mobile profile, all APIs",
       "dimensions": "N/A",
       "channels": "N/A",
       "colorSpace": "linear HDR calculations",
       "semanticRole": "ANDROID_ANALYTIC_SKY_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/assets/env/p63/cloud_composite_mobile.filamat",
+      "sha256": "6903a28729d4c0db766856d316813bbde131dbbaedfaef6119ecc02ab0eb6aa3",
+      "format": "Filament material package v71, mobile profile, all APIs",
+      "dimensions": "N/A",
+      "channels": "spatially-lit premultiplied linear RGB plus local cloud opacity",
+      "colorSpace": "linear HDR calculations",
+      "semanticRole": "ANDROID_CLOUD_V3_SPATIAL_LIGHT_TRACE_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/materials/p63_10_cloud_temporal_resolve.mat",
+      "sha256": "24b7ce87e3cf9b1717b40a6d00bf5ec9495dce810419a4fddbc865bf43eed2ed",
+      "format": "Filament MAT source",
+      "dimensions": "N/A",
+      "channels": "four premultiplied RGBA cloud histories plus exact normalized weights",
+      "colorSpace": "linear HDR calculations",
+      "semanticRole": "ANDROID_CLOUD_V3_MOTION_DEPTH_RECONSTRUCT_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/assets/env/p63/cloud_temporal_resolve_mobile.filamat",
+      "sha256": "31aa9d7396780ce5aa7274aae08a99f58dfdbd9179533698563159f4078f895f",
+      "format": "Filament material package v71, mobile profile, all APIs",
+      "dimensions": "N/A",
+      "channels": "resolved premultiplied linear RGB plus local cloud opacity",
+      "colorSpace": "linear HDR calculations",
+      "semanticRole": "ANDROID_CLOUD_V3_MOTION_DEPTH_RECONSTRUCT_RUNTIME_PACKAGE",
       "confidence": "HIGH",
       "runtimeSuitability": true,
       "provenance": "FILAMENT_ADAPTED"
@@ -251,66 +288,6 @@
       "provenance": "UNAVAILABLE"
     },
     {
-      "sourceRef": "owned-audit:TEXTURE2D_LENS_SPRITE_Prime_Flare_57d59b27ca",
-      "sha256": "1e58fb5dbab7be3ad7196a0551190ecf8076c4919fe95c99ebc8829aaa606687",
-      "format": "PNG RGBA8",
-      "dimensions": "256x256",
-      "channels": "RGBA lens sprite",
-      "colorSpace": "sRGB",
-      "semanticRole": "UDS_LENS_FLARE_PRIME_AUDITED_NOT_BOUND",
-      "confidence": "HIGH",
-      "runtimeSuitability": false,
-      "provenance": "UDS_VERIFIED"
-    },
-    {
-      "sourceRef": "owned-audit:TEXTURE2D_LENS_SPRITE_Star_Flare_9167754f06",
-      "sha256": "4634bd471b6a11d942abe59c9d643ebe8f91abe0579d5637e15384fbd728eb97",
-      "format": "PNG RGBA8",
-      "dimensions": "512x512",
-      "channels": "RGBA starburst sprite",
-      "colorSpace": "sRGB",
-      "semanticRole": "UDS_SUN_STAR_AUDITED_NOT_BOUND",
-      "confidence": "HIGH",
-      "runtimeSuitability": false,
-      "provenance": "UDS_VERIFIED"
-    },
-    {
-      "sourceRef": "owned-audit:TEXTURE2D_LENS_SPRITE_Circle_Bokeh_623b7c6b23",
-      "sha256": "01d7015b64412ff0385b0fe59be8a11daa87026f4451714cffc97ec8074b0b38",
-      "format": "PNG RGBA8",
-      "dimensions": "128x128",
-      "channels": "RGBA bokeh sprite",
-      "colorSpace": "sRGB",
-      "semanticRole": "UDS_LENS_BOKEH_AUDITED_NOT_BOUND",
-      "confidence": "HIGH",
-      "runtimeSuitability": false,
-      "provenance": "UDS_VERIFIED"
-    },
-    {
-      "sourceRef": "owned-audit:UDS_Lens_Flare_material_graph",
-      "sha256": "e4e69feb8a0b366f89f8a0bbb1f012d66ae1c9dd07321e5fa574a5c14a0f68ca",
-      "format": "JSON material graph",
-      "dimensions": "N/A",
-      "channels": "SceneTexture plus flare element graph",
-      "colorSpace": "linear HDR semantics",
-      "semanticRole": "UDS_LENS_FLARE_CONTROL_REFERENCE",
-      "confidence": "HIGH",
-      "runtimeSuitability": false,
-      "provenance": "UDS_DERIVED_MAPPING"
-    },
-    {
-      "sourceRef": "owned-audit:UDS_Lens_Flare_Element_material_function_graph",
-      "sha256": "263533834ae47bbe54a1aab6e7407922690e9d43cdb79c61bdf6129a07b662e5",
-      "format": "JSON material function graph",
-      "dimensions": "N/A",
-      "channels": "element scale/position/distortion parameters",
-      "colorSpace": "linear HDR semantics",
-      "semanticRole": "UDS_LENS_FLARE_ELEMENT_REFERENCE",
-      "confidence": "HIGH",
-      "runtimeSuitability": false,
-      "provenance": "UDS_DERIVED_MAPPING"
-    },
-    {
       "sourceAsset": "/Game/UltraDynamicSky/Textures/3D_Clouds/3D_Cells_32",
       "runtimePath": "private_premium/p63_3/sky/cloud_erosion_volume_32.npy",
       "sha256": "d945e178d5ca7c9ee5fffc9d014b9fe8c463176dc419e55da0c813db1e1c5847",
@@ -322,13 +299,180 @@
       "confidence": "HIGH",
       "runtimeSuitability": true,
       "provenance": "UDS_VERIFIED_TEXTURESOURCE"
+    },
+    {
+      "sourceAsset": "/Game/UltraDynamicSky/Textures/Clouds/CloudsTurbulence",
+      "runtimePath": "private_premium/p63_3/sky/cloud_turbulence_2d.png",
+      "sha256": "428b49528e3e7258c35a10d3fcf7b2d5797338378dd798b3cefe9f3b8906d1cb",
+      "format": "PNG G8 exported from TSF_G8",
+      "dimensions": "1024x1024",
+      "channels": "R exact UDS 2D Overcast Turbulence luminance modulation input",
+      "colorSpace": "linear",
+      "semanticRole": "CLOUD_OVERCAST_TURBULENCE_2D_UDS_EXACT",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "UDS_VERIFIED_TEXTURESOURCE"
+    },
+    {
+      "sourceAsset": "/Game/UltraDynamicSky/Textures/Clouds/Aurora_Clouds",
+      "runtimePath": "private_premium/p63_3/sky/aurora_clouds.png",
+      "sha256": "fa5db489f68ef431fee916e94c3e42b27428202284db7b7673812903c2ee0945",
+      "format": "PNG RGBA16 exported from TSF_RGBA16",
+      "dimensions": "1024x1024",
+      "channels": "R powered mask, G shape pair, B three-color variation; A preserved",
+      "colorSpace": "linear",
+      "semanticRole": "AURORA_BLUEPRINT_DEFAULT_AURORA_CLOUDS_UDS_EXACT",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "UDS_VERIFIED_TEXTURESOURCE",
+      "sourceRef": "owned-contract:Textures__Clouds__Aurora_Clouds.auto.json#blueprint_default_aurora_texture"
+    },
+    {
+      "sourceAsset": "/Game/UltraDynamicSky/Textures/Clouds/clouds_diverse",
+      "runtimePath": "private_premium/p63_3/sky/cloud_diverse_2d.png",
+      "sha256": "d9a53ba3336a9f9e61b9f127f924e17c2f8ca3a35299294facbdbe93443ff29f",
+      "format": "PNG RGBA8 exported from TSF_BGRA8",
+      "dimensions": "2048x2048",
+      "channels": "RGBA exact UDS 2D dynamic cloud formation masses",
+      "colorSpace": "linear",
+      "semanticRole": "CLOUD_2D_DYNAMIC_DIVERSE_UDS_EXACT",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "UDS_VERIFIED_TEXTURESOURCE"
+    },
+    {
+      "path": "apps/engine/src/main/assets/env/p63/cloud_density_trace_mobile.filamat",
+      "sha256": "681b376576222791bb8e7e42d80175a5fd4b2e519d996aa0908632f9f320e27e",
+      "format": "Filament material package v71, mobile profile, all APIs",
+      "dimensions": "N/A",
+      "channels": "R front-depth-km, G optical-depth-weighted-mean-distance-km, B Beer-Lambert-opacity, A last-occupied-depth-km",
+      "colorSpace": "linear data",
+      "semanticRole": "ANDROID_CLOUD_V3_FIRST_MEAN_OPACITY_LAST_DEPTH_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/materials/p63_10_cloud_present.mat",
+      "sha256": "8ff8570ff36cde0c8ec33601b5052e52f6ba5d1cff8c4475692c192bc8544294",
+      "format": "Filament material source",
+      "dimensions": "N/A",
+      "channels": "resolved premultiplied linear Cloud RGB plus local opacity",
+      "colorSpace": "linear data",
+      "semanticRole": "ANDROID_CLOUD_V3_INDEPENDENT_PRESENT_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/assets/env/p63/cloud_present_mobile.filamat",
+      "sha256": "5422acb925ec5129370d2ea42be9e70979d65a670dcead6a118900092d543c06",
+      "format": "Filament material package v71, mobile profile, all APIs",
+      "dimensions": "N/A",
+      "channels": "resolved premultiplied linear Cloud RGB plus local opacity",
+      "colorSpace": "linear data",
+      "semanticRole": "ANDROID_CLOUD_V3_INDEPENDENT_PRESENT_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/materials/p63_10_cloud_volume_trace.mat",
+      "sha256": "770dd6177af44add275a604af37843a2176960fa7d56a33d14a162cd53bf5bb0",
+      "format": "Filament material source",
+      "dimensions": "N/A",
+      "channels": "Cloud V3 metadata or premultiplied spatial radiance selected at compile time",
+      "colorSpace": "linear data",
+      "semanticRole": "ANDROID_CLOUD_V3_INDEPENDENT_FIELD_TRACE_SOURCE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "path": "apps/engine/src/main/assets/env/p63/cloud_current_camera_density_mobile.filamat",
+      "sha256": "7f8e3f0c3a6c568d03225100d9f0b15ea4b24cd84c65472ec7d9a44d34531d0c",
+      "format": "Filament material package v71, mobile profile, all APIs",
+      "dimensions": "N/A",
+      "channels": "premultiplied exact UDS unlit emissive density plus opacity",
+      "colorSpace": "linear",
+      "semanticRole": "ANDROID_CLOUD_CURRENT_MAIN_VIEW_DENSITY_ONLY_RUNTIME_PACKAGE",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "FILAMENT_ADAPTED"
+    },
+    {
+      "sourceRef": "owned-audit:TEXTURE2D_LENS_SPRITE_Prime_Flare_57d59b27ca",
+      "sha256": "1e58fb5dbab7be3ad7196a0551190ecf8076c4919fe95c99ebc8829aaa606687",
+      "format": "PNG RGBA8",
+      "dimensions": "256x256",
+      "channels": "RGBA lens sprite",
+      "colorSpace": "sRGB",
+      "semanticRole": "UDS_LENS_FLARE_PRIME_RUNTIME_BOUND",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "UDS_VERIFIED"
+    },
+    {
+      "sourceRef": "owned-audit:TEXTURE2D_LENS_SPRITE_Star_Flare_9167754f06",
+      "sha256": "4634bd471b6a11d942abe59c9d643ebe8f91abe0579d5637e15384fbd728eb97",
+      "format": "PNG RGBA8",
+      "dimensions": "512x512",
+      "channels": "RGBA starburst sprite",
+      "colorSpace": "sRGB",
+      "semanticRole": "UDS_SUN_FLARE_STAR_RUNTIME_BOUND",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "UDS_VERIFIED"
+    },
+    {
+      "sourceRef": "owned-audit:TEXTURE2D_LENS_SPRITE_Circle_Bokeh_623b7c6b23",
+      "sha256": "01d7015b64412ff0385b0fe59be8a11daa87026f4451714cffc97ec8074b0b38",
+      "format": "PNG RGBA8",
+      "dimensions": "128x128",
+      "channels": "RGBA bokeh sprite",
+      "colorSpace": "sRGB",
+      "semanticRole": "UDS_LENS_BOKEH_RUNTIME_BOUND",
+      "confidence": "HIGH",
+      "runtimeSuitability": true,
+      "provenance": "UDS_VERIFIED"
+    },
+    {
+      "sourceRef": "owned-audit:UDS_Lens_Flare_material_graph",
+      "sha256": "eb62655799648ed3b472a9966a37760df0738e8e51d5c38e62cdd2bb3ca76493",
+      "format": "JSON verified material contract",
+      "dimensions": "N/A",
+      "channels": "SceneTexture plus flare element graph",
+      "colorSpace": "linear HDR semantics",
+      "semanticRole": "UDS_LENS_FLARE_CONTROL_REFERENCE",
+      "confidence": "HIGH",
+      "runtimeSuitability": false,
+      "provenance": "UDS_DERIVED_MAPPING"
+    },
+    {
+      "sourceRef": "owned-audit:UDS_Lens_Flare_Element_material_function_graph",
+      "sha256": "b92bb5d8953e7179ca34378cc34301aa66a11deb984b6ba017d9126e054138d0",
+      "format": "JSON verified material-function contract",
+      "dimensions": "N/A",
+      "channels": "element scale/position/distortion parameters",
+      "colorSpace": "linear HDR semantics",
+      "semanticRole": "UDS_LENS_FLARE_ELEMENT_REFERENCE",
+      "confidence": "HIGH",
+      "runtimeSuitability": false,
+      "provenance": "UDS_DERIVED_MAPPING"
     }
   ],
   "lensFlareRuntime": {
-    "renderer": "FILAMENT_NATIVE_BLOOM_LENS_FLARE",
-    "udsAdaptation": "control semantics only; audited sprites are not falsely bound",
+    "renderer": "FILAMENT_ADDITIVE_UDS_FIVE_ELEMENT_PASS",
+    "truthManifest": "env/p63/P63_10_SUN_FX_TRUTH_MANIFEST.json",
+    "elementTopology": "IMPLEMENTED_NOT_VISUALLY_VERIFIED",
+    "opaqueDepthVisibility": "FILAMENT_VIEW_PICK_THREE_EXACT_UDS_OFFSETS_VISIBILITY_0_ONE_THIRD_TWO_THIRDS_ONE",
+    "clearSkyBrightness": "PARTIAL_CONSERVATIVE_EXACT_SUN_ONLY",
+    "cloudPostProcessInput0": "BLOCKED_FILAMENT_JAVA_API_NO_FRAMEBUFFER_SAMPLE",
+    "flareLine": "NOT_IMPLEMENTED_ENGINE_FUNCTION_BODIES_NOT_IN_VERIFIED_SOURCE_SET",
+    "nativeGlobalFilamentFlare": "DISABLED",
+    "deviceVisualVerification": "DEVICE_EVIDENCE_PENDING",
     "legacyCanvasOverlay": "REMOVED_NO_CANVAS_OVERLAY",
-    "crepuscularScattering": "SKY_ONLY_CLOUD_TRANSMITTANCE_NO_CANVAS_OVERLAY",
+    "crepuscularScattering": "NOT_IMPLEMENTED_SHARED_CLOUD_TRANSMITTANCE_DEPTH_PASS_FAIL_CLOSED",
     "depthAwareGroundGodRays": "UNAVAILABLE_NO_FAKE_DEPTH_VOLUMETRIC_PASS"
   },
   "cloudRuntime": {
@@ -336,9 +480,66 @@
     "formationTexture": "UDS_FORMATION_VOLUME_256X256X128_TEXTURESOURCE",
     "erosionTexture": "UDS_3D_CELLS_32_TEXTURESOURCE",
     "profile": "UDS_CLOUD_PROFILE_TEXTURESOURCE",
+    "overcastTurbulenceTexture": "UDS_CLOUDSTURBULENCE_1024_G8_TEXTURESOURCE",
     "densityContract": "PARTIAL_UDS_CONSERVATIVE_DENSITY_AND_EXTINCTION_MAPPING",
     "controlContract": "EXTRACTED_DEFAULTS_ADAPTED_NOT_FORMULA_VERIFIED",
     "proceduralFallback": "DISABLED_NO_FAKE_FALLBACK",
     "missingPayloadBehavior": "CLOUDS_OFF"
+  },
+  "materialCompileReceipt": {
+    "schema": "solum.p63.sky_material_compile_receipt/v1",
+    "matcVersion": "71",
+    "profile": "mobile",
+    "api": "all",
+    "bindings": [
+      {
+        "sourcePath": "apps/engine/src/main/materials/p63_3_analytic_sky.mat",
+        "sourceSha256": "004d37951e64532fc2581fc6955497616e36f877a12cebb2b7d995ca28b1757c",
+        "outputs": [
+          {
+            "path": "apps/engine/src/main/assets/env/p63/analytic_sky_mobile.filamat",
+            "sha256": "174fec407121102a5075f3eb0fae7e24699969ed44919629361e153821889864"
+          }
+        ]
+      },
+      {
+        "sourcePath": "apps/engine/src/main/materials/p63_10_cloud_volume_trace.mat",
+        "sourceSha256": "770dd6177af44add275a604af37843a2176960fa7d56a33d14a162cd53bf5bb0",
+        "outputs": [
+          {
+            "path": "apps/engine/src/main/assets/env/p63/cloud_composite_mobile.filamat",
+            "sha256": "6903a28729d4c0db766856d316813bbde131dbbaedfaef6119ecc02ab0eb6aa3"
+          },
+          {
+            "path": "apps/engine/src/main/assets/env/p63/cloud_density_trace_mobile.filamat",
+            "sha256": "681b376576222791bb8e7e42d80175a5fd4b2e519d996aa0908632f9f320e27e"
+          },
+          {
+            "path": "apps/engine/src/main/assets/env/p63/cloud_current_camera_density_mobile.filamat",
+            "sha256": "7f8e3f0c3a6c568d03225100d9f0b15ea4b24cd84c65472ec7d9a44d34531d0c"
+          }
+        ]
+      },
+      {
+        "sourcePath": "apps/engine/src/main/materials/p63_10_cloud_temporal_resolve.mat",
+        "sourceSha256": "24b7ce87e3cf9b1717b40a6d00bf5ec9495dce810419a4fddbc865bf43eed2ed",
+        "outputs": [
+          {
+            "path": "apps/engine/src/main/assets/env/p63/cloud_temporal_resolve_mobile.filamat",
+            "sha256": "31aa9d7396780ce5aa7274aae08a99f58dfdbd9179533698563159f4078f895f"
+          }
+        ]
+      },
+      {
+        "sourcePath": "apps/engine/src/main/materials/p63_10_cloud_present.mat",
+        "sourceSha256": "8ff8570ff36cde0c8ec33601b5052e52f6ba5d1cff8c4475692c192bc8544294",
+        "outputs": [
+          {
+            "path": "apps/engine/src/main/assets/env/p63/cloud_present_mobile.filamat",
+            "sha256": "5422acb925ec5129370d2ea42be9e70979d65a670dcead6a118900092d543c06"
+          }
+        ]
+      }
+    ]
   }
 }

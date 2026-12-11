@@ -1,0 +1,88 @@
+{
+  "baseSurfaceY": 5.4315625,
+  "bounds": {
+    "maxX": -7.0,
+    "maxZ": -9.0,
+    "minX": -23.0,
+    "minZ": -25.0
+  },
+  "id": "meadow_basin_v1",
+  "presentation": {
+    "alphaMode": "BLEND",
+    "deepLinearRgb": [
+      0.025,
+      0.11,
+      0.16
+    ],
+    "deepOpacity": 0.48,
+    "depthTest": true,
+    "depthTintRangeMeters": 3.0,
+    "depthWrite": false,
+    "doubleSided": false,
+    "gltfMaterial": "SOLUM_CharacterWater_PBR",
+    "gridSegments": 24,
+    "metallicFactor": 0.0,
+    "morphTargetCount": 4,
+    "policy": "SINGLE_SIDED_BLEND_DEPTH_TEST_NO_DEPTH_WRITE_RETAINS_AT_LEAST_52_PERCENT_CHARACTER_SIGNAL",
+    "roughnessFactor": 0.14,
+    "shallowLinearRgb": [
+      0.055,
+      0.24,
+      0.29
+    ],
+    "shallowOpacity": 0.26,
+    "transparentSortPolicy": "TRANSPARENT_AFTER_OPAQUE"
+  },
+  "runtime": {
+    "animationCoverage": "EXACT_MM_SWIM_E_IDLE_SURFACE_PLUS_AUTHORED_DIVE_FALLBACK",
+    "diveAdmissionMinimumDepthMeters": 2.0,
+    "surfaceAdmissionMinimumDepthMeters": 1.0,
+    "surfaceLock": true,
+    "testRoute": {
+      "deepTestPoint": [
+        -23.0,
+        -9.0
+      ],
+      "policy": "walk from any dry boundary into the deterministic basin, then move toward deepTestPoint"
+    },
+    "visibleSurfaceRequiredBeforeRegistry": true
+  },
+  "schema": "solum.character.water_surface/v1",
+  "source": {
+    "heightfieldPath": "private_premium/meadow/meadow_heightfield.sht",
+    "heightfieldSha256": "c0bc4e6319f0722378913e5cc683d0ba12dae347441051d9794f9db837d3e574",
+    "placementAndVisualValues": "SOLUM_AUTHORED_MINIMAL_MOBILE_V1_NOT_UE_EXACT",
+    "semantics": "ULS_WATERTESTINGMAP_PLUS_UE_WATER_RUNTIME_DONOR",
+    "ulsWaterBodyLakeDump": "_work/universal_locomotion_20260811/l4_truth/WaterBodyLake_JX1.dump.json",
+    "ulsWaterBodyLakeDumpSha256": "4d62e5db0986a640f9a2536ff484643ee81eafac3b9aa04d6b7a826735c7988e",
+    "ulsWaterZoneDump": "_work/universal_locomotion_20260811/l4_truth/WaterZone_DFTC.dump.json",
+    "ulsWaterZoneDumpSha256": "6f5751faf8b06f9f1503ed11a51db937fd8f9b5e59a20105ef1ab408d82100f6"
+  },
+  "status": "VERIFIED_VISIBLE_BOUNDED_WATERBODY_GLTF_PBR_MORPH_READY",
+  "terrainEvidence": {
+    "centerX": -15,
+    "centerZ": -17,
+    "deepTestX": -23.0,
+    "deepTestZ": -9.0,
+    "diveSampleCount": 224,
+    "maximumDepthMeters": 3.955,
+    "maximumTerrainY": 5.3515625,
+    "minimumTerrainY": 1.4765625,
+    "sampleCount": 289,
+    "shallowBoundarySampleCount": 6,
+    "surfaceSwimSampleCount": 267
+  },
+  "wave": {
+    "amplitudeMeters": 0.08,
+    "cyclesX": 3.0,
+    "cyclesZ": 2.0,
+    "flowVelocity": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "policy": "SOLUM_LIGHTWEIGHT_TWO_WAVE_VISUAL_AND_QUERY_PARITY",
+    "speedA": 0.85,
+    "speedB": 0.55
+  }
+}

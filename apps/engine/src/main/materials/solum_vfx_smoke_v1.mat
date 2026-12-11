@@ -1,0 +1,175 @@
+// SOLUM-owned soft smoke material. It is a second material capability inside the existing
+// VFX presenter, not a second renderer. RGBA texture channels encode density/light/detail.
+material {
+    name : SolumVfxSmokeV1,
+    parameters : [
+        { type : sampler2d, name : smokeAtlas },
+        { type : sampler2d, name : erosionMask },
+        { type : sampler2d, name : opacityMap },
+        { type : sampler2d, name : emissiveMap },
+        { type : sampler2d, name : alphaRemapMap },
+        { type : sampler2d, name : normalMap },
+        { type : sampler2d, name : flowMap },
+        { type : float4, name : maskUv },
+        { type : float2, name : maskOptions },
+        { type : float4, name : vfxChannelFlags },
+        { type : float4, name : vfxChannelStrengths },
+        { type : float4, name : vfxFlowControls },
+        { type : float, name : vfxTime },
+        { type : float4, name : vfxControls },
+        { type : float4, name : vfxAtlas },
+        { type : float, name : vfxTextureSemantic }
+    ],
+    requires : [ uv0, uv1, color, custom0 ],
+    variables : [ surfaceControls ],
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.surfaceControls = getCustom0();
+    }
+}
+fragment {
+    highp vec2 featureFlowUv(highp vec2 uv) {
+        if (materialParams.vfxFlowControls.x < 0.5) return uv;
+        highp vec2 f = texture(materialParams_flowMap,
+            uv * vec2(1.6, 1.9) + materialParams.vfxTime * materialParams.vfxFlowControls.zw).rg
+            * 2.0 - 1.0;
+        return clamp(uv + f * materialParams.vfxFlowControls.y, vec2(0.002), vec2(0.998));
+    }
+    highp float featureDensity(highp float density, highp vec2 uv) {
+        if (materialParams.vfxChannelFlags.x > 0.5) {
+            highp float source = texture(materialParams_opacityMap, uv).r;
+            density = mix(density, density * source,
+                min(1.0, materialParams.vfxChannelStrengths.x));
+        }
+        if (materialParams.vfxChannelFlags.z > 0.5) {
+            highp float remapped = texture(materialParams_alphaRemapMap,
+                vec2(0.5, clamp(density, 0.0, 1.0))).r;
+            density = mix(density, remapped, materialParams.vfxChannelStrengths.z);
+        }
+        return density;
+    }
+    highp vec3 featureEmission(highp float density) {
+        if (materialParams.vfxChannelFlags.y < 0.5) return vec3(1.0);
+        highp vec3 ramp = texture(materialParams_emissiveMap,
+            vec2(0.5, clamp(density, 0.0, 1.0))).rgb;
+        highp float weight = min(1.0, materialParams.vfxChannelStrengths.y * 0.25);
+        if (materialParams.vfxChannelFlags.y > 1.5) return mix(vec3(1.0), ramp, weight);
+        return vec3(mix(1.0, 0.55 + 1.45 * ramp.r, weight));
+    }
+    highp float erosionCoverage(highp vec2 uv) {
+        if (materialParams.maskOptions.x < 0.5) return 1.0;
+        highp float threshold = clamp(variable_surfaceControls.z, 0.0, 1.0);
+        if (threshold <= 0.0) return 1.0;
+        if (threshold >= 1.0) return 0.0;
+        highp float m = texture(materialParams_erosionMask,
+            uv * materialParams.maskUv.xy + materialParams.vfxTime * materialParams.maskUv.zw).r;
+        m = mix(m, 1.0-m, materialParams.maskOptions.y);
+        return smoothstep(threshold, threshold + max(0.001, abs(variable_surfaceControls.w)), m);
+    }
+    highp float densityHash(highp vec2 p) {
+        highp vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+    highp float densityNoise(highp vec2 p) {
+        highp vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.0-2.0*f);
+        return mix(mix(densityHash(i), densityHash(i+vec2(1,0)), f.x),
+            mix(densityHash(i+vec2(0,1)), densityHash(i+vec2(1,1)), f.x), f.y);
+    }
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // Filament flips vertex UV V. Resource atlases are row-major PNG, row zero
+        // first: recover that domain BEFORE selecting a cell, not after sampling.
+        highp vec2 sourceUv = getUV0();
+        sourceUv.y = 1.0 - sourceUv.y;
+        highp vec2 uv = clamp(sourceUv, vec2(0.0), vec2(0.99999));
+        highp vec2 grid = max(vec2(1.0), materialParams.vfxAtlas.xy);
+        highp vec2 invGrid = vec2(1.0) / grid;
+        highp vec2 cellCoord = floor(uv * grid);
+        highp vec2 cell = cellCoord * invGrid;
+        highp vec2 local = fract(uv * grid);
+        highp vec2 materialLocal = featureFlowUv(local);
+        // FLOW must deform the visible atlas, not only optional channel lookups.
+        // Keep both interpolated frames in the same displaced cell-local coordinates.
+        highp vec2 paddedLocal = clamp(materialLocal, materialParams.vfxAtlas.zw,
+            vec2(1.0) - materialParams.vfxAtlas.zw);
+        highp vec2 centred = materialLocal - vec2(0.5);
+        highp float angle = materialParams.vfxTime * materialParams.vfxControls.y;
+        highp float cs = cos(angle);
+        highp float sn = sin(angle);
+        highp vec2 detailLocal = mat2(cs, -sn, sn, cs) * centred + vec2(0.5);
+        detailLocal = clamp(detailLocal + vec2(
+            sin(getUV1().x * 6.0) * materialParams.vfxControls.x,
+            cos(getUV1().x * 4.0) * materialParams.vfxControls.x),
+            vec2(0.002), vec2(0.998));
+        // Keep mip footprint continuous across discrete animated frame selection.
+        highp vec2 atlasDx = dFdx(uv), atlasDy = dFdy(uv);
+        highp vec4 shape = textureGrad(materialParams_smokeAtlas,
+            cell + paddedLocal * invGrid, atlasDx, atlasDy);
+        highp float nextIndex = min(grid.x*grid.y-1.0, cellCoord.y*grid.x+cellCoord.x+1.0);
+        highp vec2 nextCell = vec2(mod(nextIndex,grid.x),floor(nextIndex/grid.x))*invGrid;
+        shape = mix(shape, textureGrad(materialParams_smokeAtlas,
+            // Raw blend lives in CUSTOM0.y, not the automatically flipped UV1.y.
+            nextCell+paddedLocal*invGrid, atlasDx, atlasDy),variable_surfaceControls.y);
+        // Generic RGBA alpha is not the density-smoke contract.
+        if (materialParams.vfxTextureSemantic > 2.5) {
+            highp float authored = featureDensity(shape.a, materialLocal);
+            highp float a = clamp(authored * getColor().a,0.0,1.0) * erosionCoverage(local);
+            material.baseColor = vec4(shape.rgb * getColor().rgb * a
+                * featureEmission(authored),a);
+            return;
+        }
+        highp vec4 detail = texture(
+            materialParams_smokeAtlas, cell + clamp(detailLocal,
+                materialParams.vfxAtlas.zw, vec2(1.0) - materialParams.vfxAtlas.zw)
+                * invGrid);
+        highp vec4 tint = getColor();
+        // Legacy SOLUM smoke packs optical density in RGB. Imported authored smoke cards
+        // keep transparent texels white and put coverage in alpha. Reading their red channel
+        // makes the entire card opaque; select the declared resource semantic explicitly.
+        bool authoredAlpha = materialParams.vfxTextureSemantic > 0.5;
+        highp float shapeDensity = authoredAlpha ? shape.a : shape.r;
+        highp float detailDensity = authoredAlpha ? detail.a : detail.b;
+        // Local advected optical structure: camera motion cannot alter its phase.
+        // This is a billboard density model; it does not claim world-volume transport.
+        highp vec2 flow = local * 7.0 + vec2(getUV1().x * 0.41, -materialParams.vfxTime * 0.13);
+        highp float coarse = densityNoise(flow);
+        highp float fine = densityNoise(flow * 2.07 + coarse * 1.6);
+        highp float micro = densityNoise(flow * 4.13 + fine);
+        highp float structure = coarse * 0.55 + fine * 0.30 + micro * 0.15;
+        highp float density = featureDensity(shapeDensity, materialLocal)
+            * mix(0.25, 1.45, structure) * mix(0.85, 1.10, detailDensity);
+        highp float threshold = 0.035 + (materialParams.maskOptions.x > 0.5 ? 0.0 : variable_surfaceControls.z);
+        highp float edge = smoothstep(threshold,
+            threshold + max(0.01, abs(variable_surfaceControls.w)), density);
+        // Density is optical thickness, not a binary filled silhouette. Preserve low-density
+        // wisps; Beer-Lambert transmittance gives smooth accumulated source-over opacity.
+        // This is an authored billboard approximation, not volumetric light transport.
+        highp float opticalOpacity = 1.0 - exp(-max(0.0, density - threshold) * 3.4);
+        highp float opacity = clamp(opticalOpacity * edge * tint.a
+            * materialParams.vfxControls.w, 0.0, 0.82);
+        highp float relief = clamp((densityNoise(flow + vec2(-0.28,-0.36)) - coarse) * 3.0, -0.8, 0.8);
+        highp float volumeLight = clamp(0.48 + relief * 0.48 + structure * 0.26, 0.12, 1.0);
+        volumeLight *= exp(-density * 0.65);
+        // Packed resources carry offline-integrated lighting in G. Do not replace
+        // that authored structure with unrelated screen-card noise relief.
+        if (!authoredAlpha) {
+            // Preserve baked billow relief instead of washing dense interiors white.
+            volumeLight = mix(0.025, 1.05, shape.g * shape.g * shape.g);
+        }
+        highp vec3 smokeColor = tint.rgb * volumeLight;
+        // Filament transparent is premultiplied source-over. Straight RGB leaks the
+        // entire billboard even when density/alpha is zero (the V3 square-card bug).
+        opacity *= erosionCoverage(local);
+        material.baseColor = vec4(smokeColor * opacity * featureEmission(density), opacity);
+    }
+}

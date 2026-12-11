@@ -1,0 +1,64 @@
+// Materion/Forma Candidate #2: exact opaque Grass specialization.
+//
+// The source opacity channel is irrelevant only for the hash-proven opaque BladeGrass family.
+// Its normal texture alpha is therefore repacked from the exact source specular R channel.
+// This preserves every material input while removing one independent fragment texture sample.
+material {
+    name : SolumPremiumGrassInstanceBufferOpaquePackedSpecV1,
+    parameters : [
+        { type : sampler2d, name : baseColorAoTexture },
+        { type : sampler2d, name : normalSpecularTexture },
+        { type : float, name : interactionRadius },
+        { type : float, name : interactionStrength }
+    ],
+    requires : [ uv0 ],
+    shadingModel : subsurface,
+    blending : opaque,
+    doubleSided : true,
+    instanced : true,
+    useDefaultDepthVariant : false
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 player = getMaterialGlobal0();
+        if (player.w > 0.0) {
+            highp vec3 absolutePosition = (getUserWorldFromWorldMatrix()
+                * vec4(material.worldPosition.xyz, 1.0)).xyz;
+            highp vec3 delta = absolutePosition - player.xyz;
+            highp float distanceToPlayer = length(delta);
+            highp vec3 direction = distanceToPlayer > 0.00001
+                ? delta / distanceToPlayer : vec3(0.0);
+            highp float falloff = 1.0 - clamp(
+                distanceToPlayer / max(materialParams.interactionRadius, 0.00001),
+                0.0, 1.0);
+            highp float bladeV = clamp(material.uv0.y, 0.0, 1.0);
+            highp float interactionMask = bladeV * bladeV * sqrt(bladeV);
+            material.worldPosition.xyz += vec3(direction.x, 0.0, direction.z)
+                * materialParams.interactionStrength * falloff * interactionMask;
+        }
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+#if defined(VARIANT_DEPTH)
+        return;
+#endif
+        highp vec2 uv = getUV0();
+        highp vec4 baseColorAo = texture(materialParams_baseColorAoTexture, uv);
+        highp vec4 normalSpecular = texture(materialParams_normalSpecularTexture, uv);
+        material.normal = normalize(normalSpecular.rgb * 2.0 - 1.0);
+        prepareMaterial(material);
+
+        highp float sourceSpecular = clamp(normalSpecular.a, 0.0, 1.0);
+        material.baseColor = vec4(baseColorAo.rgb, 1.0);
+        material.ambientOcclusion = baseColorAo.a;
+        material.roughness = 0.5;
+        material.metallic = 0.0;
+        material.reflectance = sqrt(0.5 * sourceSpecular);
+        material.thickness = 0.5;
+        material.subsurfacePower = 12.234;
+        material.subsurfaceColor = baseColorAo.rgb;
+    }
+}

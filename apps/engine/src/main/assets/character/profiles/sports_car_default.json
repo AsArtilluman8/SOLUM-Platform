@@ -1,0 +1,24 @@
+{
+  "schema": "solum.vehicle-movement.v2",
+  "id": "uls_sportscar_source_plus_solum_district_v2",
+  "sourceProfile": {
+    "vehicle": "BP_PAWN_Car",
+    "dragCoefficient": 0.31,
+    "airDensityKilogramsPerCubicMeter": 1.225,
+    "frontalAreaSquareMeters": 2.0,
+    "steeringCurveMph": [0.0, 20.0, 60.0, 120.0],
+    "steeringCurveScale": [1.0, 0.8, 0.4, 0.3],
+    "gearChangeSeconds": 0.2
+  },
+  "solumGameplayProfile": {
+    "policy": "SOLUM_DISTRICT_SAFE_MOBILE_GAMEPLAY_V1",
+    "maximumForwardSpeedMetersPerSecond": 18.0,
+    "maximumReverseSpeedMetersPerSecond": 6.0,
+    "maximumDriveAccelerationMetersPerSecondSquared": 5.5,
+    "brakingMetersPerSecondSquared": 9.0,
+    "rollingResistanceMetersPerSecondSquared": 0.45,
+    "inputResponsePerSecond": 5.0,
+    "steeringResponsePerSecond": 5.0,
+    "yawRateResponsePerSecond": 7.0
+  }
+}

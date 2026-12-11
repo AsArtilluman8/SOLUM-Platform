@@ -1,0 +1,30 @@
+{
+  "schema": "solum.mount-movement.v2",
+  "id": "uls_deer_source_plus_solum_gameplay_v2",
+  "sourceProfile": {
+    "walkSpeed": 3.0,
+    "jogSpeed": 11.0,
+    "sprintSpeed": 16.0,
+    "acceleration": 6.0,
+    "braking": 20.0
+  },
+  "solumGameplayProfile": {
+    "policy": "SOLUM_MEADOW_MOUNT_GAMEPLAY_V1",
+    "walkSpeed": 3.0,
+    "jogSpeed": 6.5,
+    "sprintSpeed": 9.0,
+    "acceleration": 4.5,
+    "braking": 9.0,
+    "turnRateAtRest": 300.0,
+    "turnRateAtSprint": 120.0,
+    "steeringAcceleration": 540.0,
+    "steeringResponse": 4.0,
+    "maximumBodyLeanDegrees": 10.0,
+    "bodyLeanResponse": 6.0,
+    "turnInPlaceThresholdDegrees": 42.0,
+    "jumpVelocity": 7.0,
+    "maximumAutoJumpHeight": 1.15,
+    "maximumAutoJumpDepth": 1.8,
+    "minimumLandingDepth": 1.2
+  }
+}

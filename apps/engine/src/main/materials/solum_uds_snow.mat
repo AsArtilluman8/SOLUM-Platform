@@ -1,0 +1,32 @@
+// Exact default falling UDS Snow mobile branch adapted to one pooled Filament draw.
+// UV0 selects one verified RainSnow 2x2 quadrant; UV1.x carries ParticleColor.a.
+// UDS samples ambient/directional translucent-lighting-volume SH per vertex, then evaluates it
+// with the camera-facing sprite normal. Filament has no matching volume cache; transparent-lit
+// diffuse with an explicit per-billboard tangent frame is the native mobile adaptation and keeps
+// real Filament Sun/Moon/scene-light ownership instead of manufacturing emissive light.
+material {
+    name : SolumUdsSnow,
+    parameters : [
+        { type : sampler2d, name : rainSnowAtlas },
+        { type : float3, name : snowColor, precision : high }
+    ],
+    requires : [ uv0, uv1 ],
+    shadingModel : lit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec4 atlas = texture(materialParams_rainSnowAtlas, getUV0());
+        highp float opacity = atlas.g * getUV1().x;
+        material.baseColor = vec4(materialParams.snowColor, clamp(opacity, 0.0, 1.0));
+        material.roughness = 1.0;
+        material.metallic = 0.0;
+        material.reflectance = 0.0;
+    }
+}

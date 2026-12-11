@@ -265,12 +265,72 @@ int main(int argc, char** argv) {
             check(code({{0, 7}}, .1, 1) == "EDITMESH_BEVEL_EDGE", "non-edge -> EDITMESH_BEVEL_EDGE");
             check(code({}, .1, 1) == "EDITMESH_SELECTION_EMPTY", "empty -> EDITMESH_SELECTION_EMPTY");
             check(m.faces.size() == 6 && m.verts.size() == 8 && stats(m).closed, "failed bevel leaves mesh untouched");
+        }
+        // 15. A two-face ridge may end at the rim, but the rim itself is not a selectable bevel edge.
+        for (unsigned seg : {1u, 3u}) {
+            Mesh m = grid(2, 1, 2, 1);
+            for (auto& p : m.verts) p[1] = -std::abs(p[0]);
+            m.sharp.insert(edgeKey(0, 1));
+            const double ms = timed([&] { bevelEdges(m, {{1, 4}}, .1, seg); });
+            record("15_open_ridge_" + std::to_string(seg), m, ms, dir, false);
+            const auto s = stats(m);
+            check(!s.closed && s.euler == 1 && s.boundaryEdges == 6 + 2 * seg && s.faces == 2 + seg,
+                  "open ridge: strip ends follow the rim");
+            const auto crease = m.sharp.empty() ? edgeKey(0, 1) : *m.sharp.begin();
+            check(m.sharp.size() == 1 &&
+                  std::abs(length(m.verts[crease >> 32] - m.verts[std::uint32_t(crease)]) - (std::sqrt(2.) - .1)) < 1e-9,
+                  "open ridge: boundary crease follows the slid endpoint");
+        }
+        {
+            Mesh m = grid(1, 1, 2, 2);
+            auto expectError = [&](const EdgeList& edges, const std::string& expected) {
+                std::string code = "OK";
+                try { bevelEdges(m, edges, .1, 1); } catch (const std::invalid_argument& ex) { code = ex.what(); }
+                check(code == expected, "open bevel: expected " + expected + ", got " + code);
+            };
+            expectError({{0, 1}}, "EDITMESH_BEVEL_EDGE");
+            m.verts.insert(m.verts.end(), {{0, 1, 0}, {1, 1, 0}});
+            m.faces.push_back({{1, 9, 10}});  // disconnected fan sharing the selected endpoint
+            expectError({{1, 4}}, "EDITMESH_BEVEL_NONMANIFOLD");
+            check(m.verts.size() == 11 && m.faces.size() == 5, "rejected open bevel leaves mesh untouched");
+        }
+        {
+            Mesh m = grid(1, 1, 2, 1);
+            m.faces[1].v = {1, 2, 5};
+            m.faces.push_back({{1, 5, 4}});
+            m.verts[5][1] = .25;
+            bevelEdges(m, {{1, 4}, {1, 5}}, .05, 3);
+            const auto s = stats(m);
+            check(!s.closed && s.euler == 1 && s.faces == 9 && !triangulate(m).idx.empty(),
+                  "open three-face fan with two bevels: no cap across the rim");
+        }
+        // 16. Single edge at flat valence-4 ends, including a mixed open/closed fan pair.
+        for (unsigned seg : {1u, 2u, 3u, 16u}) {
             Mesh open = grid(1, 1, 2, 2);
-            const auto openVerts = open.verts.size();
-            std::string c = "OK";  // inner edge 1-4 of a 2x2 grid: vertex 1 lies on the open border
-            try { bevelEdges(open, {{1, 4}}, .1, 1); } catch (const std::invalid_argument& ex) { c = ex.what(); }
-            check(c == "EDITMESH_BEVEL_OPEN_VERTEX", "open-border vertex -> EDITMESH_BEVEL_OPEN_VERTEX, got " + c);
-            check(open.verts.size() == openVerts, "rejected open bevel leaves mesh untouched");
+            bevelEdges(open, {{4, 1}}, .1, seg);
+            const auto os = stats(open);
+            check(os.euler == 1 && !os.closed && os.boundaryEdges == 8 + seg && os.faces == 4 + seg &&
+                  std::abs(os.area - 1) < 1e-9 && !triangulate(open).idx.empty(), "flat grid with one open endpoint");
+
+            Mesh rimFan = grid(1, 1, 2, 2);
+            rimFan.faces[1].v = {1, 2, 5};
+            rimFan.faces.push_back({{1, 5, 4}});  // three faces at the boundary vertex 1
+            bevelEdges(rimFan, {{1, 4}}, .1, seg);
+            const auto rs = stats(rimFan);
+            check(rs.euler == 1 && !rs.closed && rs.faces == 5 + seg &&
+                  std::abs(rs.area - 1) < 1e-9 && !triangulate(rimFan).idx.empty(), "flat three-face boundary fan");
+
+            Mesh closed = grid(1, 1, 3, 2);
+            // Split a quad diagonally, so vertex 5 has valence 5 with an oblique wing.
+            closed.faces[1].v = {1, 2, 5};
+            closed.faces.push_back({{2, 6, 5}});
+            solidify(closed, .2);
+            const auto before = stats(closed);
+            bevelEdges(closed, {{5, 6}}, .1, seg);
+            const auto cs = stats(closed);
+            check(cs.euler == 2 && cs.closed && cs.faces == before.faces + seg &&
+                  std::abs(cs.area - before.area) < 1e-9 && std::abs(cs.volume - before.volume) < 1e-9 &&
+                  !triangulate(closed).idx.empty(), "flat closed mesh: no cap, unchanged area and volume");
         }
     } catch (const std::exception& e) {
         std::cerr << "EXCEPTION " << e.what() << "\n";

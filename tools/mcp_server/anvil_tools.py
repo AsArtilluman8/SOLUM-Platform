@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tools/creator_core/anvil_profile.cpp"
@@ -85,8 +86,13 @@ def helper():
                 raise ValueError("ANVIL_THERMAL_GUARD_65C")
         with tempfile.TemporaryDirectory(dir=CACHE) as build:
             binary = Path(build) / "anvil"
-            done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra, *manifold_flags,
-                                   str(SOURCE), *manifold_libs, "-o", str(binary)], capture_output=True, timeout=180)
+            # first build on a cold host can exceed 3 min; checks prebuild with a longer limit
+            try:
+                done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra, *manifold_flags,
+                                       str(SOURCE), *manifold_libs, "-o", str(binary)], capture_output=True,
+                                      timeout=int(os.environ.get("SOLUM_ANVIL_COMPILE_TIMEOUT", "180")))
+            except subprocess.TimeoutExpired:
+                raise ValueError("ANVIL_COMPILE_TIMEOUT") from None
             if done.returncode:
                 (CACHE / "compile_error.txt").write_bytes(done.stderr[-12000:])
                 raise ValueError("ANVIL_COMPILE_FAILED_SEE_LOCAL_RECEIPT")
@@ -152,6 +158,65 @@ def compose(description):
     return dict(schema='solum.anvil.mesh_recipe', version=1, base=base, ops=ops, modifiers=stack)
 
 
+# Model kinds for `anvil.model.build`: name -> parameter (min, max, default) in metres, Y up, floor at y=0.
+MODELS = {
+    'restaurant_table': dict(width=(0.4, 3, 1.2), depth=(0.4, 3, 0.8), height=(0.4, 1.2, 0.75),
+                             top=(0.02, 0.1, 0.05), leg=(0.03, 0.2, 0.08)),
+    'restaurant_chair': dict(seat=(0.3, 0.7, 0.46), seat_height=(0.3, 0.7, 0.46), back=(0.2, 0.8, 0.5),
+                             thickness=(0.02, 0.08, 0.04), leg=(0.02, 0.08, 0.04)),
+}
+
+
+def model_recipe(spec):
+    """Typed model recipe -> ordinary editable mesh recipe (same ops the editor UI applies)."""
+    if not isinstance(spec, dict) or set(spec) - {'kind', 'params'} or spec.get('kind') not in MODELS:
+        raise ValueError('ANVIL_MODEL_KIND')
+    given = spec.get('params', {})
+    limits = MODELS[spec['kind']]
+    if not isinstance(given, dict) or set(given) - set(limits):
+        raise ValueError('ANVIL_MODEL_PARAM_UNKNOWN')
+    p = {}
+    for name, (low, high, default) in limits.items():
+        value = given.get(name, default)
+        if type(value) not in (int, float) or not low <= value <= high:
+            raise ValueError('ANVIL_MODEL_PARAM_' + name.upper())
+        p[name] = float(value)
+    # min_dot 0.99: flat faces only, never the tilted bevel strips (default 0.9 would take the 22.5° row)
+    down = lambda hx, hz, sx, sz: dict(normal=[0, -1, 0], min_dot=0.99, box=dict(
+        min=[-9 if sx < 0 else hx, -9, -9 if sz < 0 else hz], max=[-hx if sx < 0 else 9, 9, -hz if sz < 0 else 9]))
+    if spec['kind'] == 'restaurant_table':
+        w, d, h, t, leg = p['width'], p['depth'], p['height'], p['top'], p['leg']
+        if 2 * leg > min(w, d) - 0.1:
+            raise ValueError('ANVIL_MODEL_PARAM_LEG')
+        hx, hz = w / 2 - leg, d / 2 - leg
+        ops = [dict(op='loop_cut', axis=0, at=-hx), dict(op='loop_cut', axis=0, at=hx),
+               dict(op='loop_cut', axis=2, at=-hz), dict(op='loop_cut', axis=2, at=hz),
+               # rounded slab edges first, so the legs grow from the flat bottom corner faces
+               dict(op='bevel', edges=dict(min_angle=45), width=round(min(t / 4, 0.01), 6), segments=2),
+               *[dict(op='extrude', faces=down(hx, hz, sx, sz), distance=h - t, individual=True)
+                 for sx in (-1, 1) for sz in (-1, 1)],
+               dict(op='assign_group', faces=dict(normal=[0, 1, 0], min_dot=0.99, box=dict(min=[-9, h - t / 4, -9], max=[9, 9, 9])),
+                    group=1)]
+        return dict(schema='solum.anvil.mesh_recipe', version=1,
+                    base=dict(primitive='box', size=[w, t, d], center=[0, h - t / 2, 0]), ops=ops, modifiers=[])
+    s, top, back, t, leg = p['seat'], p['seat_height'], p['back'], p['thickness'], p['leg']
+    if 2 * leg > s - 0.1:
+        raise ValueError('ANVIL_MODEL_PARAM_LEG')
+    hx = s / 2 - leg
+    ops = [dict(op='loop_cut', axis=0, at=-hx), dict(op='loop_cut', axis=0, at=hx),
+           dict(op='loop_cut', axis=2, at=-hx), dict(op='loop_cut', axis=2, at=hx),
+           *[dict(op='extrude', faces=down(hx, hx, sx, sz), distance=top - t, individual=True)
+             for sx in (-1, 1) for sz in (-1, 1)],
+           dict(op='assign_group', faces=dict(normal=[0, 1, 0]), group=1),
+           # back rises from the rear strip (+Z) of the seat
+           dict(op='extrude', faces=dict(normal=[0, 1, 0], box=dict(min=[-9, -9, hx], max=[9, 9, 9])),
+                distance=back, individual=False),
+           dict(op='crease_by_angle', degrees=60)]
+    return dict(schema='solum.anvil.mesh_recipe', version=1,
+                base=dict(primitive='box', size=[s, t, s], center=[0, top - t / 2, 0]), ops=ops,
+                modifiers=[dict(kind='subdivide', levels=1)])
+
+
 def check_candidate(result):
     mesh = result['mesh']
     uv = mesh['uv0']
@@ -174,9 +239,11 @@ def call(tool, args):
                   "character.inspect":"char_inspect","character.outfit":"char_outfit","base.outfit":"base_outfit","base.hair":"base_hair","base.body":"base_body","base.jiggle":"base_jiggle","base.skin":"base_skin","material.bake":"material_bake",
                   "mesh.surface":"mesh_surface", "mesh.eval":"mesh_eval", "mesh.edit":"mesh_edit"}.get(action, action)
         body = {"action": action, **{k: v for k, v in args.items() if k != "dry_run"}}
-        composing = tool == 'anvil.mesh.compose'
+        composing = tool in ('anvil.mesh.compose', 'anvil.model.build', 'anvil.mesh.qa')
         if composing:
-            body = dict(action='mesh_eval', recipe=compose(args.get('description')), with_mesh=True)
+            source = (compose(args.get('description')) if tool == 'anvil.mesh.compose' else
+                      model_recipe(args.get('model')) if tool == 'anvil.model.build' else args.get('recipe'))
+            body = dict(action='mesh_eval', recipe=source, with_mesh=True)
         encoded = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
         if len(encoded) > LIMIT:
             raise ValueError("ANVIL_REQUEST_BYTE_BUDGET")
@@ -205,7 +272,13 @@ def call(tool, args):
                 if sha(path.read_bytes()) != BASE_DIGESTS[args["base"]]:
                     raise ValueError("ANVIL_BASE_HASH_MISMATCH")
                 extra.append(str(path))
-            run = subprocess.run([str(helper()),*extra], input=encoded, capture_output=True, timeout=12)
+            native = helper()
+            started = time.perf_counter()
+            try:
+                run = subprocess.run([str(native),*extra], input=encoded, capture_output=True, timeout=12)
+            except subprocess.TimeoutExpired:
+                raise ValueError("ANVIL_RUN_TIMEOUT") from None
+            process_ms = (time.perf_counter() - started) * 1000
         if run.returncode not in (0, 2):
             raise ValueError("ANVIL_PROCESS_EXIT_" + str(run.returncode))
         if len(run.stdout) > (16 if action in ("char_outfit","base_outfit","base_hair","base_body","base_skin") else 3 if action=="char_inspect" else 2) * LIMIT:
@@ -220,6 +293,11 @@ def call(tool, args):
             raise ValueError(value["reason"])
         if composing:
             value.update(qa=check_candidate(value['mesh_result']), recipe=body['recipe'])
+            # measurement for the agent: native evaluation vs whole helper process, triangle budget
+            value.update(triangles=value['mesh_result']['triangles'],
+                         timing=dict(eval_ms=value['mesh_result']['eval_ms'], process_ms=round(process_ms, 3)))
+            if tool == 'anvil.mesh.qa' or (tool == 'anvil.model.build' and not args.get('with_mesh', True)):
+                value['mesh_result'].pop('mesh')
         evidence = receipt("NATIVE_ACCEPTED", state, "CANDIDATE_VALIDATED", "RETURN_RESULT_NO_DISK_WRITE")
         keep(evidence)
         return dict(result, ok=True, result=dict(value, receipt=evidence))

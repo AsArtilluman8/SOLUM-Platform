@@ -66,17 +66,19 @@ public final class SolumAnvilPanelModel implements AutoCloseable {
     public boolean canUndo() { return depth > 0; }
     public boolean canRedo() { return redoDepth > 0; }
 
+    /** Bases sit on the +X side touching (box, grid) or near (cylinder) the X=0 plane, so
+     * "Mirror X" builds a symmetric whole instead of doubling geometry onto itself. */
     public static String initialRecipe(String base) {
         String shape;
         switch (base) {
             case "cylinder":
-                shape = "{\"primitive\":\"cylinder\",\"radius\":0.5,\"height\":1,\"segments\":24,\"base\":[0,-0.5,0]}";
+                shape = "{\"primitive\":\"cylinder\",\"radius\":0.5,\"height\":1,\"segments\":24,\"base\":[0.6,-0.5,0]}";
                 break;
             case "grid":
-                shape = "{\"primitive\":\"grid\",\"size\":[1,1],\"divisions\":[4,4],\"center\":[0,0,0]}";
+                shape = "{\"primitive\":\"grid\",\"size\":[1,1],\"divisions\":[4,4],\"center\":[0.5,0,0]}";
                 break;
             default:
-                shape = "{\"primitive\":\"box\",\"size\":[1,1,1],\"center\":[0,0,0]}";
+                shape = "{\"primitive\":\"box\",\"size\":[1,1,1],\"center\":[0.5,0,0]}";
         }
         return "{\"schema\":\"solum.anvil.mesh_recipe\",\"version\":1,\"base\":" + shape
             + ",\"ops\":[],\"modifiers\":[]}";

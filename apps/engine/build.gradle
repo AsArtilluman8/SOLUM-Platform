@@ -32,6 +32,60 @@ def solumP2JoltFixtureDir = file("${rootProject.projectDir}/_work/jolt_p2_artifa
 def solumP2JoltFixturePackagingDir = file("${solumP2JoltFixtureDir}/packaging")
 def solumP2JoltFixtureLibrary = file("${solumP2JoltFixturePackagingDir}/arm64-v8a/libsolum_jolt_physics.so")
 
+// Creator core JNI (Anvil recipe editor panel + gameplay core), built from source with the NDK.
+// SOLUM_CREATOR_NATIVE=false skips it; the Anvil panel then shows "native unavailable".
+def solumCreatorNative = (System.getenv("SOLUM_CREATOR_NATIVE") ?: "true").toBoolean()
+def solumSdkDir = {
+    String env = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+    if (env) return new File(env)
+    File local = rootProject.file("local.properties")
+    if (local.isFile()) {
+        Properties props = new Properties()
+        local.withInputStream { props.load(it) }
+        if (props.getProperty("sdk.dir")) return new File(props.getProperty("sdk.dir"))
+    }
+    return null
+}()
+def solumVersionKey = { String v -> v.tokenize(".").collect { (it.find(/\d+/) ?: "0").toInteger() } }
+def solumNewest = { List<String> versions ->
+    versions.max { a, b ->
+        List<Integer> x = solumVersionKey(a), y = solumVersionKey(b)
+        for (int i = 0; i < Math.max(x.size(), y.size()); i++) {
+            int c = (i < x.size() ? x[i] : 0) <=> (i < y.size() ? y[i] : 0)
+            if (c != 0) return c
+        }
+        return 0
+    }
+}
+// Pin to the NDK/CMake actually installed instead of AGP's default (which may be absent).
+def solumNdkVersion = {
+    String env = System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK_ROOT")
+    List<File> candidates = []
+    if (env) candidates << new File(env)
+    File ndkRoot = solumSdkDir == null ? null : new File(solumSdkDir, "ndk")
+    if (ndkRoot?.isDirectory()) candidates.addAll(ndkRoot.listFiles().findAll { it.isDirectory() })
+    List<String> revisions = candidates.collect { dir ->
+        File props = new File(dir, "source.properties")
+        if (!props.isFile()) return null
+        Properties p = new Properties()
+        props.withInputStream { p.load(it) }
+        return p.getProperty("Pkg.Revision")
+    }.findAll { it }
+    return revisions ? solumNewest(revisions) : null
+}()
+def solumCmakeVersion = {
+    File cmakeRoot = solumSdkDir == null ? null : new File(solumSdkDir, "cmake")
+    List<String> sdk = cmakeRoot?.isDirectory()
+        ? cmakeRoot.listFiles().findAll { new File(it, "bin/cmake").isFile() }.collect { it.name } : []
+    if (sdk) return solumNewest(sdk)
+    try {
+        Process p = new ProcessBuilder(["cmake", "--version"]).redirectErrorStream(true).start()
+        String out = p.inputStream.text
+        if (p.waitFor() == 0) return (out =~ /cmake version (\d+\.\d+\.\d+)/).with { it.find() ? it.group(1) : null }
+    } catch (Throwable ignored) { }
+    return null
+}()
+
 def solumSha256Bytes = { byte[] data ->
     MessageDigest digest = MessageDigest.getInstance("SHA-256")
     digest.update(data == null ? new byte[0] : data)
@@ -166,6 +220,16 @@ tasks.register("generateSolumBuildIdentity") {
 android {
     namespace 'com.solum.engine'
     compileSdk 34
+    if (solumCreatorNative && solumNdkVersion) ndkVersion solumNdkVersion
+
+    if (solumCreatorNative) {
+        externalNativeBuild {
+            cmake {
+                path "src/main/cpp/creator/CMakeLists.txt"
+                if (solumCmakeVersion) version solumCmakeVersion
+            }
+        }
+    }
 
     aaptOptions {
         // SLPK v3 is page-aligned and mapped directly from the APK. Deflate would force a
@@ -185,6 +249,16 @@ android {
         buildConfigField "boolean", "SOLUM_QT_EDITOR", solumQtEditor.toString()
         buildConfigField "boolean", "SOLUM_A08_MAP", solumA08.toString()
         buildConfigField "boolean", "SOLUM_ORRERY_DOME_DEFAULT", solumOrreryDome.toString()
+        if (solumCreatorNative) {
+            externalNativeBuild {
+                cmake {
+                    // Only the creator core; Filament AAR ABIs are packaged unchanged.
+                    abiFilters "arm64-v8a"
+                    arguments "-DANDROID_STL=c++_static"
+                    targets "solum_creator_core"
+                }
+            }
+        }
     }
 
     buildFeatures {

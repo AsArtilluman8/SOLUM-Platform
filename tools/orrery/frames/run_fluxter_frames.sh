@@ -11,11 +11,15 @@ W=_work/fluxter_frames; OUT=${OUT:-out/water}; mkdir -p "$W/classes" "$OUT"
 O=apps/engine/src/main/cpp/orrery; J=apps/engine/src/main/java; P=$J/com/solum/engine/environment/p63
 CXX=${CXX:-$(command -v clang++ || command -v g++)}
 read -r FW FH <<< "${SIZE:-640 360}"
-# phone-branch snapshot (read-only) as a fallback source of the generated headers when a fresh transpile does not compile
+# phone-branch snapshot (read-only): source of the generated Orrery headers missing from dev
 REF=${SOLUM_REF_BRANCH:-/srv/solum/reference/p63-phone-branch}/$O
 
 gen_headers() {
-  # generated from the Java sources (too large for git); same class lists as the parity scripts
+  # too large for git. The phone-branch snapshot is the known-good pair (SolumOrreryUdsValues.h was hand-owned after
+  # its transpile: a fresh transpile_uds.py does not compile); transpile from Java only when the snapshot is unreadable.
+  for h in SolumOrreryEnvironment.h SolumOrreryUdsValues.h; do
+    if [ ! -f $O/$h ] && [ -r "$REF/$h" ]; then cp "$REF/$h" $O/; echo "headers: $h from the phone-branch snapshot"; fi
+  done
   if [ ! -f $O/SolumOrreryUdsValues.h ]; then
     python3 tools/orrery/transpile_uds.py $P $O/SolumOrreryUdsValues.h SolumUdsNightFilter SolumUdsSunTrajectory \
       SolumUdsMoonTrajectory SolumUdsSunValues SolumUdsMoonValues SolumUdsStarValues SolumUdsAuroraValues SolumUdsCloudValues \
@@ -30,22 +34,16 @@ gen_headers() {
   fi
 }
 
+# libpng is optional: without it frame_common.h writes PNG itself (uncompressed)
+PNGLIB=""; if echo '#include <png.h>' | "$CXX" -E -x c++ - > /dev/null 2>&1; then PNGLIB=-lpng; fi
 compile() {  # $1 = lake|river
-  "$CXX" -std=c++20 -O2 -pthread -w -o "$W/render_$1" "tools/orrery/frames/render_fluxter_$1.cpp" -lpng 2> "$W/cxx_$1.log"
+  "$CXX" -std=c++20 -O2 -pthread -w -o "$W/render_$1" "tools/orrery/frames/render_fluxter_$1.cpp" $PNGLIB 2> "$W/cxx_$1.log"
 }
 
 case "${1:-build}" in
 build)
   gen_headers
-  if ! compile lake; then
-    if [ -r "$REF/SolumOrreryEnvironment.h" ] && [ -r "$REF/SolumOrreryUdsValues.h" ]; then
-      echo "headers: fresh transpile did not compile, using the phone-branch snapshot:"; grep -m5 "error" "$W/cxx_lake.log" || true
-      cp "$REF/SolumOrreryEnvironment.h" "$REF/SolumOrreryUdsValues.h" $O/
-      compile lake || { head -c 3000 "$W/cxx_lake.log"; echo "FAIL: render_fluxter_lake does not compile"; exit 1; }
-    else
-      head -c 3000 "$W/cxx_lake.log"; echo "FAIL: render_fluxter_lake does not compile (no readable snapshot at $REF)"; exit 1
-    fi
-  fi
+  compile lake || { head -c 3000 "$W/cxx_lake.log"; echo "FAIL: render_fluxter_lake does not compile"; exit 1; }
   compile river || { head -c 3000 "$W/cxx_river.log"; echo "FAIL: render_fluxter_river does not compile"; exit 1; }
   SDKJAR=""
   for v in 34 35; do
@@ -56,7 +54,7 @@ build)
     tools/orrery/parity/jvmshim/org/json/*.java 2> "$W/javac.log" || { head -c 3000 "$W/javac.log"; echo "FAIL: javac ParityEnv"; exit 1; }
   java -cp "$W/classes${SDKJAR:+:$SDKJAR}" com.solum.engine.environment.p63.ParityEnv \
     apps/engine/src/main/assets/env/solum_environment_runtime.json 1 0 "$W"
-  echo "PASS fluxter frame tools built: $(wc -l < "$W/pkg.txt") package lines, $CXX"
+  echo "PASS fluxter frame tools built: $(wc -l < "$W/pkg.txt") package lines, $CXX, png: ${PNGLIB:-built-in writer}"
   ;;
 lake|river)
   if [ ! -x "$W/render_$1" ] || [ ! -f "$W/pkg.txt" ]; then bash "$0" build; fi

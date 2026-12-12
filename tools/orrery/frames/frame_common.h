@@ -2,14 +2,63 @@
 #pragma once
 #include "glsl.h"
 #include "../env_harness.h"
-#include <png.h>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <vector>
+#if __has_include(<png.h>)
+#include <png.h>
+#define SOLUM_FRAMES_LIBPNG 1
+#else
+#define SOLUM_FRAMES_LIBPNG 0
+#endif
 
 namespace frames {
+#if !SOLUM_FRAMES_LIBPNG
+// No libpng on the host (server checks): minimal dependency-free PNG writer, 8-bit RGB, deflate "stored" blocks.
+inline void writePngRgb8(const std::string& path, int W, int H, const std::vector<uint8_t>& rgb) {
+    static uint32_t crcTable[256]; static bool init = false;
+    if (!init) { for (uint32_t n = 0; n < 256; ++n) { uint32_t c = n; for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; crcTable[n] = c; } init = true; }
+    auto be32 = [](std::vector<uint8_t>& v, uint32_t x) { v.push_back(uint8_t(x >> 24)); v.push_back(uint8_t(x >> 16)); v.push_back(uint8_t(x >> 8)); v.push_back(uint8_t(x)); };
+    std::vector<uint8_t> raw; raw.reserve(size_t(H) * (size_t(W) * 3 + 1));
+    for (int y = 0; y < H; ++y) { raw.push_back(0); raw.insert(raw.end(), rgb.begin() + size_t(y) * W * 3, rgb.begin() + size_t(y + 1) * W * 3); }
+    std::vector<uint8_t> z = {0x78, 0x01};
+    uint32_t a = 1, b = 0;
+    for (uint8_t v : raw) { a = (a + v) % 65521u; b = (b + a) % 65521u; }
+    for (size_t off = 0; off < raw.size() || off == 0; ) {
+        const size_t n = std::min<size_t>(65535, raw.size() - off);
+        z.push_back(off + n >= raw.size() ? 1 : 0);
+        z.push_back(uint8_t(n)); z.push_back(uint8_t(n >> 8)); z.push_back(uint8_t(~n)); z.push_back(uint8_t((~n) >> 8));
+        z.insert(z.end(), raw.begin() + off, raw.begin() + off + n);
+        off += n; if (n == 0) break;
+    }
+    be32(z, (b << 16) | a);
+    std::vector<uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    auto chunk = [&](const char* type, const std::vector<uint8_t>& data) {
+        be32(out, uint32_t(data.size()));
+        const size_t start = out.size();
+        out.insert(out.end(), type, type + 4); out.insert(out.end(), data.begin(), data.end());
+        uint32_t c = 0xFFFFFFFFu; for (size_t i = start; i < out.size(); ++i) c = crcTable[(c ^ out[i]) & 255] ^ (c >> 8);
+        be32(out, c ^ 0xFFFFFFFFu);
+    };
+    std::vector<uint8_t> ihdr; be32(ihdr, uint32_t(W)); be32(ihdr, uint32_t(H));
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});
+    chunk("IHDR", ihdr); chunk("IDAT", z); chunk("IEND", {});
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f || std::fwrite(out.data(), 1, out.size(), f) != out.size()) { if (f) std::fclose(f); throw std::runtime_error("png write failed: " + path); }
+    std::fclose(f);
+}
+#endif
 inline std::unique_ptr<glsl::Texture2D> loadPng(const std::string& path, bool srgb, bool repeat) {
+#if !SOLUM_FRAMES_LIBPNG
+    (void)srgb; (void)repeat;
+    throw std::runtime_error("loadPng needs libpng (libpng-dev): " + path);
+#else
     png_image img{}; img.version = PNG_IMAGE_VERSION;
     if (!png_image_begin_read_from_file(&img, path.c_str())) throw std::runtime_error("png read failed: " + path);
     img.format = PNG_FORMAT_RGBA;
@@ -20,6 +69,7 @@ inline std::unique_ptr<glsl::Texture2D> loadPng(const std::string& path, bool sr
     auto lin = [&](uint8_t v) { float c = v / 255.0f; return srgb ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c; };
     for (size_t i = 0; i < t->px.size(); ++i) t->px[i] = glsl::vec4(lin(buf[i * 4]), lin(buf[i * 4 + 1]), lin(buf[i * 4 + 2]), buf[i * 4 + 3] / 255.0f);
     return t;
+#endif
 }
 // uint8 .npy (D,H,W,C), C-order; channelMap picks the GPU channels (missing -> 0, alpha missing -> 1)
 inline std::unique_ptr<glsl::Texture3D> loadNpyVolume(const std::string& path, std::vector<int> channelMap) {
@@ -53,7 +103,11 @@ inline void writePng(const std::string& path, int W, int H, const std::vector<gl
         glsl::vec3 v = hdr[i]; if (!std::isfinite(v.x + v.y + v.z)) v = glsl::vec3(1, 0, 1);
         const glsl::vec3 o = tonemapAces(v * exposure); rgb[i * 3] = srgb8(o.x); rgb[i * 3 + 1] = srgb8(o.y); rgb[i * 3 + 2] = srgb8(o.z);
     }
+#if SOLUM_FRAMES_LIBPNG
     png_image img{}; img.version = PNG_IMAGE_VERSION; img.width = png_uint_32(W); img.height = png_uint_32(H); img.format = PNG_FORMAT_RGB;
     if (!png_image_write_to_file(&img, path.c_str(), 0, rgb.data(), 0, nullptr)) throw std::runtime_error("png write failed");
+#else
+    writePngRgb8(path, W, H, rgb);
+#endif
 }
 }  // namespace frames

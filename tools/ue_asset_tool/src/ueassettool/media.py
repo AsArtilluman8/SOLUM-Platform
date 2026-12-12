@@ -511,6 +511,18 @@ def _png_chunk(kind: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
 
 
+# Saved-by engine versions whose internal BGRA8 PNG is known to hold R/B swapped
+# bytes. 5.1 is the UE source authority. 5.3 must stay backed by the real-file
+# proof in scripts/verify_png_bgra_fixture.py: decoded tangent-space normal maps
+# saved by 5.3 (Fluid Flux T_*_N) must have Z in the display blue channel.
+# Any other version stays refused until it has its own proof.
+PNG_BGRA_SWAP_AUTHORITY = {
+    (5, 1): 'UE5.1 Texture.cpp FTextureSource::Compress/TryDecompressData',
+    (5, 3): 'UE5.3 saved-package fixture: normal-map Z lands in blue only after R/B swap '
+            '(scripts/verify_png_bgra_fixture.py)',
+}
+
+
 def _normalize_texture_source_png(encoded: bytes, source_format: str,
                                   engine_major: int | None, engine_minor: int | None):
     """Normalize UE's internal PNG, NOT an arbitrary user's PNG resource.
@@ -523,14 +535,16 @@ def _normalize_texture_source_png(encoded: bytes, source_format: str,
     """
     if source_format != 'TSF_BGRA8':
         return encoded, None
-    if (engine_major, engine_minor) != (5, 1):
+    authority = PNG_BGRA_SWAP_AUTHORITY.get((engine_major, engine_minor))
+    if authority is None:
         raise FormatError('PNG_BGRA_SOURCE_VERSION_UNVERIFIED')
     if len(encoded) > 32 * 1024 * 1024:
         raise BoundsError('PNG_BGRA_SOURCE_ENCODED_BUDGET')
     if len(encoded)<33:
         raise BoundsError('PNG_BGRA_SOURCE_PIXEL_BUDGET')
     width,height=struct.unpack_from('>II',encoded,16)
-    if width>4096 or height>4096 or width*height*4>32*1024*1024:
+    # Bounds 4-byte RGBA scanlines to 64 MiB plus filter bytes, including 4K source art.
+    if width > 4096 or height > 4096:
         raise BoundsError('PNG_BGRA_SOURCE_PIXEL_BUDGET')
     try:
         info = validate_png(encoded)
@@ -555,8 +569,10 @@ def _normalize_texture_source_png(encoded: bytes, source_format: str,
     result=(encoded[:8]+_png_chunk(b'IHDR',encoded[16:29])
             +_png_chunk(b'IDAT',zlib.compress(scan,6))+_png_chunk(b'IEND',b''))
     validate_png(result)
-    return result,dict(transform='UE51_INTERNAL_PNG_BGRA8_RB_TO_RGBA',
-        authority='UE5.1 Texture.cpp FTextureSource::Compress/TryDecompressData',
+    transform = ('UE51_INTERNAL_PNG_BGRA8_RB_TO_RGBA' if (engine_major, engine_minor) == (5, 1)
+                 else f'UE{engine_major}{engine_minor}_INTERNAL_PNG_BGRA8_RB_TO_RGBA')
+    return result,dict(transform=transform,
+        authority=authority,
         stored_sha256=hashlib.sha256(encoded).hexdigest(),
         decoded_sha256=hashlib.sha256(result).hexdigest(),
         alpha_preserved=True,gamma_transform='NONE',pixel_contract_revision=2)

@@ -290,6 +290,24 @@ inline RecipeResult evalRecipe(const Json& r) {
             } else if (name == "weld") {
                 fields(op, {"op", "distance"});
                 em::weld(m, num(op["distance"], 1e-6, 1, "EDITMESH_WELD_DISTANCE"));
+            } else if (name == "bisect") {  // plane: dot(normal, p) = offset; positive = side the normal points to
+                fields(op, {"op", "normal", "offset", "keep"});
+                const auto keep = string(op["keep"], 4, 8);
+                require(keep == "both" || keep == "positive" || keep == "negative", "EDITMESH_BISECT_KEEP");
+                const auto split = em::bisect(m, vec3(op["normal"], 1e3, "EDITMESH_BISECT_PLANE"),
+                                              num(op["offset"], -1e5, 1e5, "EDITMESH_BISECT_PLANE"),
+                                              keep == "both"       ? em::BisectKeep::Both
+                                              : keep == "positive" ? em::BisectKeep::Positive
+                                                                   : em::BisectKeep::Negative);
+                out.selected.push_back({label, split});
+            } else if (name == "delete_faces") {
+                fields(op, {"op", "faces"});
+                const auto sel = selectFaces(m, op["faces"]);
+                out.selected.push_back({label, sel.size()});
+                em::deleteFaces(m, sel);
+            } else if (name == "fill_holes") {
+                fields(op, {"op"});
+                out.selected.push_back({label, em::fillHoles(m)});
             } else {
                 require(false, "RECIPE_OP_UNSUPPORTED");
             }

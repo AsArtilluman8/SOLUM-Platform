@@ -505,6 +505,151 @@ inline void loopCut(Mesh& m, std::uint32_t a, std::uint32_t b, double t) {
     m.validate();
 }
 
+// ---------------------------------------------------------------- bisect / delete / fill (plane cut, hole repair)
+enum class BisectKeep { Both, Positive, Negative };
+
+// Drops flagged faces and the vertices nobody uses any more; an edit never leaves an empty mesh.
+inline void dropFaces(Mesh& m, const std::vector<char>& drop, const char* emptyCode) {
+    std::vector<Face> kept;
+    for (std::size_t i = 0; i < m.faces.size(); ++i)
+        if (!drop[i]) kept.push_back(std::move(m.faces[i]));
+    need(!kept.empty(), emptyCode);
+    m.faces = std::move(kept);
+    compact(m);
+    m.validate();
+}
+
+// Delete faces (Blender "delete faces"): the surrounding surface stays, the hole border becomes open.
+inline void deleteFaces(Mesh& m, const std::vector<std::uint32_t>& sel) {
+    checkFaces(m, sel);
+    std::vector<char> drop(m.faces.size(), 0);
+    for (auto f : sel) drop[f] = 1;
+    dropFaces(m, drop, "EDITMESH_DELETE_ALL");
+}
+
+// Cut every face by the plane dot(normal, p) = offset (Blender "bisect"). A crossed edge gets one shared
+// vertex, so both neighbours split along the same line and the surface stays watertight; vertices within
+// 10 um of the plane count as on it (no sliver edges). `keep` drops the other half; the cut border is then
+// open until `fillHoles`. A face crossing the plane more than twice (concave outline) is rejected, never
+// cut into an ambiguous piece. Returns the number of faces split.
+inline std::size_t bisect(Mesh& m, const Vec3& normal, double offset, BisectKeep keep) {
+    const Vec3 n = normalized(normal);
+    need(length(n) > .5 && std::isfinite(offset), "EDITMESH_BISECT_PLANE");
+    constexpr double snap = MinFeature * 0.1;
+    const std::size_t original = m.verts.size();
+    std::vector<double> dist(original);
+    std::vector<int> side(original);
+    for (std::size_t i = 0; i < original; ++i) {
+        dist[i] = dot(n, m.verts[i]) - offset;
+        side[i] = dist[i] > snap ? 1 : dist[i] < -snap ? -1 : 0;
+    }
+    std::unordered_map<std::uint64_t, std::uint32_t> cut;
+    auto cutVertex = [&](std::uint32_t a, std::uint32_t b) {
+        const auto key = edgeKey(a, b);
+        const auto it = cut.find(key);
+        if (it != cut.end()) return it->second;
+        const double t = dist[a] / (dist[a] - dist[b]);
+        const Vec3 p = m.verts[a] + (m.verts[b] - m.verts[a]) * t;
+        const auto id = std::uint32_t(m.verts.size());
+        m.verts.push_back(p);
+        if (m.sharp.count(key)) {  // a cut crease stays a crease on both halves
+            m.sharp.insert(edgeKey(a, id));
+            m.sharp.insert(edgeKey(id, b));
+        }
+        cut.emplace(key, id);
+        return id;
+    };
+    std::vector<Face> out;
+    std::vector<int> half;  // +1 / -1: which side of the plane each output face belongs to
+    std::size_t split = 0;
+    for (const auto& f : m.faces) {
+        std::vector<int> signs;
+        for (auto v : f.v)
+            if (side[v] != 0) signs.push_back(side[v]);
+        if (signs.empty()) {  // lies in the plane: it caps the half its normal points away from
+            out.push_back(f);
+            half.push_back(dot(faceNormal(m, f), n) < 0 ? 1 : -1);
+            continue;
+        }
+        std::size_t changes = 0;
+        for (std::size_t i = 0; i < signs.size(); ++i) changes += signs[i] != signs[(i + 1) % signs.size()];
+        if (changes == 0) {
+            out.push_back(f);
+            half.push_back(signs[0]);
+            continue;
+        }
+        need(changes == 2, "EDITMESH_BISECT_CONCAVE_FACE");
+        Face a{{}, f.group}, b{{}, f.group};
+        const std::size_t k = f.v.size();
+        for (std::size_t i = 0; i < k; ++i) {
+            const auto u = f.v[i], w = f.v[(i + 1) % k];
+            if (side[u] >= 0) a.v.push_back(u);
+            if (side[u] <= 0) b.v.push_back(u);
+            if (side[u] * side[w] < 0) {
+                const auto x = cutVertex(u, w);
+                a.v.push_back(x);
+                b.v.push_back(x);
+            }
+        }
+        need(a.v.size() >= 3 && b.v.size() >= 3 && a.v.size() <= MaxFaceCorners && b.v.size() <= MaxFaceCorners,
+             "EDITMESH_BISECT_INTERNAL");
+        out.push_back(std::move(a));
+        half.push_back(1);
+        out.push_back(std::move(b));
+        half.push_back(-1);
+        ++split;
+    }
+    need(keep != BisectKeep::Both || split > 0, "EDITMESH_BISECT_NO_CUT");  // a cut that changes nothing is a mistake
+    m.faces = std::move(out);
+    std::vector<char> drop(m.faces.size(), 0);
+    if (keep != BisectKeep::Both) {
+        const int wanted = keep == BisectKeep::Positive ? 1 : -1;
+        for (std::size_t i = 0; i < drop.size(); ++i) drop[i] = half[i] != wanted;
+    }
+    dropFaces(m, drop, "EDITMESH_BISECT_EMPTY");
+    return split;
+}
+
+// Close every open border loop with one n-gon (Blender "fill" on a whole border). The cap winds against
+// its neighbours, so orientation stays consistent; it takes the group of the face along its first edge.
+// A vertex where two borders meet (bow-tie) is rejected instead of guessing a loop. Returns caps added.
+inline std::size_t fillHoles(Mesh& m) {
+    std::unordered_set<std::uint64_t> directed;
+    for (const auto& f : m.faces)
+        for (std::size_t i = 0; i < f.v.size(); ++i)
+            directed.insert((std::uint64_t(f.v[i]) << 32) | f.v[(i + 1) % f.v.size()]);
+    std::unordered_map<std::uint32_t, std::uint32_t> next, group;  // border edge a->b gives cap edge b->a
+    for (const auto& f : m.faces)
+        for (std::size_t i = 0; i < f.v.size(); ++i) {
+            const auto a = f.v[i], b = f.v[(i + 1) % f.v.size()];
+            if (directed.count((std::uint64_t(b) << 32) | a)) continue;
+            need(next.emplace(b, a).second, "EDITMESH_FILL_NONMANIFOLD");
+            group.emplace(b, f.group);
+        }
+    need(!next.empty(), "EDITMESH_FILL_NO_HOLES");
+    std::vector<Face> caps;
+    std::unordered_set<std::uint32_t> done;
+    for (const auto& f : m.faces)  // face order, not hash order: replays give identical caps
+        for (auto start : f.v) {
+            if (!next.count(start) || done.count(start)) continue;
+            Face cap{{}, group[start]};
+            auto u = start;
+            while (!done.count(u)) {
+                done.insert(u);
+                cap.v.push_back(u);
+                need(cap.v.size() <= MaxFaceCorners, "EDITMESH_FILL_HOLE_TOO_LARGE");
+                const auto it = next.find(u);
+                need(it != next.end(), "EDITMESH_FILL_NONMANIFOLD");
+                u = it->second;
+            }
+            need(u == start && cap.v.size() >= 3, "EDITMESH_FILL_NONMANIFOLD");
+            caps.push_back(std::move(cap));
+        }
+    for (auto& c : caps) m.faces.push_back(std::move(c));
+    m.validate();
+    return caps.size();
+}
+
 // ---------------------------------------------------------------- bevel (chamfer / rounded edges)
 using EdgeList = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
 

@@ -1445,6 +1445,11 @@ struct Modifier {
     BooleanOp booleanOp = BooleanOp::Difference;
     Mesh operand;
 };
+#ifdef SOLUM_ANVIL_BENCH
+// Host benchmark hook; neither clocks nor observers enter production builds.
+std::uint64_t benchmarkClock();
+void benchmarkStep(const char* type, const std::string& name, std::uint64_t start, const Mesh& mesh);
+#endif
 // The base mesh is never modified; the stack is re-evaluated (cheap for authoring sizes).
 inline Mesh evaluate(const Mesh& base, const std::vector<Modifier>& stack) {
     need(stack.size() <= 32, "EDITMESH_STACK_DEPTH");
@@ -1454,6 +1459,9 @@ inline Mesh evaluate(const Mesh& base, const std::vector<Modifier>& stack) {
     for (const auto& md : stack) {
         if (!md.enabled) continue;
         active = true;
+#ifdef SOLUM_ANVIL_BENCH
+        const auto started = benchmarkClock();
+#endif
         switch (md.kind) {
             case Modifier::Kind::Mirror: mirror(m, md.axis, md.amount > 0 ? md.amount : 1e-4); break;
             case Modifier::Kind::Array: arrayLinear(m, md.count, md.offset); break;
@@ -1463,6 +1471,9 @@ inline Mesh evaluate(const Mesh& base, const std::vector<Modifier>& stack) {
             case Modifier::Kind::Weld: weld(m, md.amount); break;
             case Modifier::Kind::Boolean: m = booleanMesh(m, md.operand, md.booleanOp); break;
         }
+#ifdef SOLUM_ANVIL_BENCH
+        benchmarkStep("modifier", std::to_string(static_cast<int>(md.kind)), started, m);
+#endif
     }
     if (active) validateModifierMesh(m);
     return m;

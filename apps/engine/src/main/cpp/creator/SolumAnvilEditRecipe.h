@@ -246,6 +246,9 @@ inline RecipeResult evalRecipe(const Json& r) {
         const auto name = string(op["op"], 3, 24);
         const std::string label = std::to_string(index) + ":" + name;
         try {
+#ifdef SOLUM_ANVIL_BENCH
+            const auto started = em::benchmarkClock();
+#endif
             if (name == "extrude") {
                 fields(op, {"op", "faces", "distance", "individual"});
                 const auto sel = selectFaces(m, op["faces"]);
@@ -318,6 +321,9 @@ inline RecipeResult evalRecipe(const Json& r) {
             } else {
                 require(false, "RECIPE_OP_UNSUPPORTED");
             }
+#ifdef SOLUM_ANVIL_BENCH
+            em::benchmarkStep("operation", label, started, m);
+#endif
         } catch (const std::invalid_argument& e) {  // edit-mesh core code -> contract code naming the step
             throw ContractError(std::string(e.what()) + "_OP" + std::to_string(index));
         } catch (const ContractError& e) {

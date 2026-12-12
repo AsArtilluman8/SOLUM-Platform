@@ -47,6 +47,8 @@ ops = dict(oneOf=[obj(op=dict(const=name), **fields) for name, fields in {
     # plane dot(normal, p) = offset; keep both halves (split only) or the positive/negative side
     'bisect': dict(normal=xyz, offset=coord, keep=dict(enum=['both', 'positive', 'negative'])),
     'delete_faces': dict(faces=faces), 'fill_holes': dict(),
+    # basic planar UV chart: 0/1/2 = project along X/Y/Z, -1 = back to the face's own dominant axis
+    'uv_project': dict(faces=faces, axis=integer(-1, 2)),
 }.items()])
 modifiers = dict(oneOf=[obj(('enabled',), kind=dict(const=name), enabled=flag, **fields)
                         for name, fields in {
@@ -68,3 +70,20 @@ actions = array(dict(oneOf=[
     obj(action=dict(const='remove'), target=target, index=index),
     obj(action=dict(enum=['undo', 'redo'])),
 ]), 0, 64)
+
+# anvil.mesh.step: one typed operation on a replayable journal (the same C++ RecipeEdits history the
+# editor panel drives). `index` is optional: default appends to the end of ops / modifiers.
+operand = dict(oneOf=solid)
+step = dict(oneOf=[
+    obj(('index',), op=dict(const='bevel'), edges=edges, width=number(0, 100), segments=integer(1, 16), index=index),
+    obj(('index',), op=dict(const='uv'), faces=faces, axis=integer(-1, 2), index=index),
+    obj(('index',), op=dict(const='mirror'), axis=axis, index=index),
+    obj(('index',), op=dict(const='solidify'), thickness=number(-10, 10), index=index),
+    obj(('index', 'enabled'), op=dict(const='boolean'), operation=dict(enum=['union', 'difference', 'intersection']),
+        operand=operand, enabled=flag, index=index),
+    obj(('index',), op=dict(const='array_path'), path=array(xyz, 2, 4096), count=integer(0, 4096),
+        spacing=number(0, 1000), closed=flag, index=index),
+    obj(op=dict(enum=['undo', 'redo', 'qa'])),
+])
+journal = obj(schema=dict(const='solum.anvil.mesh_journal'), version=dict(const=1), recipe=recipe, current=recipe,
+              actions=array(dict(type='object'), 0, 64), revision=integer(0, 64))

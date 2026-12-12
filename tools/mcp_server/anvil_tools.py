@@ -228,7 +228,132 @@ def check_candidate(result):
     return checks
 
 
+JOURNAL = 'solum.anvil.mesh_journal'
+# typed step -> (list in the recipe, value written into it); undo/redo pass through, qa writes nothing
+STEP_TARGET = dict(bevel='ops', uv='ops', mirror='modifiers', solidify='modifiers', boolean='modifiers',
+                   array_path='modifiers')
+STEP_FIELDS = dict(bevel=('edges', 'width', 'segments'), uv=('faces', 'axis'), mirror=('axis',),
+                   solidify=('thickness',), boolean=('operation', 'operand', 'enabled'),
+                   array_path=('path', 'count', 'spacing', 'closed'))
+
+
+def step_action(step, current):
+    """Typed step -> one RecipeEdits action (the JSON the editor panel sends), or None for `qa`."""
+    if not isinstance(step, dict) or not isinstance(step.get('op'), str):
+        raise ValueError('ANVIL_STEP_INVALID')
+    name = step['op']
+    if name in ('undo', 'redo', 'qa'):
+        if set(step) != {'op'}:
+            raise ValueError('ANVIL_STEP_FIELDS')
+        return None if name == 'qa' else dict(action=name)
+    if name not in STEP_TARGET:
+        raise ValueError('ANVIL_STEP_UNKNOWN')
+    fields = STEP_FIELDS[name]
+    optional = {'index', 'enabled'} if name == 'boolean' else {'index'}
+    if set(step) - {'op', *fields, *optional} or not set(fields) - optional <= set(step):
+        raise ValueError('ANVIL_STEP_FIELDS')
+    target = STEP_TARGET[name]
+    index = step.get('index', len(current[target]))
+    if type(index) is not int or not 0 <= index <= len(current[target]):
+        raise ValueError('ANVIL_STEP_INDEX')
+    body = {k: step[k] for k in fields if k in step}
+    if name == 'bevel':
+        value = dict(op='bevel', **body)
+    elif name == 'uv':
+        value = dict(op='uv_project', **body)
+    else:
+        value = dict(kind=name, **body)
+    return dict(action='add', target=target, index=index, value=value)
+
+
+def mesh_checks(mesh_result):
+    """Mesh QA of the current recipe. Unlike `anvil.mesh.qa` it does not demand one shell (Euler 2):
+    an arcade from array_path is several closed shells; the Euler number is reported, not judged."""
+    uv, mesh = None, mesh_result.get('mesh')
+    if mesh is not None:
+        uv = len(mesh['uv0']) * 3 == len(mesh['positions']) * 2 > 0
+    return dict(closed=mesh_result['closed'], euler=mesh_result['euler'], even_euler=mesh_result['euler'] % 2 == 0,
+                positive_volume=mesh_result['volume_m3'] > 0, surface=mesh_result['area_m2'] > 0,
+                uv_complete=uv, triangles=mesh_result['triangles'])
+
+
+def step(args):
+    """`anvil.mesh.step`: one typed operation on a journal {recipe (start), actions, current, revision}.
+
+    Every call replays the journal's actions plus the new one through the native RecipeEdits
+    (`mesh_edit`, the same class the editor panel holds in its JNI session), so undo/redo, the 32-deep
+    history and rejection rules are the C++ ones. `revision` is the native count of accepted changes;
+    `expected_revision` must match the journal (optimistic lock). A rejected step returns the
+    OWNER/REASON receipt and no new journal: the caller keeps the previous one unchanged."""
+    tool = 'anvil.mesh.step'
+    dry = args.get('dry_run', True)
+    result = dict(tool=tool, ok=False, dry_run=dry, errors=[], result=None)
+    state = dict(tool=tool)
+
+    def reject(reason, location=None):
+        evidence = receipt(reason[:100], state, 'REJECTED_OR_NOT_EXECUTED', 'KEEP_JOURNAL_NO_CANDIDATE')
+        if location:
+            evidence['LOCATION'] = location
+        if dry is False:
+            keep(evidence)
+        return dict(result, errors=[reason[:100]], result=dict(accepted=False, receipt=evidence))
+
+    try:
+        if set(args) - {'journal', 'recipe', 'expected_revision', 'step', 'with_mesh', 'dry_run'}:
+            raise ValueError('ANVIL_STEP_ARGUMENTS')
+        if ('journal' in args) == ('recipe' in args):
+            raise ValueError('ANVIL_STEP_JOURNAL_OR_RECIPE')
+        journal = args['journal'] if 'journal' in args else dict(schema=JOURNAL, version=1, recipe=args['recipe'],
+                                                                  current=args['recipe'], actions=[], revision=0)
+        if (not isinstance(journal, dict) or set(journal) != {'schema', 'version', 'recipe', 'current', 'actions',
+                                                                'revision'}
+                or journal['schema'] != JOURNAL or journal['version'] != 1
+                or not isinstance(journal['actions'], list) or not isinstance(journal['current'], dict)
+                or type(journal['revision']) is not int):
+            raise ValueError('ANVIL_JOURNAL_INVALID')
+        for target in ('ops', 'modifiers'):
+            if not isinstance(journal['current'].get(target), list):
+                raise ValueError('ANVIL_JOURNAL_INVALID')
+        expected = args.get('expected_revision')
+        if type(expected) is not int:
+            raise ValueError('ANVIL_STEP_REVISION_INVALID')
+        if expected != journal['revision']:
+            state.update(journal_revision=journal['revision'], expected_revision=expected)
+            raise ValueError('ANVIL_STEP_REVISION_STALE')
+        action = step_action(args.get('step'), journal['current'])
+        actions = journal['actions'] + ([action] if action else [])
+        if len(actions) > 64:
+            raise ValueError('ANVIL_JOURNAL_FULL')
+    except ValueError as exc:
+        return reject(str(exc))
+    if dry:
+        return dict(result, ok=True, result=dict(executed=False, semantics_verified=False, action=action,
+                    note='dry_run=false replays the journal in C++ RecipeEdits with no project writes'))
+    with_mesh = args.get('with_mesh', False) is True
+    edited = call('anvil.mesh.edit', dict(recipe=journal['recipe'], actions=actions, dry_run=False))
+    if not edited['ok']:
+        return dict(edited, tool=tool)
+    native = edited['result']
+    if native['revision'] != journal['revision'] + (1 if action else 0):
+        return reject('ANVIL_JOURNAL_REPLAY_MISMATCH')
+    evaluated = call('anvil.mesh.eval', dict(recipe=native['recipe'], with_mesh=True, dry_run=False))
+    if not evaluated['ok']:
+        return dict(evaluated, tool=tool)
+    mesh_result = evaluated['result']['mesh_result']
+    qa = mesh_checks(mesh_result)
+    if not with_mesh:
+        mesh_result.pop('mesh')
+    new = dict(schema=JOURNAL, version=1, recipe=journal['recipe'], current=native['recipe'],
+               actions=actions, revision=native['revision'])
+    evidence = receipt('NATIVE_ACCEPTED', dict(state, revision=native['revision']), 'CANDIDATE_VALIDATED',
+                       'RETURN_JOURNAL_NO_DISK_WRITE')
+    return dict(result, ok=True, result=dict(accepted=True, journal=new, revision=native['revision'],
+                recipe=native['recipe'], mesh_result=mesh_result, qa=qa, receipt=evidence))
+
+
 def call(tool, args):
+    if tool == 'anvil.mesh.step':
+        return step(args)
     dry = args.get("dry_run", True)
     state = dict(tool=tool)
     result = dict(tool=tool, ok=False, dry_run=dry, errors=[], result=None)

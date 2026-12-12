@@ -38,7 +38,8 @@ caller; review GLB is derived, not authoring data. This is not a live Android
 `anvil.mesh.edit`. Bases: box, cylinder, grid. Ops (≤256): extrude, inset,
 bevel, loop_cut, subdivide, crease_by_angle, assign_group, weld, bisect
 (`{normal,offset,keep:both|positive|negative}`), delete_faces (`{faces}`),
-fill_holes (`{}`, one n-gon cap per open border loop). Owner:
+fill_holes (`{}`, one n-gon cap per open border loop), uv_project
+(`{faces,axis:-1..2}`, planar UV chart axis per face). Owner:
 `creator/SolumAnvilEditMesh.h` `bisect`/`deleteFaces`/`fillHoles`; recipe example
 `tools/creator_core/examples/cut_cap.json`; test
 `tools/creator_core/check_anvil_mesh_cut.py`; JSON examples and error codes in
@@ -66,6 +67,11 @@ remove, move, enable, undo, redo. History is local to the batch.
 - `anvil.mesh.eval {recipe,with_mesh:true}` → `mesh_result.mesh` with flat
   positions, normals, uv0 (UV pair per split vertex in metres, not an atlas),
   triangle indices and one material group per triangle.
+- `anvil.mesh.step {recipe|journal, expected_revision, step:{op:bevel|uv|mirror|solidify|boolean|array_path|undo|redo|qa,…}, with_mesh?}`
+  → new `journal`, native `revision`, `recipe`, `mesh_result`, `qa`. Replays the journal through the
+  same C++ `RecipeEdits` the editor panel session uses (`SolumAnvilRecipeEditor.revision()` is the same
+  counter). Stale revision / invalid step → OWNER/REASON receipt, journal unchanged. Test:
+  `tools/creator_core/check_anvil_mesh_step.py` (6 steps, undo/redo, byte parity with direct C++, frame).
 - `anvil.mesh.surface {recipe,group,uv:{scale:[su,sv],offset:[du,dv]},material}`
   → `triangles` rows `[triangleIndex,u0,v0,u1,v1,u2,v2]` in eval order,
   UV = local UV × scale + offset, and `maps` as in `anvil.material.bake`.

@@ -368,6 +368,8 @@ for _name,_props in (
     ('anvil.mesh.compose', {'description':{'type':'string','minLength':1,'maxLength':128,
         'description':'box [XxYxZ] | cylinder [radius x height] | panel [XxZ], optional cut H (box/cylinder: keep below H above the bottom, capped), rounded and group N. Metres.'}}),
     ('anvil.mesh.qa', {'recipe':mesh_schema.recipe}),
+    ('anvil.mesh.step', {'journal':mesh_schema.journal, 'recipe':mesh_schema.recipe,
+        'expected_revision':mesh_schema.integer(0, 64), 'step':mesh_schema.step, 'with_mesh':{'type':'boolean'}}),
     ('anvil.model.build', {'model':{'type':'object','properties':{
         'kind':{'enum':['restaurant_table','restaurant_chair']},
         'params':{'type':'object','additionalProperties':{'type':'number'},
@@ -396,12 +398,14 @@ for _name,_props in (
          'anvil.mesh.qa':'Evaluate a mesh recipe and gate it: closed, Euler 2, positive volume and area, complete UVs; returns stats, triangles and timing.',
          'anvil.model.build':'One call: typed model recipe (restaurant table or chair, metric params) -> editable mesh recipe built from the same ops as the editor (loop cut, bevel, extrude, group, crease, subdivide), evaluated in C++, QA-gated, with triangles and timing.',
          'anvil.mesh.edit':'Apply a batch of recipe edits and undo/redo in C++; return only the validated candidate recipe.',
+         'anvil.mesh.step':'One typed operation (bevel, boolean, array_path, mirror, solidify, uv planar projection, undo, redo, qa) on a revisioned journal replayed through the same C++ RecipeEdits history as the editor panel; stale revision or invalid step rejects with OWNER/REASON and keeps the journal.',
          'anvil.mesh.eval':'Evaluate a replayable direct-edit mesh recipe (base + extrude/inset/bevel/loop cut/bisect/delete faces/fill holes/crease/subdivide ops + non-destructive modifier stack) in C++; returns topology, volume, bounds, faces matched per op and optionally triangles.'}[_name]
         +' Offline C++; no Android project state writes. Dry run by default.',
         'canonical-anvil', dict(type='object', properties=dict(_props,dry_run=COMMON_DRY_RUN_PROPERTY),
         required=[k for k in _props if not (_name=='anvil.character.shape' and k in ('anatomy','finish','head')
                                             or _name=='anvil.inspect' and k=='uv0'
                                             or _name=='anvil.model.build' and k=='with_mesh'
+                                            or _name=='anvil.mesh.step' and k in ('journal','recipe','with_mesh')
                                             or _name in ('anvil.base.outfit','anvil.base.hair') and k=='shape')],
         additionalProperties=False))
 for _name,_props,_desc in (

@@ -308,6 +308,13 @@ inline RecipeResult evalRecipe(const Json& r) {
             } else if (name == "fill_holes") {
                 fields(op, {"op"});
                 out.selected.push_back({label, em::fillHoles(m)});
+            } else if (name == "uv_project") {  // basic planar UV: chart axis 0/1/2 = X/Y/Z, -1 = own normal
+                fields(op, {"op", "faces", "axis"});
+                const auto sel = selectFaces(m, op["faces"]);
+                out.selected.push_back({label, sel.size()});
+                em::checkFaces(m, sel);
+                require(op["axis"].IsInt() && op["axis"].GetInt() >= -1 && op["axis"].GetInt() <= 2, "RECIPE_UV_AXIS");
+                for (auto f : sel) m.faces[f].uvAxis = std::int8_t(op["axis"].GetInt());
             } else {
                 require(false, "RECIPE_OP_UNSUPPORTED");
             }
@@ -347,6 +354,8 @@ public:
 
     const Json& recipe() const { return current_; }
     std::string encode() const { return encodeRecipe(current_); }
+    // Counts accepted changes (edits, undo, redo) since open; a rejected action leaves it unchanged.
+    std::uint64_t revision() const { return revision_; }
 
     void apply(const Json& action) {
         require(action.IsObject() && has(action, "action"), "RECIPE_EDIT_ACTION");
@@ -355,6 +364,7 @@ public:
             fields(action, {"action"});
             if (kind == "undo") restore(undo_, redo_, "RECIPE_UNDO_EMPTY");
             else restore(redo_, undo_, "RECIPE_REDO_EMPTY");
+            ++revision_;
             return;
         }
         if (kind == "add") fields(action, {"action", "target", "index", "value"});
@@ -399,12 +409,14 @@ public:
         remember(undo_);
         current_.Swap(candidate);
         redo_.clear();
+        ++revision_;
     }
 
 private:
     using History = std::vector<rapidjson::Document>;
     rapidjson::Document current_;
     History undo_, redo_;
+    std::uint64_t revision_ = 0;
 
     // RapidJSON CopyFrom can retain StringRef/insitu pointers from callers.
     static Json ownedCopy(const Json& value, rapidjson::Document::AllocatorType& alloc) {
@@ -450,10 +462,11 @@ private:
 // Common stateless transport for editor and MCP: run a batch against the supplied
 // recipe, return a candidate only if the entire batch succeeds. Native callers
 // that already own an editing session can apply individual actions directly.
-inline std::string editRecipe(const Json& recipe, const Json& actions) {
+inline std::string editRecipe(const Json& recipe, const Json& actions, std::uint64_t* revision = nullptr) {
     require(actions.IsArray() && actions.Size() <= RecipeEdits::MaxActions, "RECIPE_EDIT_ACTIONS");
     RecipeEdits edits(recipe);
     for (const auto& action : actions.GetArray()) edits.apply(action);
+    if (revision) *revision = edits.revision();
     return edits.encode();
 }
 

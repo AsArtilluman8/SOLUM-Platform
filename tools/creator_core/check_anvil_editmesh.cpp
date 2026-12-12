@@ -1,6 +1,7 @@
 // Host check for SolumAnvilEditMesh.h: builds models only through editing ops, checks topology/volume,
 // times every op on this device (Termux host = the phone CPU), writes OBJ + JSON report.
 //   clang++ -std=c++17 -O2 -Wall -Wextra -Werror tools/creator_core/check_anvil_editmesh.cpp -o /tmp/em && /tmp/em <outdir>
+// Boolean cases (18-20) need Manifold: bash tools/creator_core/check_anvil_editmesh.sh
 #include "../../apps/engine/src/main/cpp/creator/SolumAnvilEditMesh.h"
 #include <chrono>
 #include <cstdio>
@@ -101,6 +102,132 @@ static void checkBoxUv() {
           && std::all_of(seam.idx.begin() + 6, seam.idx.end(), [](auto v) { return v >= 4 && v < 8; }),
           "sharp edge has independent UV indices on each side");
 }
+
+#ifdef SOLUM_ANVIL_HAS_MANIFOLD
+static Modifier booleanModifier(BooleanOp op, Mesh operand) {
+    Modifier md;
+    md.kind = Modifier::Kind::Boolean;
+    md.booleanOp = op;
+    md.operand = std::move(operand);
+    return md;
+}
+static bool sameMesh(const Mesh& a, const Mesh& b) {
+    if (a.verts != b.verts || a.faces.size() != b.faces.size() || a.sharp != b.sharp) return false;
+    for (std::size_t i = 0; i < a.faces.size(); ++i)
+        if (a.faces[i].v != b.faces[i].v || a.faces[i].group != b.faces[i].group ||
+            a.faces[i].uvAxis != b.faces[i].uvAxis) return false;
+    return true;
+}
+static std::string firstLint(const LintReport& r) { return r.clean() ? "" : " (" + r.findings[0].code + ")"; }
+// Closed, lint clean, Manifold accepts it again; every face keeps a known role and a UV chart axis that is
+// its own dominant normal axis (ties allowed), so the cut walls are textured like their authored faces.
+static void checkBooleanResult(const std::string& name, const Mesh& m, const std::set<std::uint32_t>& roles) {
+    const auto r = lint(m);
+    check(r.clean(), name + ": lint clean after Boolean" + firstLint(r));
+    check(stats(m).closed && stats(m).volume > 0, name + ": closed solid");
+    try {
+        validateModifierMesh(m);
+        std::vector<std::uint32_t> groups;
+        check(booleanSolid(m, groups).Status() == manifold::Manifold::Error::NoError, name + ": Manifold re-accepts result");
+    } catch (const std::exception& e) {
+        check(false, name + ": result rejected " + e.what());
+    }
+    std::set<std::uint32_t> seen;
+    for (const auto& f : m.faces) {
+        seen.insert(f.group);
+        const auto n = faceNormal(m, f);
+        const bool axisOk = f.uvAxis >= 0 && f.uvAxis <= 2 &&
+                            std::abs(n[f.uvAxis]) >= std::max({std::abs(n[0]), std::abs(n[1]), std::abs(n[2])}) - 1e-6;
+        if (!axisOk) { check(false, name + ": cut face lost its UV chart axis"); break; }
+    }
+    check(seen == roles, name + ": face roles carried through the cut");
+    const auto t = triangulate(m);
+    check(t.uv.size() == t.pos.size() && t.group.size() * 3 == t.idx.size(), name + ": render mesh with UV and roles");
+}
+// Cylinder lying along +Z from z = 0 (cylinder() stands along +Y): proper rotation, winding kept.
+static Mesh cylinderZ(double radius, double depth, unsigned segments, const Vec3& base) {
+    Mesh c = cylinder(radius, depth, segments);
+    for (auto& p : c.verts) p = base + Vec3{p[0], -p[2], p[1]};
+    return c;
+}
+static void checkBooleans(const std::string& dir) {
+    constexpr std::uint32_t Wall = 1, Reveal = 2, Glass = 3;
+    // 18. Arch in a wall: the cutter is itself a union (jamb box + 32-gon crown), then cut out of the wall.
+    {
+        Mesh wall = box({4, 3, .5}, {0, 1.5, 0});
+        for (auto& f : wall.faces) f.group = Wall;
+        Mesh jambs = box({1.16, 1.8, 1}, {0, .7, 0});
+        Mesh crown = cylinderZ(.6, 1, 32, {0, 1.6, -.5});
+        for (auto& f : jambs.faces) f.group = Reveal;
+        for (auto& f : crown.faces) f.group = Reveal;
+        const Mesh wallBefore = wall, jambsBefore = jambs;
+        Mesh cutter, arch;
+        const double msUnion = timed([&] { cutter = evaluate(jambs, {booleanModifier(BooleanOp::Union, crown)}); });
+        record("18a_arch_cutter_union", cutter, msUnion, dir, true);
+        check(sameMesh(jambs, jambsBefore), "arch: union keeps its base mesh");
+        checkBooleanResult("arch cutter", cutter, {Reveal});
+        check(stats(cutter).volume > stats(jambs).volume && stats(cutter).volume < stats(jambs).volume + stats(crown).volume,
+              "arch: union volume between parts and their sum");
+        const double ms = timed([&] { arch = evaluate(wall, {booleanModifier(BooleanOp::Difference, cutter)}); });
+        record("18_arch_in_wall", arch, ms, dir, true);
+        check(sameMesh(wall, wallBefore), "arch: difference keeps the source wall");
+        checkBooleanResult("arch in wall", arch, {Wall, Reveal});
+        Mesh inside;
+        const double msIntersect = timed([&] { inside = evaluate(wall, {booleanModifier(BooleanOp::Intersection, cutter)}); });
+        record("18b_arch_intersect", inside, msIntersect, dir, true);
+        checkBooleanResult("arch intersect", inside, {Wall, Reveal});
+        check(std::abs(stats(arch).volume + stats(inside).volume - stats(wall).volume) < 1e-9,
+              "arch: difference + intersection = wall volume");
+        check(stats(arch).euler == 2, "arch: doorway down to the floor leaves one genus-0 solid (euler 2)");
+        for (const auto& f : arch.faces) {  // reveal faces are the opening's walls: none faces the street
+            if (f.group == Reveal && std::abs(faceNormal(arch, f)[2]) > 1e-9) {
+                check(false, "arch: reveal role only on the opening walls");
+                break;
+            }
+        }
+    }
+    // 19. Window in a cylinder: hollow tower (tube by difference), then a window box through its wall.
+    {
+        Mesh tower = cylinder(1.5, 4, 32);
+        for (auto& f : tower.faces) f.group = Wall;
+        Mesh bore = cylinder(1.2, 4.4, 32, {0, -.2, 0});
+        for (auto& f : bore.faces) f.group = Reveal;
+        Mesh window = box({.6, 1.2, 1}, {0, 2, 1.35});  // through the +Z wall, facing the preview camera
+        for (auto& f : window.faces) f.group = Glass;
+        const Mesh towerBefore = tower;
+        Mesh m;
+        const double ms = timed([&] {
+            m = evaluate(tower, {booleanModifier(BooleanOp::Difference, bore), booleanModifier(BooleanOp::Difference, window)});
+        });
+        record("19_window_in_cylinder", m, ms, dir, true);
+        check(sameMesh(tower, towerBefore), "window: source tower kept");
+        checkBooleanResult("window in cylinder", m, {Wall, Reveal, Glass});
+        check(stats(m).euler == -2, "window: tube with a window has genus 2 (euler -2)");
+        const auto tube = evaluate(tower, {booleanModifier(BooleanOp::Difference, bore)});
+        check(stats(tube).volume - stats(m).volume > 0 && stats(tube).volume - stats(m).volume < 1 * 1.2 * .6,
+              "window: removed volume within the window box");
+    }
+    // 20. Empty intersection: stable code, base untouched, nothing published.
+    {
+        Mesh wall = box({4, 3, .5}, {0, 1.5, 0});
+        const Mesh before = wall;
+        std::string code;
+        const double ms = timed([&] {
+            try {
+                evaluate(wall, {booleanModifier(BooleanOp::Intersection, box({1, 1, 1}, {10, 0, 0}))});
+            } catch (const std::invalid_argument& e) {
+                code = e.what();
+            }
+        });
+        check(code == "EDITMESH_BOOLEAN_EMPTY", "empty intersection -> EDITMESH_BOOLEAN_EMPTY, got '" + code + "'");
+        check(sameMesh(wall, before), "empty intersection keeps the source");
+        report << (firstCase ? "" : ",\n") << "  {\"case\":\"20_empty_intersection\",\"ms\":" << ms
+               << ",\"error\":\"" << code << "\"}";
+        firstCase = false;
+        std::printf("%-22s %8.3f ms  error=%s\n", "20_empty_intersection", ms, code.c_str());
+    }
+}
+#endif
 
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : ".";
@@ -432,6 +559,11 @@ int main(int argc, char** argv) {
             check(br.count("EDITMESH_FACE_INDEX") == 1 && faceOf(br, "EDITMESH_FACE_INDEX") == 6 &&
                   br.count("EDITMESH_FLIPPED_NORMAL") == 0, "lint: bad index reported, not crashed");
         }
+#ifdef SOLUM_ANVIL_HAS_MANIFOLD
+        checkBooleans(dir);
+#else
+        std::printf("Boolean cases skipped: build with -DSOLUM_ANVIL_HAS_MANIFOLD and libmanifold\n");
+#endif
     } catch (const std::exception& e) {
         std::cerr << "EXCEPTION " << e.what() << "\n";
         ++failures;

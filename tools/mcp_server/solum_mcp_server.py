@@ -18,6 +18,11 @@ from pathlib import Path
 from typing import Any
 
 
+if __package__:
+    from . import anvil_mesh_schema as mesh_schema
+else:
+    import anvil_mesh_schema as mesh_schema
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BRIDGE = REPO_ROOT / "tools" / "agent_tools" / "solum_tool_bridge.py"
 SERVER_NAME = "solum-local-mcp-wrapper"
@@ -269,7 +274,7 @@ _anvil_document_ops += [
         'role':{'type':'string','pattern':'^[a-z0-9_.-]{1,32}$'},
         'origin':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}},
         'yaw_degrees':{'type':'number','minimum':-360,'maximum':360},
-        'recipe':{'type':'object','description':'solum.anvil.mesh_recipe v1, see anvil.mesh.eval'}},
+        'recipe':mesh_schema.recipe},
         required=['id','origin','yaw_degrees','recipe'], additionalProperties=False)},
         required=['op','model'], additionalProperties=False),
     dict(type='object', properties={'op':{'const':'model_erase'},
@@ -345,6 +350,10 @@ for _name,_props in (
             'material':{'type':'string','minLength':1,'maxLength':64}},
             'required':['slot','kind','cover','ease_m','thickness_m','material'],'additionalProperties':False}}},
         'required':['schema','version','revision','modules'],'additionalProperties':False}}),
+    ('anvil.mesh.surface', {'recipe':mesh_schema.recipe, 'group':mesh_schema.integer(0, 63),
+        'uv':mesh_schema.obj(scale=mesh_schema.array(mesh_schema.number(0.0001, 10000), 2, 2),
+                             offset=mesh_schema.array(mesh_schema.coord, 2, 2)),
+        'material':_material_recipe}),
     ('anvil.material.bake', {'recipe':_material_recipe}),
     ('anvil.layout', {'document':{'type':'object'},'expected_revision':{'type':'integer','minimum':1},
         'layout':{'type':'object','properties':{'model_id':{'type':'string'},
@@ -354,23 +363,10 @@ for _name,_props in (
                     'yaw_degrees':{'type':'number','minimum':-360,'maximum':360}},
                 'required':['id','origin','yaw_degrees'],'additionalProperties':False}}},
             'required':['model_id','placements'],'additionalProperties':False}}),
-    ('anvil.mesh.edit', {'recipe':{'type':'object','description':'Current solum.anvil.mesh_recipe v1'},
-        'actions':{'type':'array','maxItems':64,'items':{'type':'object','description':
-            'Actions within this request: add{target,index,value}, remove{target,index}, move{target,index,to}, '
-            'enable{target:modifiers,index,enabled}, undo or redo. Use the action field for the verb; target is ops or modifiers; indices are zero-based.'}}}),
-    ('anvil.mesh.eval', {'recipe':{'type':'object','properties':{
-            'schema':{'const':'solum.anvil.mesh_recipe'},'version':{'const':1},
-            'base':{'type':'object','description':'box{size,center} | cylinder{radius,height,segments,base} | grid{size[2],divisions[2],center}; metres, Y up (same as SceneDocument/glTF)'},
-            'ops':{'type':'array','maxItems':256,'items':{'type':'object','description':
-                'extrude{faces,distance,individual} | inset{faces,amount} | loop_cut{axis,at} | subdivide{levels} | '
-                'crease_by_angle{degrees} | assign_group{faces,group} | weld{distance} | bevel{edges,width,segments 1-16}. '
-                'faces = {indices:[..]} or {normal:[x,y,z],min_dot?,box?:{min,max}} (face centre inside box); '
-                'edges = {pairs:[[a,b],..]} or {min_angle:deg,box?:{min,max}} (edge midpoint inside box)'}},
-            'modifiers':{'type':'array','maxItems':32,'items':{'type':'object','description':
-                'mirror{axis} | array{count,offset} | array_path{path,count,spacing,closed} | solidify{thickness} | '
-                'subdivide{levels} | boolean{operation:union/difference/intersection,operand:box/cylinder base} | weld{distance}; optional enabled:false keeps it in the stack'}}},
-            'required':['schema','version','base','ops','modifiers'],'additionalProperties':False},
-        'with_mesh':{'type':'boolean'}}),
+    ('anvil.mesh.edit', {'recipe':mesh_schema.recipe, 'actions':mesh_schema.actions}),
+    ('anvil.mesh.eval', {'recipe':mesh_schema.recipe, 'with_mesh':{'type':'boolean'}}),
+    ('anvil.mesh.compose', {'description':{'type':'string','minLength':1,'maxLength':128,
+        'description':'box [XxYxZ] | cylinder [radius x height] | panel [XxZ], optional rounded and group N. Metres.'}}),
 ):
     TOOLS[_name]=ToolSpec(_name,
         {'anvil.create':'Create an editable native blockout document.',
@@ -387,8 +383,10 @@ for _name,_props in (
          'anvil.base.hair':'Grow hair cards (roots on the base scalp, clumps, wave, half-up gather) with a generated fibre atlas.',
          'anvil.base.outfit':'Fit the same modular outfit modules to a stored character base (its own skeleton joints), e.g. adventurer_v30.',
          'anvil.character.outfit':'Fit modular outfit modules (slot, skeleton-region cover spans, ease, thickness, material) to the posed character body; geometry re-fits to any body sliders.',
+         'anvil.mesh.surface':'Bake material maps and transformed per-corner UVs for a triangle group.',
          'anvil.material.bake':'Bake periodic native PBR maps from a typed portable recipe.',
          'anvil.layout':'Resolve a reusable model across linked placement transforms for this revision.',
+         'anvil.mesh.compose':'Build an editable recipe and check native topology, volume and UVs.',
          'anvil.mesh.edit':'Apply a batch of recipe edits and undo/redo in C++; return only the validated candidate recipe.',
          'anvil.mesh.eval':'Evaluate a replayable direct-edit mesh recipe (base + extrude/inset/loop cut/crease/subdivide ops + non-destructive modifier stack) in C++; returns topology, volume, bounds, faces matched per op and optionally triangles.'}[_name]
         +' Offline C++; no Android project state writes. Dry run by default.',

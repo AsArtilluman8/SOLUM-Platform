@@ -247,3 +247,13 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nClose(JNIEnv* env, jclass, jlong handle) {
     boundary<bool>(env, false, [&] { return recipeSessions.erase(handle) != 0; });
 }
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nEvaluate(JNIEnv* env, jclass, jlong handle) {
+    return boundary<jbyteArray>(env, nullptr, [&] {
+        auto recipe = parse(recipeSession(handle).encode(), anvil::RecipeEdits::MaxBytes);
+        rapidjson::StringBuffer buf;
+        JsonWriter writer(buf);
+        anvil::writeRecipeResult(writer, anvil::evalRecipe(recipe), true);
+        return output(env, buf.GetString(), 2 * 1024 * 1024);
+    });
+}

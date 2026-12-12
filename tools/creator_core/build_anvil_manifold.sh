@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-revision=$(python3 -c 'import json; print(next(x["revision"] for x in json.load(open("tools/creator_core/anvil_finish_donors.json"))["donors"] if x["name"] == "Manifold"))')
-src=_work/anvil-manifold-src
-if [[ ! -d "$src/.git" ]]; then
-    mkdir -p "$src"
-    git -C "$src" init -q
+if [[ $# == 1 ]]; then
+    src=$1  # already verified and extracted by the caller
+else
+    revision=$(python3 -c 'import json; print(next(x["revision"] for x in json.load(open("tools/creator_core/anvil_finish_donors.json"))["donors"] if x["name"] == "Manifold"))')
+    src=_work/anvil-manifold-src
+    if [[ ! -d "$src/.git" ]]; then
+        mkdir -p "$src"
+        git -C "$src" init -q
+    fi
+    if ! git -C "$src" cat-file -e "$revision^{commit}" 2>/dev/null; then
+        git -C "$src" fetch -q --depth=1 https://github.com/elalish/manifold "$revision"
+    fi
+    git -C "$src" checkout -q --detach "$revision"
 fi
-if ! git -C "$src" cat-file -e "$revision^{commit}" 2>/dev/null; then
-    git -C "$src" fetch -q --depth=1 https://github.com/elalish/manifold "$revision"
-fi
-git -C "$src" checkout -q --detach "$revision"
 # Pass the same options to the NDK if building the Android dependency, with separate build/install roots.
 build=_work/anvil-manifold-build
 # CMake caches absolute paths; the director can copy _work from another checkout.

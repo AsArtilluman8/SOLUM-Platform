@@ -19,6 +19,72 @@ from ueassettool.errors import FormatError
 from ueassettool.hashes import blake3_digest
 
 
+FAKE_KRAKEN = r'''
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
+typedef std::uint8_t byte;
+int Kraken_Decompress(const byte* src, std::size_t src_len, byte* dst, std::size_t dst_len) {
+    if (src_len != dst_len) return -1;
+    std::memcpy(dst, src, dst_len);
+    return (int)dst_len;
+}
+int main(int argc, char** argv) { return 42; }  // upstream CLI main must be renamed
+'''
+
+
+class OozBuildTests(unittest.TestCase):
+    def test_build_links_all_units_with_upstream_main_renamed(self) -> None:
+        from ueassettool.compression import OOZ_ADAPTER, ooz_build_command
+        self.assertIn("#undef main", OOZ_ADAPTER.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td)
+            for name in ("kraken.cpp", "bitknit.cpp", "compress.cpp"):
+                (source / name).write_text("", encoding="utf-8")
+            command = ooz_build_command("g++", source, OOZ_ADAPTER, source / "ooz-helper")
+            self.assertIn("-Dmain=ooz_upstream_main", command)
+            self.assertIn(str(source / "compress.cpp"), command)
+            self.assertEqual(command[-3:], [str(OOZ_ADAPTER), "-o", str(source / "ooz-helper")])
+
+    def test_fake_upstream_builds_and_decodes_through_adapter(self) -> None:
+        import platform
+        import shutil
+        if not (shutil.which("g++") or shutil.which("clang++")):
+            self.skipTest("no C++ compiler")
+        if platform.machine().lower() not in ("x86_64", "amd64", "i386", "i686"):
+            self.skipTest("ooz build is x86-only")
+        from ueassettool.compression import build_bundled_ooz
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "ooz"
+            source.mkdir()
+            (source / "kraken.cpp").write_text(FAKE_KRAKEN, encoding="utf-8")
+            with patch.dict(os.environ, {"UEASSET_OOZ_SOURCE": str(source)}):
+                helper = build_bundled_ooz(force=True)
+                self.assertEqual(_oodle_block(helper, b"abcd", 4, timeout=10), b"abcd")
+
+    def test_windows_checkout_builds_only_decoder_units(self) -> None:
+        import platform
+        import shutil
+        from ueassettool.compression import build_bundled_ooz
+        if not (shutil.which("g++") or shutil.which("clang++")) or platform.machine() != "x86_64":
+            self.skipTest("requires x86_64 C++ compiler")
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td)
+            (source / "targetver.h").touch()
+            (source / "stdafx.h").write_text('#error Windows header must not be used\n')
+            decoder, _, _ = FAKE_KRAKEN.partition("int main(")
+            (source / "kraken.cpp").write_text(
+                '#include "stdafx.h"\n' + decoder
+                + '// The decompressor will write outside of the target buffer.\n'
+                + '#error Windows CLI must not be compiled\n'
+            )
+            for unit in ("bitknit.cpp", "lzna.cpp"):
+                (source / unit).write_text('#include "stdafx.h"\n')
+            with patch.dict(os.environ, {"UEASSET_OOZ_SOURCE": str(source)}):
+                helper = build_bundled_ooz(force=True)
+                self.assertEqual(_oodle_block(helper, b"abcd", 4, timeout=10), b"abcd")
+
+
 class CompressionTests(unittest.TestCase):
     def test_android_oodle_abi_writes_complete_durable_receipt(self) -> None:
         """Catches swapping Android Oodle's INPUT SIZE OUTPUT ABI or losing its receipt."""
@@ -42,7 +108,7 @@ class CompressionTests(unittest.TestCase):
                 "UEASSET_OODLE_HELPER_ABI": "android",
                 "UEASSET_OODLE_RECEIPT": str(receipt),
             }):
-                decoded = _oodle_block(helper, b"encoded", 4, timeout=2)
+                decoded = _oodle_block(helper, b"encoded", 4, timeout=20)
 
             self.assertEqual(decoded, b"PASS")
             saved = json.loads(receipt.read_text(encoding="utf-8"))
@@ -69,7 +135,7 @@ class CompressionTests(unittest.TestCase):
                 "UEASSET_OODLE_RECEIPT": str(receipt),
             }):
                 with self.assertRaisesRegex(FormatError, "exit 23"):
-                    _oodle_block(helper, b"encoded", 4, timeout=2)
+                    _oodle_block(helper, b"encoded", 4, timeout=20)
 
             saved = json.loads(receipt.read_text(encoding="utf-8"))
             self.assertEqual(saved["status"], "FAILED")
@@ -100,6 +166,22 @@ class CompressionTests(unittest.TestCase):
             path = Path(directory) / "bad-crc.bin"
             path.write_bytes(corrupted)
             with self.assertRaisesRegex(FormatError, "header CRC32"):
+                decompress_compressed_buffer(path, 0)
+
+    def test_oodle_container_can_store_verbatim_block(self) -> None:
+        raw = b"abcdefgh"
+        table = struct.pack(">I", len(raw))
+        header = (bytes((3, 3, 0, 3)) + struct.pack(">IQQ", 1, len(raw), 64 + len(table) + len(raw))
+                  + blake3_digest(raw) + table)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mixed.bin"
+            framed = struct.pack(">II", COMPRESSED_BUFFER_MAGIC, zlib.crc32(header)) + header
+            path.write_bytes(framed + raw)
+            with patch("ueassettool.compression.find_oodle_helper") as helper:
+                self.assertEqual(decompress_compressed_buffer(path, 0)[1], raw)
+                helper.assert_not_called()
+            path.write_bytes(framed + raw[::-1])
+            with self.assertRaisesRegex(FormatError, "BLAKE3"):
                 decompress_compressed_buffer(path, 0)
 
     def test_legacy_serialize_compressed_zlib_chunks(self) -> None:

@@ -73,6 +73,39 @@ def solumNdkVersion = {
     }.findAll { it }
     return revisions ? solumNewest(revisions) : null
 }()
+// The NDK directory (newest revision) — source of the shared C++ runtime packaged below.
+def solumNdkDir = {
+    String env = System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK_ROOT")
+    List<File> candidates = []
+    if (env) candidates << new File(env)
+    File ndkRoot = solumSdkDir == null ? null : new File(solumSdkDir, "ndk")
+    if (ndkRoot?.isDirectory()) candidates.addAll(ndkRoot.listFiles().findAll { it.isDirectory() })
+    Map<String, File> byRevision = [:]
+    candidates.each { dir ->
+        File props = new File(dir, "source.properties")
+        if (!props.isFile()) return
+        Properties p = new Properties()
+        props.withInputStream { p.load(it) }
+        if (p.getProperty("Pkg.Revision")) byRevision[p.getProperty("Pkg.Revision")] = dir
+    }
+    return byRevision ? byRevision[solumNewest(byRevision.keySet() as List<String>)] : null
+}()
+// libc++_shared.so: prebuilt Filament/engine JNI libraries link it dynamically. It used to come
+// only from the untracked Termux jniLibs copy, so clean builds crashed at dlopen (Test Lab A15).
+def solumLocalStl = file("src/main/jniLibs/arm64-v8a/libc++_shared.so")
+def solumStlStage = file("$buildDir/generated/solumStl/jniLibs")
+def solumNdkStl = {
+    if (solumNdkDir == null) return null
+    List<File> found = []
+    File prebuilt = new File(solumNdkDir, "toolchains/llvm/prebuilt")
+    if (prebuilt.isDirectory()) prebuilt.listFiles().sort { it.name }.each { host ->
+        File f = new File(host, "sysroot/usr/lib/aarch64-linux-android/libc++_shared.so")
+        if (f.isFile()) found << f
+    }
+    File legacy = new File(solumNdkDir, "sources/cxx-stl/llvm-libc++/libs/arm64-v8a/libc++_shared.so")
+    if (legacy.isFile()) found << legacy
+    return found ? found[0] : null
+}()
 def solumCmakeVersion = {
     File cmakeRoot = solumSdkDir == null ? null : new File(solumSdkDir, "cmake")
     List<String> sdk = cmakeRoot?.isDirectory()
@@ -282,6 +315,10 @@ android {
             if (solumP2JoltFixtureNative) {
                 jniLibs.srcDir solumP2JoltFixturePackagingDir
             }
+            // Exactly one STL in the APK: the local (Qt-receipt pinned) copy wins when present.
+            if (!solumLocalStl.isFile()) {
+                jniLibs.srcDir solumStlStage
+            }
         }
     }
 }
@@ -313,8 +350,26 @@ def verifySolumP2JoltFixtureNative = tasks.register("verifySolumP2JoltFixtureNat
     }
 }
 
+def stageSolumStl = tasks.register("stageSolumStl") {
+    onlyIf { !solumLocalStl.isFile() }
+    if (solumNdkStl != null) inputs.file(solumNdkStl)
+    outputs.dir(solumStlStage)
+    doLast {
+        if (solumNdkStl == null)
+            throw new GradleException("SOLUM_STL_MISSING: no libc++_shared.so in src/main/jniLibs/arm64-v8a "
+                + "and no NDK found (ANDROID_NDK_HOME or <sdk>/ndk); APK would crash at dlopen")
+        File output = new File(solumStlStage, "arm64-v8a/libc++_shared.so")
+        output.parentFile.mkdirs()
+        java.nio.file.Files.copy(solumNdkStl.toPath(), output.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        logger.lifecycle("SOLUM_STL_PACKAGED: " + solumNdkStl)
+    }
+}
+tasks.matching { it.name ==~ /merge.*JniLibFolders/ }.configureEach { dependsOn stageSolumStl }
+
 tasks.named("preBuild").configure {
     dependsOn tasks.named("generateSolumBuildIdentity")
+    dependsOn stageSolumStl
     if (solumP2JoltFixtureNative) {
         dependsOn verifySolumP2JoltFixtureNative
     }

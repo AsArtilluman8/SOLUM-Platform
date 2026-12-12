@@ -1,7 +1,12 @@
 // Minimal process-isolated adapter for a separately supplied open-source ooz checkout.
-// It intentionally contains no ooz implementation.  Build the decoder externally and set
-// UEASSET_OODLE_HELPER to the resulting executable; ueassettool still verifies exact raw size
-// and the serialized 256-bit FCompressedBuffer content identity before accepting any output.
+// It intentionally contains no ooz implementation.  scripts/build_ooz.sh fetches ooz outside
+// git and links it with this file (or set UEASSET_OODLE_HELPER to another executable);
+// ueassettool still verifies exact raw size and the serialized 256-bit FCompressedBuffer
+// content identity before accepting any output.
+//
+// The build passes -Dmain=ooz_upstream_main to every unit so upstream kraken.cpp's own CLI
+// main does not clash; undo it here so this adapter provides the real entry point.
+#undef main
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>

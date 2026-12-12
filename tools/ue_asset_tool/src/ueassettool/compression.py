@@ -147,15 +147,41 @@ def _lz4_block(data: bytes, expected_size: int) -> bytes:
     return bytes(out)
 
 
+TOOL_ROOT = Path(__file__).resolve().parents[2]
+OOZ_ADAPTER = TOOL_ROOT / "tools" / "oodle" / "ooz_cli.cpp"
+
+
 def bundled_ooz_source_dir() -> Path | None:
-    candidate = Path(__file__).resolve().parents[2] / "tools" / "ooz"
+    """Open-source ooz checkout fetched by scripts/build_ooz.sh (kept out of git)."""
+    configured = os.environ.get("UEASSET_OOZ_SOURCE")
+    candidate = Path(configured) if configured else TOOL_ROOT / "tools" / "ooz"
     return candidate if (candidate / "kraken.cpp").exists() else None
+
+
+def ooz_build_command(compiler: str, source: Path, adapter: Path, target: Path) -> list[str]:
+    """Compile every upstream translation unit plus our adapter.
+
+    Upstream kraken.cpp carries its own CLI ``main`` (which also pulls in the
+    compressors), so it is renamed to ``ooz_upstream_main`` and all upstream
+    ``.cpp`` files are linked; the adapter ``#undef``s the macro so its own
+    ``main`` is the only entry point.
+    """
+    units = sorted(str(path) for path in source.glob("*.cpp") if path.name != adapter.name)
+    if str(source / "kraken.cpp") not in units:
+        raise UnsupportedError(f"ooz source {source} has no kraken.cpp")
+    return [
+        compiler, "-O2", "-std=c++17", "-msse4.1", "-mssse3", "-fno-strict-aliasing",
+        "-fpermissive", "-w", "-pthread", "-Dmain=ooz_upstream_main", f"-I{source}",
+        *units, str(adapter), "-o", str(target),
+    ]
 
 
 def build_bundled_ooz(*, force: bool = False) -> Path:
     source = bundled_ooz_source_dir()
     if source is None:
-        raise UnsupportedError("bundled ooz source directory is not installed")
+        raise UnsupportedError(
+            "bundled ooz source directory is not installed; run tools/ue_asset_tool/scripts/build_ooz.sh"
+        )
     machine = platform.machine().lower()
     if machine not in ("x86_64", "amd64", "i386", "i686"):
         raise UnsupportedError(
@@ -165,17 +191,37 @@ def build_bundled_ooz(*, force: bool = False) -> Path:
     target = source / "ooz-helper"
     if target.exists() and not force:
         return target
+    failure = source / "ooz-helper.build-error"
+    if failure.exists() and not force:
+        # One failed build per checkout; do not recompile for every texture.
+        raise UnsupportedError(f"ooz build failed earlier (see {failure}; rerun doctor --build-oodle)")
     compiler = shutil.which("g++") or shutil.which("clang++")
     if not compiler:
         raise UnsupportedError("g++/clang++ is required to build the optional ooz backend")
-    command = [
-        compiler, "-O2", "-std=c++17", "-msse4.1", "-fno-strict-aliasing",
-        str(source / "kraken.cpp"), str(source / "bitknit.cpp"), str(source / "lzna.cpp"),
-        str(source / "ooz_cli.cpp"), "-o", str(target),
-    ]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=180)
-    if result.returncode:
-        raise UnsupportedError(f"ooz build failed: {result.stderr.strip()[-2000:]}")
+    with tempfile.TemporaryDirectory(prefix="ooz-build-", dir=source) as build:
+        build_dir = Path(build)
+        units = source
+        if (source / "targetver.h").is_file():
+            # The pinned upstream Windows CLI and stdafx are not needed by the decoder.
+            units = build_dir
+            shutil.copyfile(OOZ_ADAPTER.with_name("ooz_posix.h"), units / "stdafx.h")
+            for name in ("kraken.cpp", "bitknit.cpp", "lzna.cpp"):
+                text = (source / name).read_text(encoding="utf-8")
+                if name == "kraken.cpp":
+                    marker = "// The decompressor will write outside of the target buffer."
+                    text, found, _ = text.partition(marker)
+                    if not found:
+                        raise UnsupportedError("unrecognized ooz source: missing CLI boundary")
+                (units / name).write_text(text, encoding="utf-8")
+        binary = build_dir / "ooz-helper"
+        command = ooz_build_command(compiler, units, OOZ_ADAPTER, binary)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        if result.returncode == 0 and binary.is_file():
+            binary.replace(target)
+        else:
+            failure.write_text(" ".join(command) + "\n\n" + result.stderr[-20000:], encoding="utf-8")
+            raise UnsupportedError(f"ooz build failed: {result.stderr.strip()[-2000:]}")
+    failure.unlink(missing_ok=True)
     return target
 
 
@@ -337,7 +383,7 @@ def decompress_compressed_buffer(
         )
     data_start = offset + 64 + header.block_table_size
     output = bytearray()
-    helper = find_oodle_helper() if header.method == 3 else None
+    helper = None
     with Path(path).open("rb") as f:
         f.seek(data_start)
         remaining = header.total_raw_size
@@ -350,8 +396,13 @@ def decompress_compressed_buffer(
                 if len(compressed) != raw_size:
                     raise FormatError("uncompressed FCompressedBuffer block size mismatch")
                 block = compressed
+            elif header.method in (3, 4) and compressed_size == raw_size:
+                # UE stores a block verbatim when compression does not shrink it.
+                block = compressed
             elif header.method == 3:
-                block = _oodle_block(helper, compressed, raw_size)  # type: ignore[arg-type]
+                if helper is None:
+                    helper = find_oodle_helper()
+                block = _oodle_block(helper, compressed, raw_size)
             elif header.method == 4:
                 block = _lz4_block(compressed, raw_size)
             else:

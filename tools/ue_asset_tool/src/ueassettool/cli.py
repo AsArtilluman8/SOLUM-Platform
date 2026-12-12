@@ -67,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     bulk.add_argument("--max-output", type=int, default=2 * 1024 * 1024 * 1024)
     doctor = sub.add_parser("doctor", help="check/build optional native backends")
     doctor.add_argument("--build-oodle", action="store_true")
+    doctor.add_argument("--force-build", action="store_true", help="rebuild the ooz helper even if present")
     graph = sub.add_parser("graph", help="reconstruct Blueprint/Niagara editor node and pin connections")
     graph.add_argument("asset")
     graph.add_argument("-o", "--output", help="write graph contract JSON")
@@ -184,12 +185,54 @@ def build_parser() -> argparse.ArgumentParser:
     pipeline.add_argument("--source-material-bindings", help="retained renderer reconciliation JSON; requires explicit source stream opt-in")
     pipeline.add_argument("--source-material-stream", choices=["indexed39"],
                           help="source Mesh/Sprite material transport; host compilation does not certify runtime/parity")
+    project = sub.add_parser("decode-project", help="decode a UE Content/ tree into per-asset JSON (resumable)")
+    project.add_argument("content_root", help="UE project Content directory")
+    project.add_argument("-o", "--output-dir", required=True)
+    project.add_argument("--families", default="material,niagara,blueprint,data,texture")
+    project.add_argument("--textures", choices=("water", "all", "none"), default="water",
+                         help="which textures get an image export (others are inventoried only)")
+    project.add_argument("--budget-seconds", type=float, help="stop starting new assets after this time; rerun resumes")
+    project.add_argument("--retry-errors", action="store_true",
+                         help="decode again assets whose previous result was an error (e.g. after a decoder fix)")
+    index = sub.add_parser("project-index", help="write INDEX.md from decode-project output")
+    index.add_argument("output_dir")
+    index.add_argument("--title", default="Reference project")
+    index.add_argument("--require-complete", action="store_true", help="exit 3 while assets are still pending")
+    index.add_argument("--related", action="append", default=[], help="own code path to list for comparison; repeatable")
+    formula = sub.add_parser("material-formula", help="readable formulas of a material (.uasset or contract JSON)")
+    formula.add_argument("material")
+    formula.add_argument("-o", "--output")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "decode-project":
+            from .reference_project import decode_project
+            families = tuple(item.strip() for item in args.families.split(",") if item.strip())
+            decode_project(args.content_root, args.output_dir, budget_seconds=args.budget_seconds,
+                           families=families, textures=args.textures, retry_errors=args.retry_errors)
+            return 0
+        if args.command == "project-index":
+            from .reference_project import build_index
+            result = build_index(args.output_dir, title=args.title, related=args.related)
+            _json_dump(result, None)
+            return 3 if args.require_complete and result["pending"] else 0
+        if args.command == "material-formula":
+            from .material_formula import formulas_text, material_formulas
+            source = Path(args.material)
+            if source.suffix == ".json":
+                contract = json.loads(source.read_text(encoding="utf-8"))
+                contract = contract.get("contract", contract)
+            else:
+                contract = export_material_contract(source)
+            result = material_formulas(contract)
+            if args.output:
+                _json_dump(result, args.output)
+            else:
+                sys.stdout.write(formulas_text(result) + "\n")
+            return 0
         if args.command == "import-vfx":
             mount_roots = {}
             for entry in args.source_mount:
@@ -279,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "doctor":
             result: dict[str, object] = {"python": sys.version.split()[0]}
             if args.build_oodle:
-                result["oodle_helper"] = str(build_bundled_ooz())
+                result["oodle_helper"] = str(build_bundled_ooz(force=args.force_build))
             _json_dump(result, None)
             return 0
         if args.command == "graph":

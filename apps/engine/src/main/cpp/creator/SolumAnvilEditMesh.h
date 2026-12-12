@@ -47,6 +47,9 @@ constexpr double MinFeature = 1e-4;  // 0.1 mm: below this an operation is rejec
 struct Face {
     std::vector<std::uint32_t> v;
     std::uint32_t group = 0;  // material slot / role index carried through every operation
+    // UV projection axis (0/1/2 = X/Y/Z) inherited from the authored face this piece was cut from; -1 = take
+    // the dominant axis of the face's own normal. Booleans set it so cut pieces and cut walls keep their chart.
+    std::int8_t uvAxis = -1;
 };
 inline std::uint64_t edgeKey(std::uint32_t a, std::uint32_t b) {
     return a < b ? (std::uint64_t(a) << 32) | b : (std::uint64_t(b) << 32) | a;
@@ -1300,7 +1303,8 @@ inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35,
     for (std::uint32_t fi = 0; fi < m.faces.size(); ++fi) {
         const auto& fv = m.faces[fi].v;
         const auto start = std::uint32_t(t.pos.size());
-        const int ax = dominantAxis(fn[fi]);
+        const auto inherited = m.faces[fi].uvAxis;
+        const int ax = inherited >= 0 && inherited <= 2 ? inherited : dominantAxis(fn[fi]);
         const int u = (ax + 1) % 3, w = (ax + 2) % 3;
         const double sign = fn[fi][ax] < 0 ? -1 : 1;
         // Per-face corners already have independent indices: never weld UVs across sharp
@@ -1367,13 +1371,18 @@ inline void validateModifierMesh(const Mesh& m) {
 
 enum class BooleanOp { Union, Difference, Intersection };
 #ifdef SOLUM_ANVIL_HAS_MANIFOLD
-inline manifold::Manifold booleanSolid(const Mesh& mesh, std::vector<std::uint32_t>& groups) {
+// `groups[id]` / `uvAxes[id]`: role and UV chart axis of the authored face behind Manifold face id `id`.
+inline manifold::Manifold booleanSolid(const Mesh& mesh, std::vector<std::uint32_t>& groups,
+                                       std::vector<std::int8_t>* uvAxes = nullptr) {
     validateModifierMesh(mesh);
     manifold::MeshGL64 data;
     for (const auto& p : mesh.verts) data.vertProperties.insert(data.vertProperties.end(), p.begin(), p.end());
     for (const auto& face : mesh.faces) {
         const auto id = groups.size();
         groups.push_back(face.group);
+        if (uvAxes)
+            uvAxes->push_back(face.uvAxis >= 0 && face.uvAxis <= 2 ? face.uvAxis
+                                                                   : std::int8_t(dominantAxis(faceNormal(mesh, face))));
         for (const auto& tri : triangulateFace(mesh, face)) {
             need(data.faceID.size() < MaxFaces, "EDITMESH_BOOLEAN_BUDGET");
             data.triVerts.insert(data.triVerts.end(), tri.begin(), tri.end());
@@ -1387,10 +1396,14 @@ inline manifold::Manifold booleanSolid(const Mesh& mesh, std::vector<std::uint32
 }
 #endif
 
+// Union / difference / intersection of two closed solids; neither input is touched. Every output triangle keeps the
+// role (group) and UV chart axis of the authored face it was cut from: walls of a cut carry the operand's role and
+// chart. A result with no volume (e.g. disjoint intersection) is EDITMESH_BOOLEAN_EMPTY, never an empty mesh.
 inline Mesh booleanMesh(const Mesh& mesh, const Mesh& operand, BooleanOp op) {
 #ifdef SOLUM_ANVIL_HAS_MANIFOLD
     std::vector<std::uint32_t> groups;
-    const auto a = booleanSolid(mesh, groups), b = booleanSolid(operand, groups);
+    std::vector<std::int8_t> uvAxes;
+    const auto a = booleanSolid(mesh, groups, &uvAxes), b = booleanSolid(operand, groups, &uvAxes);
     const auto result = op == BooleanOp::Union ? a + b : op == BooleanOp::Difference ? a - b : a ^ b;
     need(result.Status() == manifold::Manifold::Error::NoError, "EDITMESH_BOOLEAN_FAILED");
     need(!result.IsEmpty() && result.Volume() > 0, "EDITMESH_BOOLEAN_EMPTY");
@@ -1405,6 +1418,7 @@ inline Mesh booleanMesh(const Mesh& mesh, const Mesh& operand, BooleanOp op) {
         need(data.faceID[i] < groups.size(), "EDITMESH_BOOLEAN_FACE_ID");
         Face f;
         f.group = groups[data.faceID[i]];
+        f.uvAxis = uvAxes[data.faceID[i]];
         for (unsigned j = 0; j < 3; ++j) f.v.push_back(std::uint32_t(data.triVerts[3*i+j]));
         out.faces.push_back(std::move(f));
     }

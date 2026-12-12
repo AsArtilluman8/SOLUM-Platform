@@ -15,12 +15,20 @@ Use a working Android build environment with:
 
 ## Debug APK build
 
-From the repository root:
+From the repository root, with the Android SDK 34, NDK 29, CMake 3.31,
+Ninja and JDK 17 available:
 
 ```bash
-bash tools/build_native_engine.sh
-gradle --no-daemon -p "$PWD" clean assembleDebug
+gradle --no-daemon -p . :apps:engine:assembleDebug
 ```
+
+Physics is built by default for `arm64-v8a` (API 26). CMake downloads and
+checks the SHA-256 of the pinned Jolt source archive on first configure; its
+MIT license is in `third_party/notices/jolt_MIT.txt`. No prebuilt Jolt library
+or local Jolt checkout is required. To build just the adapter, run
+`bash tools/physics_p2/build_android_jolt_adapter.sh`. The library and its
+provenance manifest are generated under `_work/jolt_p2_artifacts/`.
+`SOLUM_PHYSICS_NATIVE=false` is for diagnostic APKs without the adapter.
 
 Expected Gradle APK output:
 

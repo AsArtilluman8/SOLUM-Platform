@@ -24,7 +24,7 @@ def solumA08Stage = file("$buildDir/generated/solumA08/assets")
 // start Device Twin work from an ordinary user session.
 def solumDeviceTwinAutoCapture =
     (System.getenv("SOLUM_DEVICE_TWIN_AUTO_CAPTURE") ?: "false").toBoolean()
-// Include existing physics in normal APK builds. Keep the old opt-in name as
+// Build physics from pinned source in normal APK builds. Keep the old opt-in name as
 // an explicit compatibility override for SOURCE-only diagnostic builds.
 def solumP2JoltFixtureNative =
     (System.getenv("SOLUM_PHYSICS_NATIVE") ?: System.getenv("SOLUM_P2_JOLT_FIXTURE_NATIVE") ?: "true").toBoolean()
@@ -265,6 +265,13 @@ android {
         buildConfig true
     }
 
+    if (solumP2JoltFixtureNative) {
+        packaging {
+            // Preserve the verified bytes through AGP's native strip step.
+            jniLibs.keepDebugSymbols.add('**/libsolum_jolt_physics.so')
+        }
+    }
+
     sourceSets {
         main {
             // Optional private P62B hit WAVs are packaged locally when present, but are never
@@ -286,8 +293,18 @@ android {
     }
 }
 
+def buildSolumP2JoltFixtureNative = tasks.register("buildSolumP2JoltFixtureNative", Exec) {
+    onlyIf { solumP2JoltFixtureNative }
+    workingDir rootProject.projectDir
+    commandLine "bash", rootProject.file("tools/physics_p2/build_android_jolt_adapter.sh")
+    if (solumSdkDir) environment "ANDROID_HOME", solumSdkDir.absolutePath
+    environment "SOLUM_JOLT_P2_OUT", solumP2JoltFixtureDir.absolutePath
+    // Always let CMake check its inputs; Ninja recompiles only changed sources.
+}
+
 def verifySolumP2JoltFixtureNative = tasks.register("verifySolumP2JoltFixtureNative") {
     onlyIf { solumP2JoltFixtureNative }
+    dependsOn buildSolumP2JoltFixtureNative
     inputs.file(solumP2JoltFixtureLibrary)
     doLast {
         if (!solumP2JoltFixtureLibrary.isFile() || solumP2JoltFixtureLibrary.length() == 0L) {

@@ -93,6 +93,8 @@ public final class SolumAdaptiveWorkbenchV1 {
             "solum.workbench.physics", "Physics", "Physics workspace");
         public static final ControlDescriptor MATERIAL = new ControlDescriptor(
             "solum.workbench.material", "Material", "Material workspace");
+        public static final ControlDescriptor ANVIL = new ControlDescriptor(
+            "solum.workbench.anvil", "Anvil", "Anvil mesh recipe editor");
         public static final ControlDescriptor PLAY = new ControlDescriptor(
             "solum.workbench.play", "Play", "Play current scene");
         public static final ControlDescriptor MORE = new ControlDescriptor(
@@ -100,7 +102,7 @@ public final class SolumAdaptiveWorkbenchV1 {
 
         public static ControlDescriptor[] shellControls() {
             return new ControlDescriptor[] {OBJECTS, ASSETS, PROPERTIES, PANELS,
-                MOVE, ROTATE, SCALE, UNDO, REDO, VFX, PHYSICS, MATERIAL, PLAY, MORE};
+                MOVE, ROTATE, SCALE, UNDO, REDO, VFX, PHYSICS, MATERIAL, ANVIL, PLAY, MORE};
         }
 
         private ControlRegistry() { }

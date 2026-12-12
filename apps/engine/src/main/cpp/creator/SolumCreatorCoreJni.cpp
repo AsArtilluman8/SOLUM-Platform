@@ -243,6 +243,10 @@ Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nRead(JNIEnv* env, jclass, 
         return output(env, recipeSession(handle).encode(), anvil::RecipeEdits::MaxBytes);
     });
 }
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nRevision(JNIEnv* env, jclass, jlong handle) {
+    return boundary<jlong>(env, -1, [&] { return static_cast<jlong>(recipeSession(handle).revision()); });
+}
 extern "C" JNIEXPORT void JNICALL
 Java_com_solum_engine_creator_SolumAnvilRecipeEditor_nClose(JNIEnv* env, jclass, jlong handle) {
     boundary<bool>(env, false, [&] { return recipeSessions.erase(handle) != 0; });

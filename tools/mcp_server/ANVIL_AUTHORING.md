@@ -335,4 +335,25 @@ save/reopen with stable IDs; 4 rejects; reuse on a 13-bay balustrade).
 - Модель по рецепту одним вызовом: `anvil.model.build {"model":{"kind":"restaurant_table","params":{"width":1.2}},"dry_run":false}`. Виды: `restaurant_table` (width 0.4–3, depth 0.4–3, height 0.4–1.2 — верх столешницы, top 0.02–0.1, leg 0.03–0.2) и `restaurant_chair` (seat 0.3–0.7, seat_height 0.3–0.7 — верх сиденья, back 0.2–0.8, thickness 0.02–0.08, leg 0.02–0.08); всё в метрах, низ на y=0, пропущенное берётся по умолчанию, вне диапазона — `ANVIL_MODEL_PARAM_<NAME>`. Ответ — обычный рецепт из тех же шагов, что в редакторе (стол: 4 петли, фаска 2 сегмента, 4 ножки выдавливанием, группа 1 = столешница; стул: петли, ножки, группа 1 = сиденье, спинка выдавливанием задней полосы, жёсткие рёбра, subdivide), плюс `qa`, `triangles`, `timing{eval_ms,process_ms}`. Дальше рецепт правится `anvil.mesh.edit` (undo/redo), привязка UV и материала — `anvil.mesh.surface` на группу 1.
 - `anvil.mesh.qa {recipe}` — та же проверка, что у compose (замкнутость, Эйлер 2, объём, площадь, полные UV) для любого рецепта; отказ — `ANVIL_QA_CLOSED` и т. п.
 - Скрипт агента: `python3 -B tools/creator_core/check_anvil_agent_furniture.py out/anvil_agent_furniture` — стол и стул одним вызовом каждый, правка с undo/redo, отказ невозможной правки с номером шага, QA, UV столешницы, кадры `table_chair.png` и `dining_set.png` (стол + 2 стула, без GPU), `measure.json` (время каждого вызова MCP, eval_ms, треугольники).
+- ops `uv_project{faces,axis}` — базовый UV: выбранные грани берут плоскую проекцию вдоль оси `axis` (0/1/2 = X/Y/Z, `-1` — вернуть ось собственной нормали грани). Карта в метрах, без атласа; копии из solidify/mirror/array/Boolean наследуют ось. Пустой выбор — `EDITMESH_SELECTION_EMPTY_OP<n>`.
+
+### `anvil.mesh.step` — одна типизированная операция с ревизией (2026-12-12)
+
+Журнал `{"schema":"solum.anvil.mesh_journal","version":1,"recipe":<исходный рецепт>,"current":<текущий>,"actions":[…],"revision":N}`. Первый вызов передаёт `recipe` вместо `journal`. Каждый вызов (`dry_run:false`) прогоняет `actions` + новое действие через C++ `RecipeEdits` (`mesh_edit`) — тот же класс и тот же JSON действий, что держит сессия панели редактора (`SolumAnvilRecipeEditor`/`SolumAnvilPanelModel`, JNI). Undo/redo, глубина 32 и правила отказа — нативные. `revision` = счётчик принятых изменений в C++ (правка, undo, redo; панель читает его через `SolumAnvilRecipeEditor.revision()`); `expected_revision` должен совпадать с журналом.
+
+| `step.op` | Поля | Куда пишет |
+|---|---|---|
+| `bevel` | `edges`, `width`, `segments` | ops `bevel` |
+| `uv` | `faces`, `axis` | ops `uv_project` |
+| `mirror` | `axis` | modifiers |
+| `solidify` | `thickness` | modifiers |
+| `boolean` | `operation`, `operand` (box/cylinder), `enabled?` | modifiers |
+| `array_path` | `path`, `count`, `spacing`, `closed` | modifiers |
+| `undo` / `redo` | — | история |
+| `qa` | — | ничего: только проверка текущей сетки |
+
+C++ сохраняет порядок ключей JSON, а MCP stdio отдаёт ответ (и журнал) с отсортированными ключами: для побайтного сравнения с прямым вызовом C++ подавайте рецепт в том же каноническом порядке (`json.dumps(..., sort_keys=True)`); на сетку порядок ключей не влияет. `index` (необязательно) — позиция вставки, по умолчанию в конец. Ответ: новый `journal`, `revision`, `recipe`, `mesh_result` (треугольники при `with_mesh:true`) и `qa` (`closed`, `euler`, `even_euler`, `positive_volume`, `surface`, `uv_complete`, `triangles`; одна оболочка не требуется — аркада из `array_path` состоит из нескольких). Отказ возвращает квитанцию `OWNER`/`REASON_CODE` и не возвращает журнал: у клиента остаётся прежний. Коды: `ANVIL_STEP_REVISION_STALE`, `ANVIL_STEP_UNKNOWN`, `ANVIL_STEP_FIELDS`, `ANVIL_STEP_INDEX`, `ANVIL_JOURNAL_INVALID`, `ANVIL_JOURNAL_FULL` (больше 64 действий в журнале), `ANVIL_JOURNAL_REPLAY_MISMATCH`, плюс нативные (`EDITMESH_…_OP<n>`, `…_MODIFIERS`, например `EDITMESH_BOOLEAN_BACKEND_UNAVAILABLE_MODIFIERS`).
+
+Проверка: `python3 -B tools/creator_core/check_anvil_mesh_step.py out/anvil_mesh_step` — пролёт аркады арены: пилон → фаска, UV фасада, solidify, mirror (второй пилон), Boolean union с перемычкой (без Manifold добавляется выключенным, а включённый отклоняется), 5 пролётов по дуге радиуса 20 м; 4 отказа, undo/redo, QA, побайтное совпадение сетки и рецепта с прямым вызовом C++ helper на рукописном рецепте; кадр `out/anvil_mesh_step/arena_span.png`.
+
 - Хост: `bash tools/creator_core/build_anvil_manifold.sh` устанавливает закреплённый Manifold в `_work/anvil-manifold`; MCP подхватывает его при сборке helper. Для сборки JNI с NDK используйте этот же commit и флаги, отдельный install для целевого ABI и его `manifold_DIR`. Без backend включённый Boolean отклоняется явно (для сборки JNI без него: `-DSOLUM_ANVIL_ENABLE_BOOLEAN=OFF`).

@@ -89,8 +89,10 @@ int main(int argc,char** argv){
             out.Key("maps");material.bake(out);
         }else if(action=="mesh_edit"){
             fields(request,{"action","recipe","actions"});
-            const auto candidate=anvil::editRecipe(request["recipe"],request["actions"]);
+            std::uint64_t revision=0;
+            const auto candidate=anvil::editRecipe(request["recipe"],request["actions"],&revision);
             out.Key("recipe");out.RawValue(candidate.data(),candidate.size(),rapidjson::kObjectType);
+            out.Key("revision");out.Uint64(revision);
         }else if(action=="material_bake"){
             fields(request,{"action","recipe"});
             const auto recipe=anvil::MaterialRecipe::decode(request["recipe"]);

@@ -47,7 +47,7 @@ if [[ "$1" == host ]]; then
     cmake --build "$build" --target check_xatlas check_anvil_uv_unwrap --parallel 3
     if ! ctest --test-dir "$build" --output-on-failure; then
         # Repeat the causes last: CI logs are often read from the tail.
-        grep -h '^FAILED ' "$build/Testing/Temporary/LastTest.log" || true
+        grep -h -E '^(FAILED |FAIL \()' "$build/Testing/Temporary/LastTest.log" || true
         exit 1
     fi
     exit

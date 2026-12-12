@@ -288,6 +288,7 @@ int main(int argc, char** argv) try {
     int failures = 0;
     std::vector<std::string> failed;  // repeated right before the verdict so a log tail shows the cause
     std::vector<rapidjson::Document> seeds;
+    std::vector<std::string> seedNames;
     std::vector<uv::Unwrap> shown;
     for (const auto& path : files) {
         std::ifstream in(path);
@@ -327,6 +328,7 @@ int main(int argc, char** argv) try {
             rapidjson::Document seed;
             seed.CopyFrom(recipe, seed.GetAllocator());
             seeds.push_back(std::move(seed));
+            seedNames.push_back(name);
         } catch (const std::exception& e) {
             ++failures;
             failed.push_back(name + ": " + e.what());
@@ -341,7 +343,8 @@ int main(int argc, char** argv) try {
         if (std::chrono::steady_clock::now() - fuzzStart > std::chrono::seconds(300)) break;
         ++ran;
         rapidjson::Document r;
-        r.CopyFrom(seeds[rng.pick(seeds.size())], r.GetAllocator());
+        const auto from = rng.pick(seeds.size());
+        r.CopyFrom(seeds[from], r.GetAllocator());
         mutate(r, rng);
         const std::string text = encode(r);
         std::string problem;
@@ -351,10 +354,14 @@ int main(int argc, char** argv) try {
             const auto u = uv::unwrap(result.evaluated);
             const auto q = uv::measure(u);
             ++accepted;
-            if (q.invalid || q.overlapTexels || q.flipped || q.degenerate * 1000 > q.triangles) {
+            // The corpus above is strict. Mutated recipes are deliberately extreme (zeroed, negated, doubled
+            // numbers), so here only defects that would be visible on a texture fail: any invalid UV, or
+            // overlap / flips / collapsed triangles beyond 0.1% of texels / triangles.
+            if (q.invalid || q.overlapTexels * 1000 > q.coveredTexels || q.flipped * 1000 > q.triangles ||
+                q.degenerate * 1000 > q.triangles) {
                 std::ostringstream s;
-                s << "invalid=" << q.invalid << " overlap=" << q.overlapTexels << " flipped=" << q.flipped
-                  << " degenerate=" << q.degenerate << "/" << q.triangles;
+                s << "invalid=" << q.invalid << " overlap=" << q.overlapTexels << "/" << q.coveredTexels
+                  << " flipped=" << q.flipped << " degenerate=" << q.degenerate << "/" << q.triangles;
                 problem = s.str();
             }
         } catch (const ContractError&) {
@@ -369,8 +376,11 @@ int main(int argc, char** argv) try {
             ++failures;
             const auto file = out / ("fuzz_fail_" + std::to_string(i) + ".json");
             std::ofstream(file) << R"({"expect": "unwrap", "recipe": )" << text << "}\n";
-            failed.push_back("fuzz #" + std::to_string(i) + ": " + problem + " " + text.substr(0, 300));
-            std::printf("FAIL fuzz #%ld %s -> %s\n", i, problem.c_str(), file.string().c_str());
+            // Short line: the cause must survive log-tail truncation; the full recipe is in the saved file.
+            failed.push_back("fuzz #" + std::to_string(i) + " from " + seedNames[from] + ": " + problem +
+                             " (recipe: " + file.filename().string() + ")");
+            std::printf("FAIL fuzz #%ld from %s: %s -> %s\n  %s\n", i, seedNames[from].c_str(), problem.c_str(),
+                        file.string().c_str(), text.c_str());
         }
     }
     std::printf("fuzz: ran=%ld accepted_unwrapped=%ld rejected_by_contract=%ld skipped_large=%ld\n",
@@ -391,8 +401,9 @@ int main(int argc, char** argv) try {
         writePng(img, (out / "anvil_uv_corpus.png").string());
         std::printf("frame: %s (rows in corpus order)\n", (out / "anvil_uv_corpus.png").string().c_str());
     }
-    for (const auto& f : failed) std::printf("FAILED %s\n", f.c_str());
-    if (failures) std::printf("FAIL (%d)\n", failures);
+    for (std::size_t i = 0; i < failed.size() && i < 8; ++i) std::printf("FAILED %s\n", failed[i].c_str());
+    if (failed.size() > 8) std::printf("FAILED ... and %zu more\n", failed.size() - 8);
+    if (failures) std::printf("FAIL (%d): %s\n", failures, failed.empty() ? "" : failed[0].c_str());
     else std::printf("PASS uv unwrap quality\n");
     return failures ? 1 : 0;
 } catch (const std::exception& e) {

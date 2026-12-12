@@ -130,6 +130,7 @@ struct Quality {
     std::size_t degenerate = 0;    // visible 3D triangle collapsed in UV
     std::size_t flipped = 0;       // winding opposite to its chart majority
     std::size_t overlapTexels = 0; // texel centres covered by two triangles
+    std::size_t coveredTexels = 0; // texel centres covered by at least one triangle
     double utilization = 0;        // covered texels / all texels of all pages
     double areaWithin2x = 0;       // share of 3D area whose texel density is within [1/2, 2] of the mean
     double anisoWithin2 = 0;       // share of 3D area whose Jacobian singular-value ratio <= 2
@@ -140,21 +141,35 @@ inline double area2(const em::Vec2& a, const em::Vec2& b, const em::Vec2& c) {
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
-// Rasterizes one triangle at texel centres; strict interior so shared edges are not double-counted.
+// True if p lies left of the directed edge a->b. The edge function is evaluated with the endpoints in a
+// canonical (lexicographic) order, so two triangles sharing the edge get bit-identical values with opposite
+// signs, and an exact tie is broken by the fixed symbolic perturbation p + (eps, eps^2). A texel centre on a
+// shared edge therefore belongs to exactly one triangle: float noise never reports a false overlap.
+inline bool leftOfEdge(const em::Vec2& a, const em::Vec2& b, const em::Vec2& p) {
+    const bool swap = b[0] < a[0] || (b[0] == a[0] && b[1] < a[1]);
+    const em::Vec2& lo = swap ? b : a;
+    const em::Vec2& hi = swap ? a : b;
+    double e = area2(lo, hi, p);
+    if (e == 0) e = hi[1] != lo[1] ? lo[1] - hi[1] : hi[0] - lo[0];
+    return swap ? e < 0 : e > 0;
+}
+
+// Rasterizes one triangle at texel centres; adjacent triangles partition shared edges exactly.
 template <class F>
 inline void rasterTexels(const em::Vec2& a, const em::Vec2& b, const em::Vec2& c, std::uint32_t w, std::uint32_t h, F&& f) {
     const double ar = area2(a, b, c);
     if (!(std::abs(ar) > 1e-12)) return;
+    const em::Vec2& B = ar > 0 ? b : c;  // counter-clockwise order a, B, C
+    const em::Vec2& C = ar > 0 ? c : b;
     const int x0 = std::max(0, int(std::floor(std::min({a[0], b[0], c[0]}))));
     const int x1 = std::min(int(w) - 1, int(std::ceil(std::max({a[0], b[0], c[0]}))));
     const int y0 = std::max(0, int(std::floor(std::min({a[1], b[1], c[1]}))));
     const int y1 = std::min(int(h) - 1, int(std::ceil(std::max({a[1], b[1], c[1]}))));
-    const double eps = 1e-6;
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x) {
             const em::Vec2 p{x + 0.5, y + 0.5};
-            const double l0 = area2(b, c, p) / ar, l1 = area2(c, a, p) / ar, l2 = area2(a, b, p) / ar;
-            if (l0 > eps && l1 > eps && l2 > eps) f(x, y, l0, l1, l2);
+            if (!leftOfEdge(a, B, p) || !leftOfEdge(B, C, p) || !leftOfEdge(C, a, p)) continue;
+            f(x, y, area2(b, c, p) / ar, area2(c, a, p) / ar, area2(a, b, p) / ar);
         }
 }
 
@@ -242,7 +257,8 @@ inline Quality measure(const Unwrap& u) {
                          });
         }
     }
-    q.utilization = double(covered) / (double(u.width) * u.height * u.atlasCount);
+    q.coveredTexels = covered;
+    q.utilization = double(covered) /(double(u.width) * u.height * u.atlasCount);
     return q;
 }
 

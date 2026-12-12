@@ -335,6 +335,8 @@ def buildSolumP2JoltFixtureNative = tasks.register("buildSolumP2JoltFixtureNativ
     workingDir rootProject.projectDir
     commandLine "bash", rootProject.file("tools/physics_p2/build_android_jolt_adapter.sh")
     if (solumSdkDir) environment "ANDROID_HOME", solumSdkDir.absolutePath
+    // Same NDK as the packaged libc++/creator core; the script keys its CMake cache on it.
+    if (solumNdkDir) environment "ANDROID_NDK_HOME", solumNdkDir.absolutePath
     environment "SOLUM_JOLT_P2_OUT", solumP2JoltFixtureDir.absolutePath
     // Always let CMake check its inputs; Ninja recompiles only changed sources.
 }

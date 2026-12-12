@@ -7,6 +7,11 @@ NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 CMAKE="${SOLUM_CMAKE:-}"
 OUT="${SOLUM_JOLT_P2_OUT:-$ROOT/_work/jolt_p2_artifacts}"
 
+if [[ -z "$SDK" && -f "$ROOT/local.properties" ]]; then
+  SDK="$(sed -n 's/^sdk\.dir=//p' "$ROOT/local.properties" | tail -n 1)"
+fi
+NINJA=""
+
 newest_sdk_package() {
   local package
   for package in "$SDK/$1"/*; do
@@ -21,6 +26,8 @@ if [[ -n "$SDK" ]]; then
   fi
 fi
 CMAKE="${CMAKE:-cmake}"
+if [[ "$CMAKE" == */* && -x "$(dirname "$CMAKE")/ninja" ]]; then NINJA="$(dirname "$CMAKE")/ninja"; fi
+JOBS="${SOLUM_JOLT_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
 if [[ -n "$NDK" ]] && "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version >/dev/null 2>&1; then
   NDK="$(cd "$NDK" && pwd -P)"
@@ -31,6 +38,7 @@ if [[ -n "$NDK" ]] && "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" -
     -DANDROID_PLATFORM=android-26
     -DANDROID_STL=c++_static
   )
+  if [[ -n "$NINJA" ]]; then CMAKE_ARGS+=(-DCMAKE_MAKE_PROGRAM="$NINJA"); fi
   # A CMake cache cannot change toolchains in place.
   toolchain_key="$(printf '%s\n' "$NDK" | sha256sum | cut -c1-16)"
   BUILD_HOST=NDK_LINUX_X86_64
@@ -48,7 +56,7 @@ BUILD="${SOLUM_JOLT_P2_BUILD:-$DEFAULT_BUILD}"
 
 "$CMAKE" -S "$ROOT/tools/physics_p2" -B "$BUILD" \
   -DCMAKE_BUILD_TYPE=Release "${CMAKE_ARGS[@]}"
-"$CMAKE" --build "$BUILD" --target solum_jolt_physics --parallel "${SOLUM_JOLT_JOBS:-4}"
+"$CMAKE" --build "$BUILD" --target solum_jolt_physics --parallel "$JOBS"
 
 LIB="$BUILD/libsolum_jolt_physics.so"
 test -s "$LIB"

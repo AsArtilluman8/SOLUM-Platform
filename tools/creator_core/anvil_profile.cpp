@@ -57,6 +57,36 @@ int main(int argc,char** argv){
             require(request["with_mesh"].IsBool(),"RECIPE_WITH_MESH");
             const auto result=anvil::evalRecipe(request["recipe"]);
             out.Key("mesh_result");anvil::writeRecipeResult(out,result,request["with_mesh"].GetBool());
+        }else if(action=="mesh_surface"){
+            fields(request,{"action","recipe","group","uv","material"});
+            const auto group=anvil::uint(request["group"],0,63,"RECIPE_GROUP");
+            const auto& uv=request["uv"];
+            fields(uv,{"scale","offset"});
+            const auto& scale=uv["scale"];
+            const auto& offset=uv["offset"];
+            require(scale.IsArray() && scale.Size()==2 && offset.IsArray() && offset.Size()==2,"ANVIL_UV_PAIR");
+            double factor[2], shift[2];
+            for(unsigned k=0;k<2;++k){
+                factor[k]=anvil::num(scale[k],1e-4,1e4,"ANVIL_UV_SCALE");
+                shift[k]=anvil::num(offset[k],-1e5,1e5,"ANVIL_UV_OFFSET");
+            }
+            const auto material=anvil::MaterialRecipe::decode(request["material"]);
+            const auto t=anvil::em::triangulate(anvil::evalRecipe(request["recipe"]).evaluated);
+            out.Key("triangles");out.StartArray();
+            bool matched=false;
+            for(std::size_t i=0;i<t.group.size();++i){
+                if(t.group[i]!=group) continue;
+                matched=true;
+                out.StartArray();out.Uint64(i);
+                for(unsigned j=0;j<3;++j){
+                    const auto& point=t.uv[t.idx[3*i+j]];
+                    for(unsigned k=0;k<2;++k) out.Double(point[k]*factor[k]+shift[k]);
+                }
+                out.EndArray();
+            }
+            out.EndArray();
+            require(matched,"ANVIL_GROUP_EMPTY");
+            out.Key("maps");material.bake(out);
         }else if(action=="mesh_edit"){
             fields(request,{"action","recipe","actions"});
             const auto candidate=anvil::editRecipe(request["recipe"],request["actions"]);

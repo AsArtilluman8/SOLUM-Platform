@@ -19,6 +19,16 @@ public final class CheckAnvilRecipeEditor {
         throw new AssertionError("Accepted " + action);
     }
     public static void main(String[] args) throws java.io.IOException {
+        if (args.length == 2 && args[0].equals("--parity")) {
+            Path dir = Path.of(args[1]);
+            var lines = Files.readAllLines(dir.resolve("scenario.jsonl"));
+            try (SolumAnvilRecipeEditor editor = new SolumAnvilRecipeEditor(utf8(lines.get(0)))) {
+                for (String action : lines.subList(1, lines.size())) apply(editor, action);
+                Files.write(dir.resolve("recipe.json"), editor.readRecipe());
+                Files.write(dir.resolve("result.json"), editor.evaluateMesh());
+            }
+            return;
+        }
         String base = "{\"schema\":\"solum.anvil.mesh_recipe\",\"version\":1,"
             + "\"base\":{\"primitive\":\"box\",\"size\":[1,1,1],\"center\":[0,0,0]},";
         String initial = base + "\"ops\":[],\"modifiers\":[]}";

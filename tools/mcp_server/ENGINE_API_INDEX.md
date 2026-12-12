@@ -22,6 +22,28 @@ faces by (placementId, entity id, face id). File ownership remains with the
 caller; review GLB is derived, not authoring data. This is not a live Android
 `engine.execute` adapter or proof of user UI. See [ANVIL_AUTHORING.md](ANVIL_AUTHORING.md).
 
+**Anvil mesh (host MCP, `dry_run:false`)**. `tools/list` publishes the same closed
+`solum.anvil.mesh_recipe` v1 schema for `model_set`, `anvil.mesh.eval` and
+`anvil.mesh.edit`. Bases: box, cylinder, grid. Ops (≤256): extrude, inset,
+bevel, loop_cut, subdivide, crease_by_angle, assign_group, weld. Modifiers
+(≤32, optional enabled): mirror, array, array_path, solidify, subdivide,
+boolean (requires Manifold when enabled), weld. Edit batches (≤64): add,
+remove, move, enable, undo, redo. History is local to the batch.
+
+- `anvil.mesh.compose {description}` → `recipe`, `mesh_result`, `qa`.
+  Grammar: `box [XxYxZ]` / `cylinder [radius x height]` / `panel [XxZ]`,
+  then optional `rounded` and `group N` (top, 0–63). Metres, Y up. Rounded
+  uses subdivision, so dimensions describe the base. QA checks closure,
+  Euler characteristic 2, positive volume and area, and UV count, not intersections.
+- `anvil.mesh.eval {recipe,with_mesh:true}` → `mesh_result.mesh` with flat
+  positions, normals, uv0 (UV pair per split vertex in metres, not an atlas),
+  triangle indices and one material group per triangle.
+- `anvil.mesh.surface {recipe,group,uv:{scale:[su,sv],offset:[du,dv]},material}`
+  → `triangles` rows `[triangleIndex,u0,v0,u1,v1,u2,v2]` in eval order,
+  UV = local UV × scale + offset, and `maps` as in `anvil.material.bake`.
+  `material` is the same v1 PBR recipe (masonry, brushed, weave, fibers, pores).
+  Empty group rejects. The binding is returned, not stored in the mesh recipe.
+
 The existing offline `anvil.character.shape / .inspect` uses the C++ character
 owner with one pinned MakeHuman body topology. v2 `anatomy` stores bounded
 static arm placement and regional figure controls (including optional local

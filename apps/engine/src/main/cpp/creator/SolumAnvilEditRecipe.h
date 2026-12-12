@@ -463,6 +463,7 @@ inline void writeRecipeResult(JsonWriter& w, const RecipeResult& r, bool withMes
         w.Key("mesh"); w.StartObject();
         w.Key("positions"); w.StartArray(); for (const auto& p : t.pos) for (double x : p) w.Double(x); w.EndArray();
         w.Key("normals"); w.StartArray(); for (const auto& p : t.nrm) for (double x : p) w.Double(x); w.EndArray();
+        w.Key("uv0"); w.StartArray(); for (const auto& p : t.uv) for (double x : p) w.Double(x); w.EndArray();
         w.Key("indices"); w.StartArray(); for (auto i : t.idx) w.Uint(i); w.EndArray();
         w.Key("groups"); w.StartArray(); for (auto g : t.group) w.Uint(g); w.EndArray();
         w.EndObject();

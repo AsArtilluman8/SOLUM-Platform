@@ -286,6 +286,7 @@ int main(int argc, char** argv) try {
     em::need(!files.empty(), "empty corpus");
 
     int failures = 0;
+    std::vector<std::string> failed;  // repeated right before the verdict so a log tail shows the cause
     std::vector<rapidjson::Document> seeds;
     std::vector<uv::Unwrap> shown;
     for (const auto& path : files) {
@@ -301,6 +302,7 @@ int main(int argc, char** argv) try {
             try { anvil::evalRecipe(recipe); } catch (const ContractError& e) { code = e.code; }
             const bool ok = code.size() >= suffix.size() && code.compare(code.size() - suffix.size(), suffix.size(), suffix) == 0;
             failures += !ok;
+            if (!ok) failed.push_back(name + ": expected reject *" + suffix + ", got " + code);
             std::printf("%s %-30s rejected code=%s\n", ok ? "PASS" : "FAIL", name.c_str(), code.c_str());
             continue;
         }
@@ -316,7 +318,10 @@ int main(int argc, char** argv) try {
             if (q.utilization < 0.30) why.push_back("atlas utilization < 0.30");
             std::printf("%s ", why.empty() ? "PASS" : "FAIL");
             print(name, u, q);
-            for (const auto& w : why) std::printf("     - %s\n", w.c_str());
+            for (const auto& w : why) {
+                std::printf("     - %s\n", w.c_str());
+                failed.push_back(name + ": " + w);
+            }
             failures += !why.empty();
             shown.push_back(u);
             rapidjson::Document seed;
@@ -324,6 +329,7 @@ int main(int argc, char** argv) try {
             seeds.push_back(std::move(seed));
         } catch (const std::exception& e) {
             ++failures;
+            failed.push_back(name + ": " + e.what());
             std::printf("FAIL %-30s %s\n", name.c_str(), e.what());
         }
     }
@@ -363,12 +369,17 @@ int main(int argc, char** argv) try {
             ++failures;
             const auto file = out / ("fuzz_fail_" + std::to_string(i) + ".json");
             std::ofstream(file) << R"({"expect": "unwrap", "recipe": )" << text << "}\n";
+            failed.push_back("fuzz #" + std::to_string(i) + ": " + problem + " " + text.substr(0, 300));
             std::printf("FAIL fuzz #%ld %s -> %s\n", i, problem.c_str(), file.string().c_str());
         }
     }
     std::printf("fuzz: ran=%ld accepted_unwrapped=%ld rejected_by_contract=%ld skipped_large=%ld\n",
                 ran, accepted, rejected, skipped);
-    if (ran && !accepted) { ++failures; std::printf("FAIL fuzz never reached the unwrap\n"); }
+    if (ran && !accepted) {
+        ++failures;
+        failed.push_back("fuzz never reached the unwrap");
+        std::printf("FAIL fuzz never reached the unwrap\n");
+    }
 
     const int S = 360;
     if (!shown.empty()) {
@@ -380,6 +391,7 @@ int main(int argc, char** argv) try {
         writePng(img, (out / "anvil_uv_corpus.png").string());
         std::printf("frame: %s (rows in corpus order)\n", (out / "anvil_uv_corpus.png").string().c_str());
     }
+    for (const auto& f : failed) std::printf("FAILED %s\n", f.c_str());
     if (failures) std::printf("FAIL (%d)\n", failures);
     else std::printf("PASS uv unwrap quality\n");
     return failures ? 1 : 0;

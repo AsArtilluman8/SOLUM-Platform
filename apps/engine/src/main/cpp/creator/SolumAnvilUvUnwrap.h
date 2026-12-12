@@ -53,10 +53,26 @@ inline Unwrap unwrap(const em::Mesh& m, const UnwrapOptions& o = {}) {
     sourceTriangles(m, idx, out.group);
     em::need(!idx.empty(), "UV_EMPTY");
     em::need(idx.size() / 3 <= MaxUvTriangles, "UV_BUDGET");
+    // xatlas silently ignores faces with area <= FLT_EPSILON in its own units, while the edit mesh accepts
+    // features down to MinFeature (0.1 mm, triangle area ~5e-9 m^2). Feed xatlas a centred copy scaled to a
+    // 1000-unit diagonal: the layout is scale-invariant, float precision is relative, and only truly
+    // collapsed triangles stay ignored.
+    em::Vec3 lo = m.verts[0], hi = m.verts[0];
+    for (const auto& p : m.verts)
+        for (int k = 0; k < 3; ++k) { lo[k] = std::min(lo[k], p[k]); hi[k] = std::max(hi[k], p[k]); }
+    const double diag = em::length(hi - lo);
+    em::need(std::isfinite(diag) && diag > 0, "UV_EMPTY");
+    const double scale = 1000.0 / diag;
+    const auto centre = (lo + hi) * 0.5;
+    double area = 0;  // scaled surface area
+    for (std::size_t t = 0; t < idx.size(); t += 3)
+        area += 0.5 * em::length(em::cross(m.verts[idx[t + 1]] - m.verts[idx[t]], m.verts[idx[t + 2]] - m.verts[idx[t]]));
+    area *= scale * scale;
+    em::need(std::isfinite(area) && area > 0, "UV_EMPTY");
     std::vector<float> positions;
     positions.reserve(m.verts.size() * 3);
     for (const auto& p : m.verts)
-        for (double x : p) positions.push_back(float(x));
+        for (int k = 0; k < 3; ++k) positions.push_back(float((p[k] - centre[k]) * scale));
 
     const std::unique_ptr<xatlas::Atlas, decltype(&xatlas::Destroy)> atlas(xatlas::Create(), &xatlas::Destroy);
     xatlas::MeshDecl decl{};
@@ -69,13 +85,17 @@ inline Unwrap unwrap(const em::Mesh& m, const UnwrapOptions& o = {}) {
     em::need(xatlas::AddMesh(atlas.get(), decl) == xatlas::AddMeshError::Success, "UV_ADD_MESH");
     xatlas::ChartOptions chart;
     xatlas::PackOptions pack;
-    pack.resolution = o.resolution;
+    // resolution 0 + explicit texel density = exactly one page, cropped to the packed charts. The density
+    // targets ~55% coverage of a resolution^2 page, so the page side lands near the requested resolution.
+    pack.resolution = 0;
+    pack.texelsPerUnit = float(o.resolution * std::sqrt(0.55 / area));
     pack.padding = o.padding;
     pack.bilinear = true;
     xatlas::Generate(atlas.get(), chart, pack);
 
     em::need(atlas->meshCount == 1 && atlas->meshes && atlas->atlasCount >= 1 && atlas->width && atlas->height,
              "UV_NO_ATLAS");
+    em::need(atlas->width <= 8192 && atlas->height <= 8192, "UV_BUDGET");
     const auto& mesh = atlas->meshes[0];
     em::need(mesh.indexCount == idx.size() && mesh.indexArray && mesh.vertexArray, "UV_INCOMPLETE");
     out.width = atlas->width;
@@ -144,13 +164,17 @@ inline Quality measure(const Unwrap& u) {
     std::vector<double> a3(q.triangles), aUv(q.triangles);
     std::vector<int> sign(q.triangles, 0);
     std::vector<char> bad(q.triangles, 0);
-    double total3 = 0, totalUv = 0;
+    double total3 = 0, totalUv = 0, surface = 0;
+    for (std::size_t t = 0; t < q.triangles; ++t) {
+        const auto i0 = u.idx[3 * t], i1 = u.idx[3 * t + 1], i2 = u.idx[3 * t + 2];
+        surface += 0.5 * em::length(em::cross(u.pos[i1] - u.pos[i0], u.pos[i2] - u.pos[i0]));
+    }
     for (std::size_t t = 0; t < q.triangles; ++t) {
         const auto i0 = u.idx[3 * t], i1 = u.idx[3 * t + 1], i2 = u.idx[3 * t + 2];
         if (u.chart[i0] == NoChart || u.chart[i1] == NoChart || u.chart[i2] == NoChart) {
-            // Ignored by xatlas: acceptable only for a truly zero-area triangle.
+            // Ignored by xatlas: acceptable only for an invisible sliver (same rule as the density metrics).
             bad[t] = 1;
-            if (em::length(em::cross(u.pos[i1] - u.pos[i0], u.pos[i2] - u.pos[i0])) > 1e-15) ++q.invalid;
+            if (0.5 * em::length(em::cross(u.pos[i1] - u.pos[i0], u.pos[i2] - u.pos[i0])) > 1e-9 * surface) ++q.invalid;
             continue;
         }
         bool ok = u.chart[i0] == u.chart[i1] && u.chart[i0] == u.chart[i2] &&

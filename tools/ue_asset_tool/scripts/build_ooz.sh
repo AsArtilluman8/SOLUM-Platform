@@ -8,7 +8,7 @@
 set -euo pipefail
 tool_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dest="${UEASSET_OOZ_SOURCE:-$tool_root/tools/ooz}"
-url="${OOZ_URL:-https://github.com/powzix/ooz/archive/HEAD.tar.gz}"
+url="${OOZ_URL:-https://codeload.github.com/powzix/ooz/tar.gz/05038060aa68f9187ae9923b2388ca8db40e58d1}"
 
 if [ ! -f "$dest/kraken.cpp" ]; then
   work="$(mktemp -d)"
@@ -18,14 +18,14 @@ if [ ! -f "$dest/kraken.cpp" ]; then
     curl -fsSL --retry 3 -o "$archive" "$url"
   fi
   mkdir -p "$work/src"
-  tar -xzf "$archive" -C "$work/src" --strip-components=1 --no-same-owner
+  tar -xzf "$archive" -C "$work/src" --strip-components=1 --no-same-owner --exclude=testdata
   if [ ! -f "$work/src/kraken.cpp" ]; then
     echo "OOZ_FETCH=FAIL reason=archive has no kraken.cpp" >&2
     exit 2
   fi
   mkdir -p "$(dirname "$dest")"
-  rm -rf "$dest"
-  mv "$work/src" "$dest"
+  mkdir -p "$dest"
+  cp -rn "$work/src/." "$dest/"
   sha256sum "$archive" | cut -d' ' -f1 > "$dest/SOURCE_ARCHIVE.sha256"
   echo "$url" > "$dest/SOURCE_URL"
 fi

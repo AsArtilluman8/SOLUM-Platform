@@ -29,7 +29,7 @@ class MediaTests(unittest.TestCase):
         from PIL import Image
         import io
         result,receipt=_normalize_texture_source_png(source,'TSF_BGRA8',5,1)
-        pixels=list(Image.open(io.BytesIO(result)).get_flattened_data())
+        pixels=list(Image.open(io.BytesIO(result)).getdata())
         self.assertEqual(pixels,[(240,16,8,64),(200,17,9,255)])
         self.assertEqual(receipt['transform'],'UE51_INTERNAL_PNG_BGRA8_RB_TO_RGBA')
         self.assertEqual(_normalize_texture_source_png(source,'TSF_RGBA16',5,1),(source,None))
@@ -49,7 +49,7 @@ class MediaTests(unittest.TestCase):
             +png_chunk(b'IDAT',zlib.compress(bytes([0,255,128,127,255,250,120,130,200])))
             +png_chunk(b'IEND',b''))
         result,receipt=_normalize_texture_source_png(source,'TSF_BGRA8',5,3)
-        pixels=list(Image.open(io.BytesIO(result)).get_flattened_data())
+        pixels=list(Image.open(io.BytesIO(result)).getdata())
         self.assertEqual(pixels,[(127,128,255,255),(130,120,250,200)])
         self.assertEqual(receipt['transform'],'UE53_INTERNAL_PNG_BGRA8_RB_TO_RGBA')
         self.assertIn('UE5.3',receipt['authority'])
@@ -83,7 +83,7 @@ class MediaTests(unittest.TestCase):
             source=(b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',struct.pack('>IIBBBBB',2,2,8,6,0,0,0))
                 +png_chunk(b'IDAT',zlib.compress(scan))+png_chunk(b'IEND',b''))
             result,_=_normalize_texture_source_png(source,'TSF_BGRA8',5,1)
-            self.assertEqual(list(Image.open(io.BytesIO(result)).get_flattened_data()),
+            self.assertEqual(list(Image.open(io.BytesIO(result)).getdata()),
                 [(240,16,8,64),(200,17,9,255),(128,48,32,80),(160,96,64,200)])
 
     def test_ue51_curve_atlas_sampling_uses_its_own_constructor_not_texture2d(self):

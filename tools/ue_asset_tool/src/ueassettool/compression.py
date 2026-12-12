@@ -198,11 +198,29 @@ def build_bundled_ooz(*, force: bool = False) -> Path:
     compiler = shutil.which("g++") or shutil.which("clang++")
     if not compiler:
         raise UnsupportedError("g++/clang++ is required to build the optional ooz backend")
-    command = ooz_build_command(compiler, source, OOZ_ADAPTER, target)
-    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
-    if result.returncode or not target.is_file():
-        failure.write_text(" ".join(command) + "\n\n" + result.stderr[-20000:], encoding="utf-8")
-        raise UnsupportedError(f"ooz build failed: {result.stderr.strip()[-2000:]}")
+    with tempfile.TemporaryDirectory(prefix="ooz-build-", dir=source) as build:
+        build_dir = Path(build)
+        units = source
+        if (source / "targetver.h").is_file():
+            # The pinned upstream Windows CLI and stdafx are not needed by the decoder.
+            units = build_dir
+            shutil.copyfile(OOZ_ADAPTER.with_name("ooz_posix.h"), units / "stdafx.h")
+            for name in ("kraken.cpp", "bitknit.cpp", "lzna.cpp"):
+                text = (source / name).read_text(encoding="utf-8")
+                if name == "kraken.cpp":
+                    marker = "// The decompressor will write outside of the target buffer."
+                    text, found, _ = text.partition(marker)
+                    if not found:
+                        raise UnsupportedError("unrecognized ooz source: missing CLI boundary")
+                (units / name).write_text(text, encoding="utf-8")
+        binary = build_dir / "ooz-helper"
+        command = ooz_build_command(compiler, units, OOZ_ADAPTER, binary)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        if result.returncode == 0 and binary.is_file():
+            binary.replace(target)
+        else:
+            failure.write_text(" ".join(command) + "\n\n" + result.stderr[-20000:], encoding="utf-8")
+            raise UnsupportedError(f"ooz build failed: {result.stderr.strip()[-2000:]}")
     failure.unlink(missing_ok=True)
     return target
 
@@ -365,7 +383,7 @@ def decompress_compressed_buffer(
         )
     data_start = offset + 64 + header.block_table_size
     output = bytearray()
-    helper = find_oodle_helper() if header.method == 3 else None
+    helper = None
     with Path(path).open("rb") as f:
         f.seek(data_start)
         remaining = header.total_raw_size
@@ -378,8 +396,13 @@ def decompress_compressed_buffer(
                 if len(compressed) != raw_size:
                     raise FormatError("uncompressed FCompressedBuffer block size mismatch")
                 block = compressed
+            elif header.method in (3, 4) and compressed_size == raw_size:
+                # UE stores a block verbatim when compression does not shrink it.
+                block = compressed
             elif header.method == 3:
-                block = _oodle_block(helper, compressed, raw_size)  # type: ignore[arg-type]
+                if helper is None:
+                    helper = find_oodle_helper()
+                block = _oodle_block(helper, compressed, raw_size)
             elif header.method == 4:
                 block = _lz4_block(compressed, raw_size)
             else:

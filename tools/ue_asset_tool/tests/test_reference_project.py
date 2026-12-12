@@ -55,6 +55,27 @@ def water_contract():
             "parameters": [{"name": "DepthScale", "class": "MaterialExpressionScalarParameter", "default_value": 250.0}]}
 
 
+class ProjectCacheTests(unittest.TestCase):
+    def test_texture_all_upgrades_inventory_only_cache(self):
+        from unittest.mock import patch
+        from ueassettool.reference_project import decode_project
+
+        with TemporaryDirectory() as td:
+            out = Path(td)
+            key = "FluidFlux/Demo/T_Color"
+            record = {"key": key, "size": 1, "family": "texture", "classes": ["Texture2D"],
+                      "path": str(out / "T_Color.uasset")}
+            with patch("ueassettool.reference_project.inventory", return_value={"assets": [record]}), \
+                    patch("ueassettool.reference_project.export_texture", return_value={"status": "VERIFIED"}) as export:
+                decode_project(out, out, textures="water", log=lambda _: None)
+                export.assert_not_called()
+                upgraded = decode_project(out, out, textures="all", log=lambda _: None)
+                cached = decode_project(out, out, textures="all", log=lambda _: None)
+                self.assertEqual(upgraded["decoded"], 1)
+                self.assertEqual(cached["reused"], 1)
+                export.assert_called_once()
+
+
 class MaterialFormulaTests(unittest.TestCase):
     def test_outputs_formulas_parameters_and_custom_code(self):
         result = material_formulas(water_contract())

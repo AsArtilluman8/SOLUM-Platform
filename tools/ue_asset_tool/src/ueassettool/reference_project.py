@@ -368,8 +368,13 @@ def decode_project(content_root: str | Path, out: str | Path, *, budget_seconds:
         if brief.is_file() and target.is_file():
             try:
                 previous = json.loads(brief.read_text(encoding="utf-8"))
+                cached_summary = previous.get("summary")
+                wants_pixels = record["family"] == "texture" and texture_selected(record["key"], textures)
+                reusable_summary = cached_summary is not None and not (
+                    wants_pixels and cached_summary.get("status") == "NOT_EXPORTED"
+                )
                 if previous.get("source", {}).get("size") == record["size"] and (
-                        "summary" in previous or ("error" in previous and not retry_errors)):
+                        reusable_summary or ("error" in previous and not retry_errors)):
                     skipped += 1
                     continue
             except (OSError, ValueError):

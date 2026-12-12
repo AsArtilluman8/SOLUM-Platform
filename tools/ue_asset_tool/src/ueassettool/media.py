@@ -543,7 +543,8 @@ def _normalize_texture_source_png(encoded: bytes, source_format: str,
     if len(encoded)<33:
         raise BoundsError('PNG_BGRA_SOURCE_PIXEL_BUDGET')
     width,height=struct.unpack_from('>II',encoded,16)
-    if width>4096 or height>4096 or width*height*4>32*1024*1024:
+    # Bounds 4-byte RGBA scanlines to 64 MiB plus filter bytes, including 4K source art.
+    if width > 4096 or height > 4096:
         raise BoundsError('PNG_BGRA_SOURCE_PIXEL_BUDGET')
     try:
         info = validate_png(encoded)

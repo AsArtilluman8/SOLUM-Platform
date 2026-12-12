@@ -20,6 +20,7 @@ If any check fails, the version entry in media.PNG_BGRA_SWAP_AUTHORITY is wrong.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import sys
@@ -53,6 +54,7 @@ def normal_map_verdict(decoded_means: list[float], stored_means: list[float]) ->
 
 def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from ueassettool.compression import decompress_compressed_buffer
     from ueassettool.media import export_media
     from ueassettool.package import UnrealPackage
 
@@ -76,12 +78,17 @@ def main(argv: list[str] | None = None) -> int:
             result = export_media(asset, out / f"{asset.stem}.png", kind="texture")
             transform = result.get("source_transform") or {}
             entry["transform"] = transform.get("transform")
-            decoded = Path(str(result["output"])).read_bytes()
+            decoded = Path(result["output"]["path"]).read_bytes()
             entry["decoded_means_rgba"] = [round(value, 1) for value in _means(decoded)]
-            stored = _restore_stored(decoded) if transform else None
             if not transform:
                 problems.append("decoder applied no BGRA transform")
             else:
+                bulk = result["bulk"]
+                _, stored = decompress_compressed_buffer(
+                    bulk["source_file"], bulk["compressed_buffer_offset"], max_output=32 * 1024 * 1024,
+                )
+                if hashlib.sha256(stored).hexdigest() != bulk["raw_sha256"]:
+                    raise ValueError("stored PNG digest does not match export receipt")
                 entry["stored_means_rgba"] = [round(value, 1) for value in _means(stored)]
                 problems += normal_map_verdict(entry["decoded_means_rgba"], entry["stored_means_rgba"])
         except Exception as exc:  # noqa: BLE001 - reported
@@ -93,16 +100,6 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"expect": args.expect, "results": report}, indent=1))
     print("PNG_BGRA_FIXTURE=" + ("FAIL" if failed else "PASS"))
     return 1 if failed else 0
-
-
-def _restore_stored(decoded_png: bytes) -> bytes:
-    """Re-swap R/B of the decoded PNG = the byte order UE stored internally."""
-    from PIL import Image
-    image = Image.open(io.BytesIO(decoded_png)).convert("RGBA")
-    red, green, blue, alpha = image.split()
-    buffer = io.BytesIO()
-    Image.merge("RGBA", (blue, green, red, alpha)).save(buffer, format="PNG")
-    return buffer.getvalue()
 
 
 if __name__ == "__main__":

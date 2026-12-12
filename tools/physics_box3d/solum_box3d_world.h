@@ -30,6 +30,7 @@ public:
                    float restitution, const float matrix[16], uint32_t& id, uint64_t& generation);
     bool destroy(uint32_t id, uint64_t generation);
     bool step(float dt);
+    std::vector<double> drainContactsPacked();
     uint64_t tick() const { return tick_; }
     bool readPose(uint32_t id, uint64_t generation, float out[16]) const;
     // [mass kg, friction, restitution] as stored by Box3D, never the requested values.
@@ -45,7 +46,6 @@ private:
     World() = default;
     std::unique_ptr<Impl> impl_;
     uint64_t tick_ = 0;
-    float lastStep_ = 1.0f / 60.0f;
 };
 
 // Rigid column-major matrix <-> position + quaternion (x,y,z,w). False on scale/shear/NaN.

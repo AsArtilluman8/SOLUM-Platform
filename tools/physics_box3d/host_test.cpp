@@ -41,7 +41,20 @@ int main() {
     std::printf("props mass=%.4f friction=%.3f restitution=%.3f\n", props[0], props[1], props[2]);
 
     // 1. Fall: free fall 5 m -> rest on ground at y = 0.5.
-    for (int i = 0; i < 180; ++i) world->step(kDt);
+    bool begin = false, stay = false, impact = false;
+    for (int i = 0; i < 180; ++i) {
+        world->step(kDt);
+        auto packet = world->drainContactsPacked();
+        if (packet.empty()) continue;
+        if (packet.size() != 13) { expect(false, "contact_stride"); continue; }
+        expect(packet[1] == world->tick() && packet[3] == groundGen && packet[5] == boxGen &&
+               ((packet[2] == ground && packet[4] == box) || (packet[4] == ground && packet[2] == box)) &&
+               std::fabs(packet[10]) > 0.9 && std::isfinite(packet[7]), "contact_fields");
+        begin |= packet[0] == 0;
+        stay |= begin && packet[0] == 1;
+        impact |= packet[12] > 0;
+    }
+    expect(begin && stay && impact && world->drainContactsPacked().empty(), "contact_lifecycle");
     float pose[16];
     expect(world->readPose(box, boxGen, pose), "pose_readback");
     std::printf("fall rest_y=%.4f tick=%llu\n", pose[13], (unsigned long long)world->tick());
@@ -89,6 +102,9 @@ int main() {
     world->readPose(kin, kinGen, pose);
     std::printf("kinematic y=%.4f\n", pose[13]);
     expect(std::fabs(pose[13] - 1.5f) < 0.01f, "kinematic_reaches_target_one_step");
+    world->step(kDt);
+    expect(world->readPose(kin, kinGen, pose) && std::fabs(pose[13] - 1.5f) < 0.01f,
+           "kinematic_stops_without_new_target");
     expect(!world->setKinematicTarget(box, boxGen, m), "kinematic_target_rejected_for_dynamic");
 
     // 5. Static transform at a safe boundary; rejected for non-static.
@@ -105,6 +121,17 @@ int main() {
     world->createBox(BodyKind::Dynamic, 0.5f, 0.5f, 0.5f, 10.0, 0.6f, 0, m, reused, reusedGen);
     expect(reused == box && reusedGen != boxGen && !world->readPose(box, boxGen, pose),
            "reused_slot_new_generation_aba_guard");
+
+    world->drainContactsPacked();
+    world->step(kDt);
+    auto ended = world->drainContactsPacked();
+    bool oldGeneration = false;
+    for (size_t i = 0; i + 13 <= ended.size(); i += 13) {
+        if (ended[i] != 2) continue;
+        oldGeneration |= (ended[i+2] == box && ended[i+3] == boxGen) ||
+                         (ended[i+4] == box && ended[i+5] == boxGen);
+    }
+    expect(oldGeneration, "end_preserves_destroyed_generation");
 
     // 7. Invalid inputs fail closed.
     float scaled[16];

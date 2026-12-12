@@ -134,3 +134,12 @@ B3_JNI(jdoubleArray, nativeRaycast)(JNIEnv* e, jclass, jlong handle, jfloatArray
     if (result) e->SetDoubleArrayRegion(result, 0, 10, out);
     return result;
 }
+
+B3_JNI(jdoubleArray, nativeDrainContactsPacked)(JNIEnv* e, jclass, jlong handle) {
+    World* w = from_handle(handle);
+    if (!w) return nullptr;
+    auto data = w->drainContactsPacked();
+    auto result = e->NewDoubleArray(data.size());
+    if (result && !data.empty()) e->SetDoubleArrayRegion(result, 0, data.size(), data.data());
+    return result;
+}

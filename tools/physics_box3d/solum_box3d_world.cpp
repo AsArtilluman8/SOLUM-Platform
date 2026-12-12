@@ -1,38 +1,8 @@
-// The only SOLUM file that calls the Box3D API. Box3D follows the Box2D v3 C API style
-// (ids by value, *Def structs with b3Default*Def()). Where the exact upstream spelling is not
-// certain, CMakeLists.txt compile-probes the real headers and writes solum_b3_config.h; this file
-// uses only confirmed spellings and stops with #error naming the missing piece otherwise.
 #include "solum_box3d_world.h"
-
-#include "solum_b3_config.h"
-
+#include <box3d/box3d.h>
+#include <array>
 #include <cmath>
-#include <cstring>
-
-#if !SOLUM_B3_CORE
-#error "Box3D core API differs (world/body/shape calls in SOLUM_B3_CORE probe)"
-#endif
-#if !(SOLUM_B3_QUAT_XYZW || SOLUM_B3_QUAT_VS)
-#error "Box3D b3Quat layout unknown (neither x,y,z,w nor v,s)"
-#endif
-#if !(SOLUM_B3_BODYDEF_ROTATION || SOLUM_B3_BODYDEF_ORIENTATION)
-#error "Box3D b3BodyDef has neither .rotation nor .orientation"
-#endif
-#if !(SOLUM_B3_MATERIAL_BASE || SOLUM_B3_MATERIAL_NESTED || SOLUM_B3_MATERIAL_FLAT)
-#error "Box3D b3ShapeDef friction/restitution field unknown"
-#endif
-#if !(SOLUM_B3_BOX_MAKEBOX_F || SOLUM_B3_BOX_MAKEBOX_V || SOLUM_B3_BOX_BOXHULL_F || SOLUM_B3_BOX_BOXHULL_V)
-#error "Box3D box shape API unknown (b3MakeBox/b3MakeBoxHull + b3CreateHullShape)"
-#endif
-#if !(SOLUM_B3_GET_ROTATION || SOLUM_B3_GET_TRANSFORM)
-#error "Box3D body rotation getter unknown (b3Body_GetRotation / b3Body_GetTransform)"
-#endif
-#if !(SOLUM_B3_SET_TRANSFORM_PQ || SOLUM_B3_SET_TRANSFORM_XF)
-#error "Box3D b3Body_SetTransform signature unknown"
-#endif
-#if !SOLUM_B3_RAY_CLOSEST
-#error "Box3D b3World_CastRayClosest / b3RayResult differ"
-#endif
+#include <map>
 
 namespace solum::box3d {
 namespace {
@@ -51,19 +21,11 @@ void fromB3(b3Vec3 v, float out[3]) { out[0] = v.x; out[1] = v.y; out[2] = v.z; 
 
 b3Quat toB3Quat(const float q[4]) {
     b3Quat r{};
-#if SOLUM_B3_QUAT_XYZW
-    r.x = q[0]; r.y = q[1]; r.z = q[2]; r.w = q[3];
-#else
     r.v.x = q[0]; r.v.y = q[1]; r.v.z = q[2]; r.s = q[3];
-#endif
     return r;
 }
 void fromB3Quat(b3Quat q, float out[4]) {
-#if SOLUM_B3_QUAT_XYZW
-    out[0] = q.x; out[1] = q.y; out[2] = q.z; out[3] = q.w;
-#else
     out[0] = q.v.x; out[1] = q.v.y; out[2] = q.v.z; out[3] = q.s;
-#endif
 }
 
 b3BodyType toB3Type(BodyKind kind) {
@@ -76,65 +38,28 @@ b3BodyType toB3Type(BodyKind kind) {
 
 void setBodyDefPose(b3BodyDef& def, const float pos[3], const float quat[4]) {
     def.position = toB3(pos);
-#if SOLUM_B3_BODYDEF_ROTATION
     def.rotation = toB3Quat(quat);
-#else
-    def.orientation = toB3Quat(quat);
-#endif
 }
 
 void bodyPose(b3BodyId body, float p[3], float q[4]) {
-#if SOLUM_B3_GET_ROTATION
     fromB3(b3Body_GetPosition(body), p);
     fromB3Quat(b3Body_GetRotation(body), q);
-#else
-    b3Transform t = b3Body_GetTransform(body);
-    fromB3(t.p, p);
-    fromB3Quat(t.q, q);
-#endif
 }
 
 void setBodyPose(b3BodyId body, const float p[3], const float q[4]) {
-#if SOLUM_B3_SET_TRANSFORM_PQ
     b3Body_SetTransform(body, toB3(p), toB3Quat(q));
-#else
-    b3Transform t{};
-    t.p = toB3(p);
-    t.q = toB3Quat(q);
-    b3Body_SetTransform(body, t);
-#endif
 }
 
 bool createBoxShape(b3BodyId body, float hx, float hy, float hz, float density, float friction,
                     float restitution) {
     b3ShapeDef def = b3DefaultShapeDef();
     def.density = density;
-#if SOLUM_B3_MATERIAL_BASE
+    def.enableContactEvents = true;
     // Box3D: one base surface material per shape (per-triangle materials are for meshes).
     def.baseMaterial.friction = friction;
     def.baseMaterial.restitution = restitution;
-#elif SOLUM_B3_MATERIAL_NESTED
-    def.material.friction = friction;
-    def.material.restitution = restitution;
-#else
-    def.friction = friction;
-    def.restitution = restitution;
-#endif
-#if SOLUM_B3_BOX_MAKEBOX_F
-    b3Hull box = b3MakeBox(hx, hy, hz);
-    b3ShapeId shape = b3CreateHullShape(body, &def, &box);
-#elif SOLUM_B3_BOX_MAKEBOX_V
-    const float h[3] = {hx, hy, hz};
-    b3Hull box = b3MakeBox(toB3(h));
-    b3ShapeId shape = b3CreateHullShape(body, &def, &box);
-#elif SOLUM_B3_BOX_BOXHULL_F
     b3BoxHull box = b3MakeBoxHull(hx, hy, hz);
     b3ShapeId shape = b3CreateHullShape(body, &def, &box.base);
-#else
-    const float h[3] = {hx, hy, hz};
-    b3BoxHull box = b3MakeBoxHull(toB3(h));
-    b3ShapeId shape = b3CreateHullShape(body, &def, &box.base);
-#endif
     return b3Shape_IsValid(shape);
 }
 
@@ -152,17 +77,12 @@ struct Slot {
     uint64_t generation = 0;
     BodyKind kind = BodyKind::Static;
     bool live = false;
+    bool pending = false;
+    b3WorldTransform target{};
 };
 
 bool finite3(const float v[3]) {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
-}
-
-void quatMul(const float a[4], const float b[4], float out[4]) {
-    out[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
-    out[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
-    out[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
-    out[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
 }
 
 }  // namespace
@@ -171,6 +91,56 @@ struct World::Impl {
     b3WorldId world{};
     bool valid = false;
     std::vector<Slot> slots;  // id = index + 1; generation bumps on reuse (ABA guard)
+
+    struct Contact {
+        b3ContactId id;
+        std::array<double, 13> packet{};
+    };
+    std::map<std::pair<int32_t, uint32_t>, Contact> active;
+    std::vector<double> packets;
+
+    void collect(uint64_t tick) {
+        const auto events = b3World_GetContactEvents(world);
+        for (int i = 0; i < events.endCount; ++i) {
+            auto id = events.endEvents[i].contactId;
+            auto it = active.find({id.index1, id.generation});
+            if (it == active.end()) continue;
+            // End events can outlive either shape. Keep the last identities and geometry.
+            auto& p = it->second.packet;
+            p[0] = 2; p[1] = double(tick); p[12] = 0;
+            packets.insert(packets.end(), p.begin(), p.end());
+            active.erase(it);
+        }
+        for (int i = 0; i < events.beginCount; ++i) {
+            auto id = events.beginEvents[i].contactId;
+            active[{id.index1, id.generation}] = Contact{id};
+        }
+        for (auto& entry : active) {
+            auto& c = entry.second;
+            if (!b3Contact_IsValid(c.id)) continue;
+            const auto data = b3Contact_GetData(c.id);
+            if (!data.manifoldCount) continue;
+            const auto& m = data.manifolds[0]; // one manifold per box pair
+            if (!m.pointCount) continue;
+            auto a = b3Shape_GetBody(data.shapeIdA), b = b3Shape_GetBody(data.shapeIdB);
+            auto ia = reinterpret_cast<uintptr_t>(b3Body_GetUserData(a));
+            auto ib = reinterpret_cast<uintptr_t>(b3Body_GetUserData(b));
+            auto point = b3Body_GetPosition(a); // centered boxes: origin == COM
+            double impulse = 0;
+            for (int i = 0; i < m.pointCount; ++i) {
+                auto r = m.points[i].anchorA;
+                point.x += r.x / m.pointCount;
+                point.y += r.y / m.pointCount;
+                point.z += r.z / m.pointCount;
+                impulse += m.points[i].totalNormalImpulse;
+            }
+            auto& p = c.packet;
+            p = {p[1] ? 1.0 : 0.0, double(tick), double(ia), double(slots[ia-1].generation),
+                 double(ib), double(slots[ib-1].generation), point.x, point.y, point.z,
+                 m.normal.x, m.normal.y, m.normal.z, impulse};
+            packets.insert(packets.end(), p.begin(), p.end());
+        }
+    }
 
     Slot* find(uint32_t id, uint64_t generation) {
         if (id == 0 || id > slots.size()) return nullptr;
@@ -193,6 +163,7 @@ bool rigidToPose(const float m[16], float pos[3], float q[4]) {
     // Column-major: R(row r, col c) = m[c*4 + r].
     const float r00 = m[0], r10 = m[1], r20 = m[2], r01 = m[4], r11 = m[5], r21 = m[6];
     const float r02 = m[8], r12 = m[9], r22 = m[10];
+    if (r00*(r11*r22-r12*r21) - r01*(r10*r22-r12*r20) + r02*(r10*r21-r11*r20) < 0) return false;
     const float trace = r00 + r11 + r22;
     if (trace > 0) {
         float s = std::sqrt(trace + 1.0f) * 2;
@@ -273,6 +244,7 @@ bool World::createBox(BodyKind kind, float hx, float hy, float hz, double massKg
         b3DestroyBody(body);
         return false;
     }
+    slot.pending = false;
     slot.body = body;
     slot.kind = kind;
     slot.live = true;
@@ -293,9 +265,15 @@ bool World::destroy(uint32_t id, uint64_t generation) {
 
 bool World::step(float dt) {
     if (!ready() || !std::isfinite(dt) || dt <= 0 || dt > 0.1f) return false;
+    for (auto& s : impl_->slots) if (s.live && s.pending)
+        b3Body_SetTargetTransform(s.body, s.target, dt, true);
     b3World_Step(impl_->world, dt, kSubSteps);
-    lastStep_ = dt;
-    ++tick_;
+    impl_->collect(++tick_);
+    for (auto& s : impl_->slots) if (s.live && s.pending) {
+        b3Body_SetLinearVelocity(s.body, b3Vec3{});
+        b3Body_SetAngularVelocity(s.body, b3Vec3{});
+        s.pending = false;
+    }
     return true;
 }
 
@@ -327,25 +305,16 @@ bool World::setKinematicTarget(uint32_t id, uint64_t generation, const float mat
     Slot* s = impl_->find(id, generation);
     float target[3], qt[4];
     if (!s || s->kind != BodyKind::Kinematic || !rigidToPose(matrix, target, qt)) return false;
-    // Same semantics as Jolt MoveKinematic: velocities that reach the target in one fixed step.
-    float p[3], q[4];
-    bodyPose(s->body, p, q);
-    const float inv = 1.0f / lastStep_;
-    float v[3] = {(target[0] - p[0]) * inv, (target[1] - p[1]) * inv, (target[2] - p[2]) * inv};
-    const float qc[4] = {-q[0], -q[1], -q[2], q[3]};
-    float dq[4];
-    quatMul(qt, qc, dq);
-    if (dq[3] < 0) for (float& c : dq) c = -c;
-    float w[3] = {0, 0, 0};
-    const float sinHalf = std::sqrt(dq[0] * dq[0] + dq[1] * dq[1] + dq[2] * dq[2]);
-    if (sinHalf > 1e-6f) {
-        const float angle = 2.0f * std::atan2(sinHalf, dq[3]);
-        for (int i = 0; i < 3; ++i) w[i] = dq[i] / sinHalf * angle * inv;
-    }
-    if (!finite3(v) || !finite3(w)) return false;
-    b3Body_SetLinearVelocity(s->body, toB3(v));
-    b3Body_SetAngularVelocity(s->body, toB3(w));
+    s->target.p = toB3(target);
+    s->target.q = toB3Quat(qt);
+    s->pending = true;
     return true;
+}
+
+std::vector<double> World::drainContactsPacked() {
+    std::vector<double> result;
+    result.swap(impl_->packets);
+    return result;
 }
 
 bool World::setStaticTransform(uint32_t id, uint64_t generation, const float matrix[16]) {

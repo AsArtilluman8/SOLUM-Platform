@@ -53,7 +53,7 @@ inline void fields(const Json& object, std::initializer_list<const char*> names)
     }
     require(found.size() == allowed.size(), "FIELD_MISSING");
 }
-inline rapidjson::Document parse(const std::string& raw, std::size_t budget = 65536) {
+inline rapidjson::Document parse(const std::string& raw, std::size_t budget = 65536, unsigned maxDepth = 16) {
     require(!raw.empty() && raw.size() <= budget, "DOCUMENT_BYTE_BUDGET");
     require(raw.find('\0') == std::string::npos, "JSON_SYNTAX_OR_ENCODING");
     // Bound depth before DOM allocation/destruction, including malformed nested input.
@@ -65,14 +65,14 @@ inline rapidjson::Document parse(const std::string& raw, std::size_t budget = 65
             else if (ch == '\\') escaped = true;
             else if (ch == '"') quoted = false;
         } else if (ch == '"') quoted = true;
-        else if (ch == '{' || ch == '[') require(++depth <= 16, "DOCUMENT_DEPTH_BUDGET");
+        else if (ch == '{' || ch == '[') require(++depth <= maxDepth, "DOCUMENT_DEPTH_BUDGET");
         else if (ch == '}' || ch == ']') {
             require(depth != 0, "JSON_SYNTAX");
             --depth;
         }
     }
     rapidjson::Document document;
-    document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag>(
+    document.Parse<rapidjson::kParseValidateEncodingFlag | rapidjson::kParseIterativeFlag | rapidjson::kParseFullPrecisionFlag>(
         raw.data(), raw.size());
     require(!document.HasParseError(), "JSON_SYNTAX_OR_ENCODING");
     require(document.IsObject(), "OBJECT_REQUIRED");

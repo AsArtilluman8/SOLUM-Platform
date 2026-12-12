@@ -2,13 +2,15 @@
 // (SolumFluxterWaterBody.h), exact Fresnel, refraction to the bed with pure-water absorption, in-water scattering,
 // sun glitter from the unresolved-slope roughness, reflected hills, rain ripples, wet shore band, rain haze.
 // usage: render_fluxter_lake <pkg> <out> <scenario> <preset> <hhmm> <W> <H> <yawDeg> <pitchDeg>
-//   env T (s), SEQ (frames at 30 fps), FETCH (m), CAMH (m above water)
+//   env T (s), SEQ (frames at 30 fps), FETCH (m), CAMH (m above water), LIQUID (entry id), LIQUID_DOCUMENT (optional saved variants JSON)
 #include "frame_common.h"
 #include "orrery_frame_sky.h"
 #include "../../../apps/engine/src/main/cpp/orrery/SolumOrreryPrecipitation.h"
 #include "../../../apps/engine/src/main/cpp/orrery/SolumOrreryExposure.h"
 #include "../../../apps/engine/src/main/cpp/orrery/SolumOrreryBloom.h"
 #include "../../../apps/engine/src/main/cpp/matter/SolumFluxterWaterBody.h"
+#include "../../../apps/engine/src/main/cpp/matter/SolumFluxterVariants.h"
+#include <fstream>
 #include <thread>
 
 namespace pr = solum::orrery::precip;
@@ -108,8 +110,22 @@ int main(int argc, char** argv) {
     fx::WaterBodySettings ws;
     ws.windMs = windMs; ws.windDirX = std::sin(wdir); ws.windDirZ = -std::cos(wdir);
     ws.fetchM = std::getenv("FETCH") ? std::stof(std::getenv("FETCH")) : 600.0f;
-    const fx::LiquidProfile* liquid = fx::findLiquid(std::getenv("LIQUID") ? std::getenv("LIQUID") : "lake_water");
-    if (!liquid) { std::fprintf(stderr, "unknown LIQUID\n"); return 2; }
+    const char* liquidId = std::getenv("LIQUID");
+    if (!liquidId) liquidId = "lake_water";
+    fx::LiquidProfile authored{};
+    const fx::LiquidProfile* liquid;
+    if (const char* path = std::getenv("LIQUID_DOCUMENT")) {
+        try {
+            std::ifstream input(path, std::ios::binary);
+            authored = fx::resolveLiquid(fx::authoring::Document::load(input), liquidId, liquidId);
+            liquid = &authored;
+        } catch (const solum::creator::ContractError& e) {
+            std::fprintf(stderr, "%s\n", e.code.c_str()); return 2;
+        }
+    } else {
+        liquid = fx::findLiquid(liquidId);
+        if (!liquid) { std::fprintf(stderr, "unknown LIQUID\n"); return 2; }
+    }
     ws.liquid = liquid;
     for (int c = 0; c < 3; ++c) { ws.absorption[c] = liquid->absorption[c]; ws.particleAbsorption[c] = 0.0f; ws.scattering[c] = liquid->scattering[c]; }
     fx::WaterBody water; water.build(ws);

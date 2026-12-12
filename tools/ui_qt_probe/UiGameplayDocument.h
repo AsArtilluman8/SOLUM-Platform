@@ -8,6 +8,7 @@
 #undef signals
 #undef emit
 #include "../../apps/engine/src/main/cpp/creator/SolumGameplayDocument.h"
+#include "../../apps/engine/src/main/cpp/creator/SolumAuthoringHistory.h"
 #include "../../apps/engine/src/main/cpp/creator/SolumCreatorEngineBindings.h"
 #pragma pop_macro("emit")
 #pragma pop_macro("signals")
@@ -190,7 +191,7 @@ public:
         if(m_previewActive){m_reason="GAME_UI_PREVIEW_ACTIVE";emit changed();return false;}
         UiGameplayDocument replacement(m_path,nullptr,m_savedAuthoringPath,m_savedLayoutPath);
         if(!replacement.ready()){m_reason=replacement.reason();m_message=replacement.message();emit changed();return false;}
-        m_program=std::move(replacement.m_program);m_draft={};m_editing=false;m_function=0;m_undo.clear();m_redo.clear();
+        m_program=std::move(replacement.m_program);m_draft={};m_editing=false;m_function=0;m_history.clear();
         m_previewRuntime.reset();m_previewProgram.clear();
         m_positions=std::move(replacement.m_positions);m_programPositions=m_positions;
         m_captions=std::move(replacement.m_captions);m_draftCaptions.clear();
@@ -286,7 +287,7 @@ public:
             {"functionInputs",[&]{QVariantList list;for(auto t:f.inputs)list.push_back(typeName(t));return list;}()},
             {"functionOutput",f.output?typeName(*f.output):QString()},
             {"labels",labels},{"functions",functions},{"events",events},{"structureFunctions",structureFunctions},{"variables",variables},{"dirty",m_currentFingerprint!=m_savedFingerprint},{"nodes",nodes},{"links",links},{"catalogue",catalogue},
-            {"state",QVariantMap{{"revision",m_revision},{"undo_depth",int(m_undo.size())},{"redo_depth",int(m_redo.size())}}},
+            {"state",QVariantMap{{"revision",m_revision},{"undo_depth",int(m_history.undoDepth())},{"redo_depth",int(m_history.redoDepth())}}},
             {"draft",QVariantMap{{"active",m_editing},{"revision",m_revision}}},{"units",QVariantList{"unitless"}}};
     }
     Q_INVOKABLE bool action(QString name){return guarded([&]{
@@ -294,7 +295,14 @@ public:
         if(name=="draft.begin"){if(!m_editing){m_draft=m_program;m_draftCaptions=m_captions;m_editing=true;}}
         else if(name=="draft.cancel"){m_editing=false;m_positions=m_programPositions;m_function=std::min(m_function,m_program.graphs[0].functions.size()-1);}
         else if(name=="draft.apply"){check(m_editing,"GAME_UI_NO_DRAFT");auto raw=ui_game::Document::encode(m_draft,ui_game::enginePureBindings());check(raw.size()<=131072,"GAME_UI_DOCUMENT_BUDGET");m_program=m_draft;m_captions=m_draftCaptions;m_programPositions=m_positions;m_editing=false;}
-        else if(name=="undo"||name=="redo"){auto& from=name=="undo"?m_undo:m_redo;auto& to=name=="undo"?m_redo:m_undo;check(!from.empty(),"GAME_UI_HISTORY_EMPTY");push(to,current());m_draft=from.back().program;m_draftCaptions=from.back().captions;m_function=from.back().function;m_positions=from.back().positions;from.pop_back();m_editing=true;m_function=std::min(m_function,m_draft.graphs[0].functions.size()-1);}
+        else if(name=="undo"||name=="redo"){
+            const bool redo=name=="redo";
+            check(redo?m_history.redoDepth()>0:m_history.undoDepth()>0,"GAME_UI_HISTORY_EMPTY");
+            auto next=m_history.restore(redo,{current(),m_editing?m_draftCaptions:m_captions,m_function,m_positions});
+            m_draft=std::move(next.program);m_draftCaptions=std::move(next.captions);
+            m_function=next.function;m_positions=std::move(next.positions);m_editing=true;
+            m_function=std::min(m_function,m_draft.graphs[0].functions.size()-1);
+        }
         else if(name=="save"){
             check(!m_projectManaged&&(m_savedAuthoringPath.isEmpty()||m_savedAuthoringPath==m_path+".authoring.json"),"GAME_UI_PROJECT_SAVE_REQUIRED");
             const auto prepared=prepareDocument(true);
@@ -717,13 +725,12 @@ private:
     const ui_game::Program& current()const{return m_editing?m_draft:m_program;}
     ui_game::Function& draftFunction(){check(m_editing,"GAME_UI_NO_DRAFT");return m_draft.graphs.at(0).functions.at(m_function);}
     struct EditorState {ui_game::Program program;QVariantMap captions;std::size_t function;QVariantMap positions;};
-    void push(std::vector<EditorState>& history,const ui_game::Program& p){if(history.size()>=16)history.erase(history.begin());history.push_back({p,m_editing?m_draftCaptions:m_captions,m_function,m_positions});}
     template<class F>bool edit(F body){return guarded([&]{
         check(!m_previewActive,"GAME_UI_PREVIEW_ACTIVE");
         const EditorState before{current(),m_editing?m_draftCaptions:m_captions,m_function,m_positions};const auto positions=m_positions;const bool wasEditing=m_editing;
         if(!m_editing){m_draft=m_program;m_draftCaptions=m_captions;m_editing=true;}
         try{body();ensureIdentities(m_draft);ensurePositions(m_draft);check(ui_game::Document::encodeAuthoring(m_draft).size()<=131072,"GAME_UI_DOCUMENT_BUDGET");}catch(...){m_draft=before.program;m_draftCaptions=before.captions;m_function=before.function;m_positions=positions;m_editing=wasEditing;throw;}
-        if(m_undo.size()>=16)m_undo.erase(m_undo.begin());m_undo.push_back(before);m_redo.clear();
+        m_history.record(before);
     });}
     void fail(const std::exception& e){auto contract=dynamic_cast<const solum::creator::ContractError*>(&e);m_reason=contract?QString::fromStdString(contract->code):"GAME_UI_DOCUMENT_FAILURE";
         const QMap<QString,QString> explanations{{"GAME_UI_PIN_TYPE","Эти пины имеют несовместимые типы"},
@@ -750,5 +757,5 @@ private:
     QString m_savedAuthoringPath,m_savedLayoutPath,m_ownerNonce=QUuid::createUuid().toString(QUuid::WithoutBraces);
     quint64 m_preparedSerial=0,m_acknowledgedSerial=0;
     bool m_ready=true,m_editing=false;int m_revision=0;std::size_t m_function=0;
-    ui_game::Program m_program,m_draft;std::vector<EditorState> m_undo,m_redo;QVariantMap m_positions,m_programPositions,m_captions,m_draftCaptions;
+    ui_game::Program m_program,m_draft;solum::creator::AuthoringHistory<EditorState> m_history;QVariantMap m_positions,m_programPositions,m_captions,m_draftCaptions;
 };

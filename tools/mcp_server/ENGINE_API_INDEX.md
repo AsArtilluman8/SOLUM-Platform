@@ -53,6 +53,16 @@ remove, move, enable, undo, redo. History is local to the batch.
   fill_holes; box/cylinder only), `rounded` and `group N` (top, 0–63). Metres, Y up. Rounded
   uses subdivision, so dimensions describe the base. QA checks closure,
   Euler characteristic 2, positive volume and area, and UV count, not intersections.
+- `anvil.model.build {model:{kind,params?},with_mesh?}` → model by recipe in one
+  call: `restaurant_table` (width, depth, height, top, leg) or `restaurant_chair`
+  (seat, seat_height, back, thickness, leg), metres, floor at y=0. Returns the
+  ordinary editable `recipe` (loop cuts, bevel, extrude, group 1 = top/seat,
+  crease, subdivide), `mesh_result`, `qa`, `triangles`, `timing{eval_ms,process_ms}`.
+  Out-of-range or unknown params reject (`ANVIL_MODEL_PARAM_*`), never clamp.
+- `anvil.mesh.qa {recipe}` → the same QA gate as compose on any recipe, with
+  stats, `triangles` and `timing`; failure is `ANVIL_QA_<CHECK>`.
+  Agent example: `tools/creator_core/check_anvil_agent_furniture.py` (build,
+  edit+undo/redo, QA, UV, headless frames, `measure.json`).
 - `anvil.mesh.eval {recipe,with_mesh:true}` → `mesh_result.mesh` with flat
   positions, normals, uv0 (UV pair per split vertex in metres, not an atlas),
   triangle indices and one material group per triangle.

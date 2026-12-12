@@ -18,7 +18,7 @@
 #if !(SOLUM_B3_BODYDEF_ROTATION || SOLUM_B3_BODYDEF_ORIENTATION)
 #error "Box3D b3BodyDef has neither .rotation nor .orientation"
 #endif
-#if !(SOLUM_B3_MATERIAL_NESTED || SOLUM_B3_MATERIAL_FLAT)
+#if !(SOLUM_B3_MATERIAL_BASE || SOLUM_B3_MATERIAL_NESTED || SOLUM_B3_MATERIAL_FLAT)
 #error "Box3D b3ShapeDef friction/restitution field unknown"
 #endif
 #if !(SOLUM_B3_BOX_MAKEBOX_F || SOLUM_B3_BOX_MAKEBOX_V || SOLUM_B3_BOX_BOXHULL_F || SOLUM_B3_BOX_BOXHULL_V)
@@ -109,7 +109,11 @@ bool createBoxShape(b3BodyId body, float hx, float hy, float hz, float density, 
                     float restitution) {
     b3ShapeDef def = b3DefaultShapeDef();
     def.density = density;
-#if SOLUM_B3_MATERIAL_NESTED
+#if SOLUM_B3_MATERIAL_BASE
+    // Box3D: one base surface material per shape (per-triangle materials are for meshes).
+    def.baseMaterial.friction = friction;
+    def.baseMaterial.restitution = restitution;
+#elif SOLUM_B3_MATERIAL_NESTED
     def.material.friction = friction;
     def.material.restitution = restitution;
 #else

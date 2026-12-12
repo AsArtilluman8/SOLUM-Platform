@@ -25,14 +25,21 @@ caller; review GLB is derived, not authoring data. This is not a live Android
 **Anvil mesh (host MCP, `dry_run:false`)**. `tools/list` publishes the same closed
 `solum.anvil.mesh_recipe` v1 schema for `model_set`, `anvil.mesh.eval` and
 `anvil.mesh.edit`. Bases: box, cylinder, grid. Ops (≤256): extrude, inset,
-bevel, loop_cut, subdivide, crease_by_angle, assign_group, weld. Modifiers
+bevel, loop_cut, subdivide, crease_by_angle, assign_group, weld, bisect
+(`{normal,offset,keep:both|positive|negative}`), delete_faces (`{faces}`),
+fill_holes (`{}`, one n-gon cap per open border loop). Owner:
+`creator/SolumAnvilEditMesh.h` `bisect`/`deleteFaces`/`fillHoles`; recipe example
+`tools/creator_core/examples/cut_cap.json`; test
+`tools/creator_core/check_anvil_mesh_cut.py`; JSON examples and error codes in
+[ANVIL_AUTHORING.md](ANVIL_AUTHORING.md#p4--прямое-редактирование-сетки-anvilmesheval-2026-12-04). Modifiers
 (≤32, optional enabled): mirror, array, array_path, solidify, subdivide,
 boolean (requires Manifold when enabled), weld. Edit batches (≤64): add,
 remove, move, enable, undo, redo. History is local to the batch.
 
 - `anvil.mesh.compose {description}` → `recipe`, `mesh_result`, `qa`.
   Grammar: `box [XxYxZ]` / `cylinder [radius x height]` / `panel [XxZ]`,
-  then optional `rounded` and `group N` (top, 0–63). Metres, Y up. Rounded
+  then optional `cut H` (keep below H m above the bottom, capped by bisect +
+  fill_holes; box/cylinder only), `rounded` and `group N` (top, 0–63). Metres, Y up. Rounded
   uses subdivision, so dimensions describe the base. QA checks closure,
   Euler characteristic 2, positive volume and area, and UV count, not intersections.
 - `anvil.mesh.eval {recipe,with_mesh:true}` → `mesh_result.mesh` with flat

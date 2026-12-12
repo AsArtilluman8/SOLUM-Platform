@@ -116,11 +116,12 @@ def compose(description):
     match = re.fullmatch(
         r'(box|куб|коробка|cylinder|цилиндр|panel|панель)'
         r'(?: ([0-9]+(?:\.[0-9]+)?(?: *x *[0-9]+(?:\.[0-9]+)?){1,2}))?'
+        r'(?: (?:cut|срез) ([0-9]+(?:\.[0-9]+)?))?'
         r'( rounded| скруглить)?(?: (?:group|группа) ([0-9]{1,2}))?',
         ' '.join(description.lower().replace('×', 'x').replace('х', 'x').split()))
     if not match:
         raise ValueError('ANVIL_BRIEF_INVALID')
-    shape, dims, rounded, group = match.groups()
+    shape, dims, cut, rounded, group = match.groups()
     cylinder = shape in ('cylinder', 'цилиндр')
     panel = shape in ('panel', 'панель')
     size = [float(v) for v in dims.split('x')] if dims else ([0.5, 1] if cylinder else [1, 1] if panel else [1]*3)
@@ -134,6 +135,14 @@ def compose(description):
         stack.append(dict(kind='solidify', thickness=min(size)*0.01))
     else:
         base = dict(primitive='box', size=size, center=[0, 0, 0])
+    if cut:
+        # `cut H`: keep the part below H metres above the model bottom and cap it (native bisect + fill_holes),
+        # so the cap is the new top face that `group N` then selects.
+        bottom, height = (0.0, size[1]) if cylinder else (-size[1] / 2, size[1])
+        if panel or not 0.001 <= float(cut) <= height - 0.001:
+            raise ValueError('ANVIL_BRIEF_CUT')
+        ops += [dict(op='bisect', normal=[0, 1, 0], offset=bottom + float(cut), keep='negative'),
+                dict(op='fill_holes')]
     if group:
         if int(group) > 63:
             raise ValueError('ANVIL_BRIEF_GROUP')

@@ -1,0 +1,50 @@
+name: Anvil golden and performance
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Accepted engine revision to compare against
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  anvil:
+    # Private reference mounts are available only on the dedicated trusted runner.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: [self-hosted, linux, x64, solum-reference]
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.baseline || github.event.before }}
+          path: .anvil-baseline
+          persist-credentials: false
+      - name: Build candidate and compare with accepted revision
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          bash tools/host_frames/build_anvil.sh --deps
+          bash tools/host_frames/build_anvil.sh _work/anvil-bench
+          if test "$EVENT" = push && ! test -f .anvil-baseline/tools/host_frames/anvil_native.cpp; then
+            echo '::notice::Initial Anvil gate rollout; prior revision has no timing probes.'
+            /usr/bin/python3 -B tools/host_frames/anvil.py --self-test
+          else
+            bash tools/host_frames/build_anvil.sh _work/anvil-baseline .anvil-baseline
+            /usr/bin/python3 -B tools/host_frames/anvil.py --baseline-native _work/anvil-baseline/native --self-test
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anvil-host-frames
+          path: |
+            _work/anvil-bench/report.json
+            _work/anvil-bench/*.png
+            _work/anvil-bench/negative/report.json
+            _work/anvil-bench/negative/arch.png

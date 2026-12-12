@@ -1,0 +1,15 @@
+{"expect": "unwrap", "recipe": {
+  "schema": "solum.anvil.mesh_recipe", "version": 1,
+  "base": {"primitive": "box", "size": [0.46, 0.04, 0.46], "center": [0, 0.45, 0]},
+  "ops": [
+    {"op": "loop_cut", "axis": 0, "at": -0.19}, {"op": "loop_cut", "axis": 0, "at": 0.19},
+    {"op": "loop_cut", "axis": 2, "at": -0.19}, {"op": "loop_cut", "axis": 2, "at": 0.19},
+    {"op": "extrude", "faces": {"normal": [0, -1, 0], "box": {"min": [-9, -9, -9], "max": [-0.19, 9, -0.19]}}, "distance": 0.43, "individual": true},
+    {"op": "extrude", "faces": {"normal": [0, -1, 0], "box": {"min": [-9, -9, 0.19], "max": [-0.19, 9, 9]}}, "distance": 0.43, "individual": true},
+    {"op": "extrude", "faces": {"normal": [0, -1, 0], "box": {"min": [0.19, -9, -9], "max": [9, 9, -0.19]}}, "distance": 0.43, "individual": true},
+    {"op": "extrude", "faces": {"normal": [0, -1, 0], "box": {"min": [0.19, -9, 0.19], "max": [9, 9, 9]}}, "distance": 0.43, "individual": true},
+    {"op": "extrude", "faces": {"normal": [0, 1, 0], "box": {"min": [-9, -9, 0.19], "max": [9, 9, 9]}}, "distance": 0.5, "individual": false},
+    {"op": "crease_by_angle", "degrees": 60}
+  ],
+  "modifiers": [{"kind": "subdivide", "levels": 1}]
+}}

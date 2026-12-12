@@ -10,11 +10,8 @@ javac -nowarn -d $W/classes -cp "$SDK" -sourcepath apps/engine/src/main/java:too
   $P/SolumEnvironmentController.java $P/SolumEnvironmentPackageLoader.java tools/orrery/parity/ParityEnv.java tools/orrery/parity/EnvSchema.java tools/orrery/parity/jvmshim/org/json/*.java 2> $W/javac.log || { cat $W/javac.log; echo "FAIL: javac"; exit 1; }
 # the C++ header must be current with the Java sources
 O=apps/engine/src/main/cpp/orrery
-python3 - "$W" <<'PY'
-import json, sys
-json.dump({"order": json.load(open("_work/orrery_03/env_order.json"))["order"]}, open(sys.argv[1] + "/env_order.json", "w"))
-PY
-python3 tools/orrery/transpile_env.py apps/engine/src/main/java $W/env_check.h $W/env_order.json
+# class order (Java dependency topo order) is kept in git: tools/orrery/env_order.json
+python3 tools/orrery/transpile_env.py apps/engine/src/main/java $W/env_check.h tools/orrery/env_order.json
 cmp -s $W/env_check.h $O/SolumOrreryEnvironment.h || { echo "STALE: SolumOrreryEnvironment.h differs from a fresh transpile (run transpile_env.py)"; exit 1; }
 FLAGS=${ORRERY_FLAGS:--O2}; [ "$ORRERY_SAN" = 1 ] && FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 clang++ -std=c++20 $FLAGS -Wno-sign-compare -o $W/check_env tools/orrery/check_env_parity.cpp

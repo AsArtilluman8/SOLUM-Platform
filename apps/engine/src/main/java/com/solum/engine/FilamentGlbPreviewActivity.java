@@ -1023,6 +1023,14 @@ public class FilamentGlbPreviewActivity extends Activity {
     private Button workbenchVfxButton;
     private Button workbenchPhysicsButton;
     private Button workbenchMaterialButton;
+    private Button workbenchAnvilButton;
+    private LinearLayout anvilPanel;
+    private com.solum.engine.creator.SolumAnvilPanelModel anvilModel;
+    private com.solum.engine.editor.SolumAnvilPreviewView anvilPreview;
+    private TextView anvilStatusView;
+    private Button anvilUndoButton;
+    private Button anvilRedoButton;
+    private final java.util.Map<String, Button> anvilBaseButtons = new java.util.LinkedHashMap<>();
     private LinearLayout workbenchWorkspaceRow;
     private LinearLayout coliseumObjectsPane;
     private LinearLayout coliseumPropertiesPane;
@@ -2806,6 +2814,7 @@ public class FilamentGlbPreviewActivity extends Activity {
         CAMERA("Camera"),
         MODEL("Model"),
         MATERIAL("Material"),
+        ANVIL("Anvil"),
         CONFIG("Config"),
         ENVIRONMENT("Environment / Weather"),
         VFX("VFX"),
@@ -3307,6 +3316,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         qualityPanel.setOrientation(LinearLayout.VERTICAL);
         materialPanel = new LinearLayout(this);
         materialPanel.setOrientation(LinearLayout.VERTICAL);
+        anvilPanel = new LinearLayout(this);
+        anvilPanel.setOrientation(LinearLayout.VERTICAL);
         configPanel = new LinearLayout(this);
         configPanel.setOrientation(LinearLayout.VERTICAL);
         debugPanel = new LinearLayout(this);
@@ -3819,6 +3830,7 @@ public class FilamentGlbPreviewActivity extends Activity {
 
         decorateStudioPanel(assetsPanel);
         decorateStudioPanel(materialPanel);
+        buildAnvilPanel();
 
         configSummaryView = overlayText(10.0f, 10);
         configSummaryView.setBackgroundColor(Color.TRANSPARENT);
@@ -3984,6 +3996,7 @@ public class FilamentGlbPreviewActivity extends Activity {
         workspacePanel.addView(cameraPanel);
         workspacePanel.addView(modelPanel);
         workspacePanel.addView(materialPanel);
+        workspacePanel.addView(anvilPanel);
         workspacePanel.addView(configPanel);
         workspacePanel.addView(testPanel);
         workspacePanel.addView(debugPanel);
@@ -4258,6 +4271,7 @@ public class FilamentGlbPreviewActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (anvilModel != null) { anvilModel.close(); anvilModel = null; }
         clearQtMeadowDrain();
         if(qtProjectSceneBridge!=null)qtProjectSceneBridge.cancel(coliseumController,qtEditorEpoch+":"+qtEditorSceneEpoch);
         if(qtEditorOverlay!=null) {qtEditorOverlay.close();qtEditorOverlay=null;}
@@ -8596,6 +8610,10 @@ public class FilamentGlbPreviewActivity extends Activity {
             SolumAdaptiveWorkbenchV1.ControlRegistry.MATERIAL,
             view -> selectWorkspaceTab(WorkspaceTab.MATERIAL));
         workbenchWorkspaceRow.addView(workbenchMaterialButton, weightedButtonParams());
+        workbenchAnvilButton = workbenchButton(
+            SolumAdaptiveWorkbenchV1.ControlRegistry.ANVIL,
+            view -> selectWorkspaceTab(WorkspaceTab.ANVIL));
+        workbenchWorkspaceRow.addView(workbenchAnvilButton, weightedButtonParams());
         workbenchPlayButton = workbenchButton(
             SolumAdaptiveWorkbenchV1.ControlRegistry.PLAY, view -> {
                 if (p63PlayCharacterEntity == 0 || p63PlayHeightfield == null) {
@@ -8722,6 +8740,97 @@ public class FilamentGlbPreviewActivity extends Activity {
         control.setPadding(dp(10), dp(6), dp(10), dp(6));
     }
 
+    // Anvil: native recipe session (creator core) -> evaluated mesh -> wireframe preview.
+    private void buildAnvilPanel() {
+        anvilPanel.addView(studioHeader("Anvil", "Процедурная модель: база + шаги (ops) + "
+            + "модификаторы. Каждый шаг идёт через нативную сессию рецепта с undo/redo."));
+        anvilPreview = new com.solum.engine.editor.SolumAnvilPreviewView(this);
+        anvilPanel.addView(anvilPreview, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(220)));
+        anvilStatusView = overlayText(12.0f, 3);
+        anvilStatusView.setBackgroundColor(Color.TRANSPARENT);
+        anvilPanel.addView(anvilStatusView);
+
+        anvilPanel.addView(studioSection("База"));
+        LinearLayout bases = row();
+        String[] baseLabels = {"Куб", "Цилиндр", "Плоскость"};
+        for (int index = 0; index < com.solum.engine.creator.SolumAnvilPanelModel.BASES.length; index++) {
+            final String base = com.solum.engine.creator.SolumAnvilPanelModel.BASES[index];
+            Button control = button(baseLabels[index], view -> anvilRun("база " + base,
+                () -> anvilModel().reset(base)));
+            anvilBaseButtons.put(base, control);
+            bases.addView(control, weightedButtonParams());
+        }
+        anvilPanel.addView(bases);
+
+        String[] stepLabels = {"Подразделить", "Фаски 30°", "Вставка сверху", "Выдавить верх",
+            "Зеркало X", "Толщина", "Массив ×3", "Сглаживание"};
+        String[] steps = com.solum.engine.creator.SolumAnvilPanelModel.STEPS;
+        anvilPanel.addView(studioSection("Шаги и модификаторы"));
+        for (int start = 0; start < steps.length; start += 2) {
+            LinearLayout pair = row();
+            for (int index = start; index < Math.min(start + 2, steps.length); index++) {
+                final String step = steps[index];
+                final String label = stepLabels[index];
+                Button control = button(label, view -> anvilRun(label,
+                    () -> anvilModel().addStep(step)));
+                control.setTag("solum.anvil." + step);
+                pair.addView(control, weightedButtonParams());
+            }
+            anvilPanel.addView(pair);
+        }
+
+        LinearLayout history = row();
+        anvilUndoButton = button("Отменить", view -> anvilRun("отмена", () -> anvilModel().undo()));
+        anvilRedoButton = button("Повторить", view -> anvilRun("повтор", () -> anvilModel().redo()));
+        history.addView(anvilUndoButton, weightedButtonParams());
+        history.addView(anvilRedoButton, weightedButtonParams());
+        anvilPanel.addView(history);
+        decorateStudioPanel(anvilPanel);
+    }
+
+    private com.solum.engine.creator.SolumAnvilPanelModel anvilModel() {
+        if (anvilModel == null) anvilModel = new com.solum.engine.creator.SolumAnvilPanelModel();
+        return anvilModel;
+    }
+
+    private void anvilRun(String label, java.util.function.BooleanSupplier action) {
+        boolean ok = com.solum.engine.creator.SolumAnvilPanelModel.nativeAvailable() && action.getAsBoolean();
+        setLastAction(ok ? "Anvil: " + label
+            : "Anvil: " + label + " отклонено — " + (anvilModel == null
+                ? com.solum.engine.creator.SolumAnvilPanelModel.nativeReason() : anvilModel.lastError()));
+        updateAnvilPanel();
+    }
+
+    private void updateAnvilPanel() {
+        if (anvilPreview == null) return;
+        if (!com.solum.engine.creator.SolumAnvilPanelModel.nativeAvailable()) {
+            anvilPreview.show(null, "Нативное ядро Anvil не загружено");
+            anvilStatusView.setText("Anvil недоступен: "
+                + com.solum.engine.creator.SolumAnvilPanelModel.nativeReason()
+                + " (нет libsolum_creator_core.so для этой ABI)");
+            if (anvilUndoButton != null) anvilUndoButton.setEnabled(false);
+            if (anvilRedoButton != null) anvilRedoButton.setEnabled(false);
+            return;
+        }
+        com.solum.engine.creator.SolumAnvilPanelModel model = anvilModel();
+        com.solum.engine.creator.SolumAnvilPanelModel.Mesh mesh = model.mesh();
+        anvilPreview.show(mesh, model.lastError() == null ? "" : model.lastError());
+        StringBuilder status = new StringBuilder();
+        if (mesh != null) {
+            status.append(String.format(java.util.Locale.US,
+                "%d вершин · %d граней · %d треуг. · %s · %.1f мс",
+                mesh.verts, mesh.faces, mesh.triangles, mesh.closed ? "замкнута" : "открыта", mesh.evalMs));
+        }
+        status.append("\n").append(model.stackSummary());
+        if (model.lastError() != null) status.append("\nОшибка: ").append(model.lastError());
+        anvilStatusView.setText(status.toString());
+        anvilUndoButton.setEnabled(model.canUndo());
+        anvilRedoButton.setEnabled(model.canRedo());
+        for (java.util.Map.Entry<String, Button> entry : anvilBaseButtons.entrySet())
+            styleStudioButton(entry.getValue(), entry.getKey().equals(model.base()));
+    }
+
     private void decorateStudioPanel(LinearLayout panel) {
         SolumAdaptiveWorkbenchV1.Palette palette = SolumAdaptiveWorkbenchV1.palette(
             SolumAdaptiveWorkbenchV1.Theme.GRAPHITE_CYAN);
@@ -8783,6 +8892,8 @@ public class FilamentGlbPreviewActivity extends Activity {
         styleWorkbenchControl(workbenchVfxButton, activeTab == WorkspaceTab.VFX);
         styleWorkbenchControl(workbenchPhysicsButton, activeTab == WorkspaceTab.PHYSICS);
         styleWorkbenchControl(workbenchMaterialButton, activeTab == WorkspaceTab.MATERIAL);
+        styleWorkbenchControl(workbenchAnvilButton, activeTab == WorkspaceTab.ANVIL);
+        setPanelVisible(anvilPanel, activeTab == WorkspaceTab.ANVIL && !panelCollapsed);
         setPanelVisible(assetsPanel, activeTab == WorkspaceTab.ASSETS && !panelCollapsed);
         setPanelVisible(renderPanel, activeTab == WorkspaceTab.RENDER && !panelCollapsed);
         setPanelVisible(postFxPanel, activeTab == WorkspaceTab.POSTFX && !panelCollapsed);
@@ -8837,6 +8948,7 @@ public class FilamentGlbPreviewActivity extends Activity {
             updateRenderBackendUi();
         }
         if (activeTab == WorkspaceTab.MATERIAL && !panelCollapsed) updateMaterialInspector();
+        if (activeTab == WorkspaceTab.ANVIL && !panelCollapsed) updateAnvilPanel();
         if (activeTab == WorkspaceTab.VFX && !panelCollapsed) updateHeroVfxUi();
         if (activeTab == WorkspaceTab.PHYSICS && !panelCollapsed) updateP3PhysicsLabUi();
         if (activeTab == WorkspaceTab.EDITOR && !panelCollapsed) updateColiseumEditorUi();

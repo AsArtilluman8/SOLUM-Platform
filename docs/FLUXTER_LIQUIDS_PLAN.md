@@ -9,6 +9,12 @@ windows around the camera or an interaction, everything else analytic, spectral 
 
 Status words: done (CPU reference + frames), partial, todo. GPU/Filament port is a separate column for all rows.
 
+Server review without a phone: run `tools/host_frames/run.sh lake` or `tools/host_frames/run.sh river`
+from the engine root. Each command builds its renderer on first use and writes a PNG under `out/water/`.
+Use `build-lake` or `build-river` to rebuild after changing sources. If the generated Orrery headers are
+absent from the source tree, the build reads them from `SOLUM_REF_BRANCH` (the phone snapshot by default).
+These CPU reference frames are for visual review, not mobile performance measurements.
+
 | Phenomenon | Model (cost class) | Status |
 |---|---|---|
 | Wind waves lake/sea | JONSWAP spectrum -> N Gerstner components, dispersion, wind from Orrery (analytic, O(N) per vertex) | done (SolumFluxterWaterBody.h, frames v10) |

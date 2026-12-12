@@ -9,56 +9,46 @@
 # The digest (frame_digest.py) is the text view of the frame for executors that cannot open the PNG.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/../../.." && pwd); cd "$R"
-W=_work/fluxter_frames; OUT=${OUT:-out/water}; mkdir -p "$W/classes" "$OUT"
+W=_work/fluxter_frames; G=$W/include; OUT=${OUT:-out/water}; mkdir -p "$W/classes" "$OUT"
 O=apps/engine/src/main/cpp/orrery; J=apps/engine/src/main/java; P=$J/com/solum/engine/environment/p63
 PKG=${FLUXTER_RENDER_PACKAGE:-$W/pkg.txt}
 CXX=${CXX:-$(command -v clang++ || command -v g++)}
+TARGET=${1:-build}
 read -r FW FH <<< "${SIZE:-640 360}"
 # phone-branch snapshot (read-only): source of the generated Orrery headers missing from dev
 REF=${SOLUM_REF_BRANCH:-/srv/solum/reference/p63-phone-branch}/$O
 
 gen_headers() {
-  # too large for git. The phone-branch snapshot is the known-good pair (SolumOrreryUdsValues.h was hand-owned after
-  # its transpile: a fresh transpile_uds.py does not compile); transpile from Java only when the snapshot is unreadable.
+  mkdir -p "$G"
   for h in SolumOrreryEnvironment.h SolumOrreryUdsValues.h; do
-    if [ ! -f $O/$h ] && [ -r "$REF/$h" ]; then cp "$REF/$h" $O/; echo "headers: $h from the phone-branch snapshot"; fi
+    if [ -r "$O/$h" ]; then continue; fi
+    if [ ! -r "$REF/$h" ]; then
+      echo "Missing $h in $O and $REF; set SOLUM_REF_BRANCH to a readable phone snapshot" >&2
+      return 1
+    fi
+    cp "$REF/$h" "$G/$h"
   done
-  if [ ! -f $O/SolumOrreryUdsValues.h ]; then
-    python3 tools/orrery/transpile_uds.py $P $O/SolumOrreryUdsValues.h SolumUdsNightFilter SolumUdsSunTrajectory \
-      SolumUdsMoonTrajectory SolumUdsSunValues SolumUdsMoonValues SolumUdsStarValues SolumUdsAuroraValues SolumUdsCloudValues \
-      SolumUdsAtmosphereValues SolumUdsCloudCoverageValues SolumUdsCloudLayerValues SolumUdsCloudOpticalValues \
-      SolumUdsCloudRadianceValues SolumUdsCloudTransportValues SolumUdsCloudViewSamplingValues SolumUdsCloudEmissiveColors \
-      SolumUdsCloudFogLightingValues SolumUdsCloudLightComponentValues SolumUdsSunLensFlare SolumUdsLightRayValues
-    echo "headers: SolumOrreryUdsValues.h transpiled from Java"
-  fi
-  if [ ! -f $O/SolumOrreryEnvironment.h ]; then
-    python3 tools/orrery/transpile_env.py $J $O/SolumOrreryEnvironment.h tools/orrery/env_order.json
-    echo "headers: SolumOrreryEnvironment.h transpiled from Java"
-  fi
 }
 
 # libpng is optional: without it frame_common.h writes PNG itself (uncompressed)
 PNGLIB=""; if echo '#include <png.h>' | "$CXX" -E -x c++ - > /dev/null 2>&1; then PNGLIB=-lpng; fi
 compile() {  # $1 = lake|river
-  "$CXX" -std=c++20 -O2 -pthread -w -o "$W/render_$1" "tools/orrery/frames/render_fluxter_$1.cpp" $PNGLIB 2> "$W/cxx_$1.log"
+  "$CXX" -std=c++20 -O0 -I"$G" -I"$O" -pthread -w -o "$W/render_$1" "tools/orrery/frames/render_fluxter_$1.cpp" $PNGLIB 2> "$W/cxx_$1.log"
 }
 
-case "${1:-build}" in
-build|build-lake)
+case "$TARGET" in
+build|build-lake|build-river)
   gen_headers
-  compile lake || { head -c 3000 "$W/cxx_lake.log"; echo "FAIL: render_fluxter_lake does not compile"; exit 1; }
-  if [ "$1" = build ]; then
-    compile river || { head -c 3000 "$W/cxx_river.log"; echo "FAIL: render_fluxter_river does not compile"; exit 1; }
-  fi
+  for scene in lake river; do
+    if [ "$TARGET" = build ] || [ "$TARGET" = "build-$scene" ]; then
+      compile "$scene" || { head -c 3000 "$W/cxx_$scene.log"; exit 1; }
+    fi
+  done
   if [ -z "${FLUXTER_RENDER_PACKAGE:-}" ]; then
-    SDKJAR=""
-    for v in 34 35; do
-      if [ -f "${ANDROID_HOME:-/nonexistent}/platforms/android-$v/android.jar" ]; then SDKJAR="$ANDROID_HOME/platforms/android-$v/android.jar"; fi
-    done
-    javac -nowarn -d "$W/classes" ${SDKJAR:+-cp "$SDKJAR"} -sourcepath "$J:tools/orrery/parity/jvmshim" \
+    javac -nowarn -d "$W/classes" -sourcepath "$J:tools/orrery/parity/jvmshim" \
       $P/SolumEnvironmentController.java $P/SolumEnvironmentPackageLoader.java tools/orrery/parity/ParityEnv.java \
       tools/orrery/parity/jvmshim/org/json/*.java 2> "$W/javac.log" || { head -c 3000 "$W/javac.log"; echo "FAIL: javac ParityEnv"; exit 1; }
-    java -cp "$W/classes${SDKJAR:+:$SDKJAR}" com.solum.engine.environment.p63.ParityEnv \
+    java -cp "$W/classes" com.solum.engine.environment.p63.ParityEnv \
       apps/engine/src/main/assets/env/solum_environment_runtime.json 1 0 "$W"
   fi
   test -s "$PKG"
@@ -66,7 +56,7 @@ build|build-lake)
   ;;
 lake|river)
   if [ ! -x "$W/render_$1" ] || [ ! -s "$PKG" ]; then
-    if [ "$1" = lake ]; then bash "$0" build-lake; else bash "$0" build; fi
+    bash "$0" "build-$1"
   fi
   if [ "$1" = lake ]; then read -r PS HM YAW PITCH <<< "${LAKE:-Partly_Cloudy 1100 30 -8}"
   else read -r PS HM YAW PITCH <<< "${RIVER:-Clear_Skies 1300 0 -5}"; fi
@@ -77,5 +67,5 @@ lake|river)
   echo "render $1: $(( $(date +%s) - t0 )) s, ${FW}x${FH}, $PS $HM yaw $YAW pitch $PITCH"
   python3 tools/orrery/frames/frame_digest.py "$OUT/$1_$1.png"
   ;;
-*) echo "usage: $0 build|build-lake|lake|river"; exit 2 ;;
+*) echo "usage: $0 build|build-lake|build-river|lake|river"; exit 2 ;;
 esac

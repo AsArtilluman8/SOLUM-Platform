@@ -16,6 +16,8 @@ public final class SolumAnvilRecipeEditor implements AutoCloseable {
     public synchronized void apply(byte[] actionUtf8) { nApply(handle, actionUtf8); }
 
     public synchronized byte[] readRecipe() { return nRead(handle); }
+    public synchronized byte[] evaluateMesh() { return nEvaluate(handle); }
+    private static native byte[] nEvaluate(long handle);
 
     @Override public synchronized void close() {
         if (handle != 0) {

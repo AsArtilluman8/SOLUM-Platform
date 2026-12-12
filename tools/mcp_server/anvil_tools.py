@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -108,6 +109,51 @@ def keep(value):
         pass
 
 
+def compose(description):
+    """Small deterministic brief language. Never guess dimensions or ignore extra words."""
+    if not isinstance(description, str) or len(description) > 128:
+        raise ValueError('ANVIL_BRIEF_INVALID')
+    match = re.fullmatch(
+        r'(box|куб|коробка|cylinder|цилиндр|panel|панель)'
+        r'(?: ([0-9]+(?:\.[0-9]+)?(?: *x *[0-9]+(?:\.[0-9]+)?){1,2}))?'
+        r'( rounded| скруглить)?(?: (?:group|группа) ([0-9]{1,2}))?',
+        ' '.join(description.lower().replace('×', 'x').replace('х', 'x').split()))
+    if not match:
+        raise ValueError('ANVIL_BRIEF_INVALID')
+    shape, dims, rounded, group = match.groups()
+    cylinder = shape in ('cylinder', 'цилиндр')
+    panel = shape in ('panel', 'панель')
+    size = [float(v) for v in dims.split('x')] if dims else ([0.5, 1] if cylinder else [1, 1] if panel else [1]*3)
+    if len(size) != (2 if cylinder or panel else 3) or not all(0.001 <= x <= 1000 for x in size):
+        raise ValueError('ANVIL_BRIEF_DIMENSIONS')
+    ops, stack = [], []
+    if cylinder:
+        base = dict(primitive='cylinder', radius=size[0], height=size[1], segments=24, base=[0, 0, 0])
+    elif panel:
+        base = dict(primitive='grid', size=size, divisions=[2, 2], center=[0, 0, 0])
+        stack.append(dict(kind='solidify', thickness=min(size)*0.01))
+    else:
+        base = dict(primitive='box', size=size, center=[0, 0, 0])
+    if group:
+        if int(group) > 63:
+            raise ValueError('ANVIL_BRIEF_GROUP')
+        ops.append(dict(op='assign_group', faces=dict(normal=[0, 1, 0]), group=int(group)))
+    if rounded:
+        stack.append(dict(kind='subdivide', levels=1))
+    return dict(schema='solum.anvil.mesh_recipe', version=1, base=base, ops=ops, modifiers=stack)
+
+
+def check_candidate(result):
+    mesh = result['mesh']
+    uv = mesh['uv0']
+    checks = dict(closed=result['closed'], sphere_topology=result['euler'] == 2,
+                  positive_volume=result['volume_m3'] > 0, surface=result['area_m2'] > 0,
+                  uv_complete=len(uv)*3 == len(mesh['positions'])*2 > 0)
+    if not all(checks.values()):
+        raise ValueError('ANVIL_QA_' + next(k.upper() for k, ok in checks.items() if not ok))
+    return checks
+
+
 def call(tool, args):
     dry = args.get("dry_run", True)
     state = dict(tool=tool)
@@ -117,8 +163,11 @@ def call(tool, args):
         action = tool.partition(".")[2]
         action = {"character.create":"char_create", "character.shape":"char_shape",
                   "character.inspect":"char_inspect","character.outfit":"char_outfit","base.outfit":"base_outfit","base.hair":"base_hair","base.body":"base_body","base.jiggle":"base_jiggle","base.skin":"base_skin","material.bake":"material_bake",
-                  "mesh.eval":"mesh_eval", "mesh.edit":"mesh_edit"}.get(action, action)
+                  "mesh.surface":"mesh_surface", "mesh.eval":"mesh_eval", "mesh.edit":"mesh_edit"}.get(action, action)
         body = {"action": action, **{k: v for k, v in args.items() if k != "dry_run"}}
+        composing = tool == 'anvil.mesh.compose'
+        if composing:
+            body = dict(action='mesh_eval', recipe=compose(args.get('description')), with_mesh=True)
         encoded = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
         if len(encoded) > LIMIT:
             raise ValueError("ANVIL_REQUEST_BYTE_BUDGET")
@@ -160,6 +209,8 @@ def call(tool, args):
             if type(at) is str and 0 < len(at) <= 200:
                 location = at
             raise ValueError(value["reason"])
+        if composing:
+            value.update(qa=check_candidate(value['mesh_result']), recipe=body['recipe'])
         evidence = receipt("NATIVE_ACCEPTED", state, "CANDIDATE_VALIDATED", "RETURN_RESULT_NO_DISK_WRITE")
         keep(evidence)
         return dict(result, ok=True, result=dict(value, receipt=evidence))

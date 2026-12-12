@@ -1,0 +1,13 @@
+{
+  "schema": "solum.anvil.mesh_recipe", "version": 1,
+  "base": {"primitive":"cylinder", "radius":0.3, "height":1, "segments":24, "base":[0,0,0]},
+  "ops": [
+    {"op":"bisect", "normal":[0.45,1,0], "offset":0.65, "keep":"negative"},
+    {"op":"fill_holes"},
+    {"op":"assign_group", "faces":{"normal":[0.41,0.91,0], "min_dot":0.99}, "group":2},
+    {"op":"bisect", "normal":[1,0,0], "offset":0, "keep":"both"},
+    {"op":"delete_faces", "faces":{"normal":[0,-1,0], "box":{"min":[0,-1,-1], "max":[1,0.01,1]}}},
+    {"op":"fill_holes"}
+  ],
+  "modifiers": []
+}

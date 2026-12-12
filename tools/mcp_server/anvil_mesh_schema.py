@@ -44,6 +44,9 @@ ops = dict(oneOf=[obj(op=dict(const=name), **fields) for name, fields in {
     'loop_cut': dict(axis=axis, at=coord), 'subdivide': dict(levels=levels),
     'crease_by_angle': dict(degrees=angle), 'assign_group': dict(faces=faces, group=integer(0, 63)),
     'weld': dict(distance=weld),
+    # plane dot(normal, p) = offset; keep both halves (split only) or the positive/negative side
+    'bisect': dict(normal=xyz, offset=coord, keep=dict(enum=['both', 'positive', 'negative'])),
+    'delete_faces': dict(faces=faces), 'fill_holes': dict(),
 }.items()])
 modifiers = dict(oneOf=[obj(('enabled',), kind=dict(const=name), enabled=flag, **fields)
                         for name, fields in {

@@ -22,6 +22,16 @@
 `mesh_result` и `qa` с проверками замкнутости, характеристики Эйлера, площади,
 объёма и числа UV. Без `dry_run:false` расчёт не запускается.
 
+Срезать модель плоскостью и закрыть срез: `цилиндр 0.3×1 срез 0.6` (оставить
+нижние 0.6 м с крышкой). В рецепте это операции `bisect` (разрез плоскостью,
+можно оставить обе половины), `delete_faces` (удалить грани) и `fill_holes`
+(закрыть открытый край) — примеры JSON в [Anvil: создание и редактирование](../tools/mcp_server/ANVIL_AUTHORING.md#p4--прямое-редактирование-сетки-anvilmesheval-2026-12-04),
+готовый рецепт [cut_cap.json](../tools/creator_core/examples/cut_cap.json), код
+[SolumAnvilEditMesh.h](../apps/engine/src/main/cpp/creator/SolumAnvilEditMesh.h)
+(`bisect`, `deleteFaces`, `fillHoles`), проверка [check_anvil_mesh_cut.py](../tools/creator_core/check_anvil_mesh_cut.py).
+Типичная ошибка: срез вне модели (`ANVIL_BRIEF_CUT`) или `fill_holes` на замкнутой
+модели (`EDITMESH_FILL_NO_HOLES_OP<n>` — номер шага в рецепте).
+
 Передайте `recipe` и список `actions` в `anvil.mesh.edit`, затем новый рецепт
 в `anvil.mesh.eval` с `with_mesh:true`. Схемы действий и селекторов есть в `tools/list`.
 Для отделки используйте `anvil.mesh.surface` с этим рецептом, `group:3`,

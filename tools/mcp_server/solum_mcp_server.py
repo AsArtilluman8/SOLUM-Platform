@@ -366,7 +366,7 @@ for _name,_props in (
     ('anvil.mesh.edit', {'recipe':mesh_schema.recipe, 'actions':mesh_schema.actions}),
     ('anvil.mesh.eval', {'recipe':mesh_schema.recipe, 'with_mesh':{'type':'boolean'}}),
     ('anvil.mesh.compose', {'description':{'type':'string','minLength':1,'maxLength':128,
-        'description':'box [XxYxZ] | cylinder [radius x height] | panel [XxZ], optional rounded and group N. Metres.'}}),
+        'description':'box [XxYxZ] | cylinder [radius x height] | panel [XxZ], optional cut H (box/cylinder: keep below H above the bottom, capped), rounded and group N. Metres.'}}),
 ):
     TOOLS[_name]=ToolSpec(_name,
         {'anvil.create':'Create an editable native blockout document.',
@@ -388,7 +388,7 @@ for _name,_props in (
          'anvil.layout':'Resolve a reusable model across linked placement transforms for this revision.',
          'anvil.mesh.compose':'Build an editable recipe and check native topology, volume and UVs.',
          'anvil.mesh.edit':'Apply a batch of recipe edits and undo/redo in C++; return only the validated candidate recipe.',
-         'anvil.mesh.eval':'Evaluate a replayable direct-edit mesh recipe (base + extrude/inset/loop cut/crease/subdivide ops + non-destructive modifier stack) in C++; returns topology, volume, bounds, faces matched per op and optionally triangles.'}[_name]
+         'anvil.mesh.eval':'Evaluate a replayable direct-edit mesh recipe (base + extrude/inset/bevel/loop cut/bisect/delete faces/fill holes/crease/subdivide ops + non-destructive modifier stack) in C++; returns topology, volume, bounds, faces matched per op and optionally triangles.'}[_name]
         +' Offline C++; no Android project state writes. Dry run by default.',
         'canonical-anvil', dict(type='object', properties=dict(_props,dry_run=COMMON_DRY_RUN_PROPERTY),
         required=[k for k in _props if not (_name=='anvil.character.shape' and k in ('anatomy','finish','head')

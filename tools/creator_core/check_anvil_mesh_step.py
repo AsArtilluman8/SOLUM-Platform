@@ -150,10 +150,19 @@ def main():
     mcp_mesh = dict(final['mesh_result'])
     mcp_mesh.pop('eval_ms')
     need(keyed == mcp_mesh, 'MCP mesh_result (parsed) == direct C++ mesh_result')
-    _, encoded = native(helper, dict(action='mesh_edit', recipe=hand, actions=[]))
-    _, journaled = native(helper, dict(action='mesh_edit', recipe=start, actions=final['journal']['actions']))
+    # C++ keeps JSON member order; the MCP transport returns everything with sorted keys (the journal
+    # included), so the direct call gets the hand recipe in the same canonical key order.
+    canonical = lambda value: json.loads(json.dumps(value, sort_keys=True))
+    _, encoded = native(helper, dict(action='mesh_edit', recipe=canonical(hand), actions=[]))
+    _, journaled = native(helper, dict(action='mesh_edit', recipe=final['journal']['recipe'],
+                                       actions=final['journal']['actions']))
     strip = lambda raw: re.sub(rb',"revision":\d+\}\s*$', b'}', raw)
-    need(strip(encoded) == strip(journaled) and b'"revision":8' in journaled,
+    same = strip(encoded) == strip(journaled)
+    if not same:
+        a, b = strip(encoded), strip(journaled)
+        at = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]), min(len(a), len(b)))
+        print('     first difference at byte', at, a[max(0, at - 60):at + 60], b[max(0, at - 60):at + 60])
+    need(same and b'"revision":8' in journaled,
          'recipe bytes: journal replay == direct C++ encoding of the hand recipe (native revision 8)')
 
     # frame: one bay (after undo) | arcade on the arena curve (after redo)

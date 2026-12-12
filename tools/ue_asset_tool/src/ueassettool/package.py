@@ -274,6 +274,23 @@ class UnrealPackage:
             "sha256": hashlib.sha256(raw).hexdigest(),
         }
 
+    def _soft_sub_path(self) -> str:
+        # UE 5.6 packages can store a length-prefixed UTF-8 subpath
+        # without the FString terminator. Keep legacy ANSI/UTF-16 paths.
+        r = self.reader
+        start = r.position
+        if self.summary.file_version_ue5 >= ver.UE5_OS_SUB_OBJECT_SHADOW_SERIALIZATION:
+            size = r.i32()
+            if 0 < size <= 16_777_216:
+                data = r.read(size)
+                if b"\0" not in data:
+                    try:
+                        return data.decode("utf-8")
+                    except UnicodeDecodeError as exc:
+                        raise FormatError(f"Invalid UTF-8 subpath at 0x{start:x}") from exc
+            r.seek(start)
+        return r.fstring()
+
     def _read_soft_object_paths(self) -> list[dict[str, Any]]:
         """Read the UE5 header FSoftObjectPath table.
 
@@ -302,7 +319,7 @@ class UnrealPackage:
             start = r.position
             package_name = self._read_fname()
             asset_name = self._read_fname()
-            sub_path = r.fstring()
+            sub_path = self._soft_sub_path()
             end = r.position
             result.append({
                 "index": index,

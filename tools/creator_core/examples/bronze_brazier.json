@@ -1,0 +1,41 @@
+{
+ "schema": "solum.anvil.mesh_recipe",
+ "version": 1,
+ "base": {"primitive": "box", "size": [0.03, 0.23, 0.05], "center": [0, 0, 0]},
+ "ops": [
+  {"op": "bevel", "edges": {"min_angle": 45}, "width": 0.006, "segments": 2}
+ ],
+ "modifiers": [
+  {"kind": "array_path", "count": 12, "spacing": 0, "closed": true, "path": [
+   [0.318756, 0.595, 0.085410], [0.295870, 0.595, 0.170820],
+   [0.233345, 0.595, 0.233345], [0.170820, 0.595, 0.295870],
+   [0.085410, 0.595, 0.318756], [0.0, 0.595, 0.341641],
+   [-0.085410, 0.595, 0.318756], [-0.170820, 0.595, 0.295870],
+   [-0.233345, 0.595, 0.233345], [-0.295870, 0.595, 0.170820],
+   [-0.318756, 0.595, 0.085410], [-0.341641, 0.595, 0.0],
+   [-0.318756, 0.595, -0.085410], [-0.295870, 0.595, -0.170820],
+   [-0.233345, 0.595, -0.233345], [-0.170820, 0.595, -0.295870],
+   [-0.085410, 0.595, -0.318756], [0.0, 0.595, -0.341641],
+   [0.085410, 0.595, -0.318756], [0.170820, 0.595, -0.295870],
+   [0.233345, 0.595, -0.233345], [0.295870, 0.595, -0.170820],
+   [0.318756, 0.595, -0.085410], [0.341641, 0.595, 0.0]]},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.32, "height": 0.2, "segments": 48, "base": [0, 0.5, 0]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.36, "height": 0.025, "segments": 48, "base": [0, 0.695, 0]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "cylinder", "radius": 0.285, "height": 0.3, "segments": 48, "base": [0, 0.555, 0]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.022, "height": 0.52, "segments": 12, "base": [0.177, 0.01, 0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.022, "height": 0.52, "segments": 12, "base": [-0.177, 0.01, 0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.022, "height": 0.52, "segments": 12, "base": [-0.177, 0.01, -0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.022, "height": 0.52, "segments": 12, "base": [0.177, 0.01, -0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.04, "height": 0.03, "segments": 16, "base": [0.177, 0, 0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.04, "height": 0.03, "segments": 16, "base": [-0.177, 0, 0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.04, "height": 0.03, "segments": 16, "base": [-0.177, 0, -0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.04, "height": 0.03, "segments": 16, "base": [0.177, 0, -0.177]}},
+  {"kind": "boolean", "operation": "union", "operand": {"primitive": "cylinder", "radius": 0.25, "height": 0.018, "segments": 32, "base": [0, 0.16, 0]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "box", "size": [0.9, 0.09, 0.028], "center": [0, 0.63, -0.045]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "box", "size": [0.9, 0.09, 0.028], "center": [0, 0.63, 0]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "box", "size": [0.9, 0.09, 0.028], "center": [0, 0.63, 0.045]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "box", "size": [0.028, 0.09, 0.9], "center": [-0.045, 0.63, 0]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "box", "size": [0.028, 0.09, 0.9], "center": [0, 0.63, 0]}},
+  {"kind": "boolean", "operation": "difference", "operand": {"primitive": "box", "size": [0.028, 0.09, 0.9], "center": [0.045, 0.63, 0]}}
+ ]
+}

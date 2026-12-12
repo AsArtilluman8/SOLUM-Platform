@@ -7,6 +7,17 @@ commands. `BlockoutPrism::cook` produces triangles with semantic face IDs from
 the stored contour. No QML/Android render adapter, undo, or MCP binding proven.
 Legacy launcher rejects v3 before switching or publishing an unsupported scene.
 
+**Общая модель основ и вариантов (host MCP)**: `variants.create`, `variants.override`,
+`variants.reset`, `variants.list` вызывают `creator/SolumVariantDocument.h` через ограниченный C++
+worker. Вход — снимок, результат — проверенный документ v2; запись на диск не выполняется.
+Мутации проверяют ревизию переданного документа, а не ревизию живого проекта. `create` различает
+основу (`graph`, `parameters`) и потомка (`parent`); `override` меняет открытый параметр без смены
+его типа; `reset` удаляет лишь локальную запись. `list` с `id` возвращает эффективные значения,
+их `provenance` и `definedBy`. C++ `save/load` работают с потоками владельца, v1 (плоские основы)
+мигрирует в v2. `undo/redo` доступны в живой C++ сессии через общую с Gameplay историю снимков;
+история не записывается и не переносится между вызовами MCP. Пределы: 256 КиБ документа, 64 записи,
+64 параметра на запись, 32 уровня наследования. [Пример вызова и ограничения Fluxter](../../docs/SOLUM_CAPABILITY_GUIDE.md#основа-и-варианты-fluxter).
+
 **Anvil 3D Editor (host MCP)**: `anvil.create`, `anvil.apply`,
 `anvil.inspect`, `anvil.layout` call the portable
 `creator/SolumAnvilProfile.h` / `SceneDocument` through the existing stdio

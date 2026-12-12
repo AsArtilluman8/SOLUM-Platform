@@ -9,8 +9,31 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = 'apps/engine/src/main/java/com/solum/engine/'
+VARIANTS = 'apps/engine/src/main/cpp/creator/SolumVariantDocument.h'
+FLUXTER_VARIANTS = 'apps/engine/src/main/cpp/matter/SolumFluxterVariants.h'
+VARIANT_CHECK = 'tools/test_variant_mcp.py'
 # Explicitly published scope, not a regex census of every helper/private function.
 ENTRIES = (
+    ('variants.create', VARIANTS, 'create', 'Создать основу с графом или вариант от родителя.',
+     'OFFLINE_CPP_MCP', VARIANT_CHECK),
+    ('variants.override', VARIANTS, 'overrideValue', 'Задать локальное значение с происхождением или изменить значение основы.',
+     'OFFLINE_CPP_MCP', VARIANT_CHECK),
+    ('variants.reset', VARIANTS, 'reset', 'Убрать переопределение и восстановить наследование.',
+     'OFFLINE_CPP_MCP', VARIANT_CHECK),
+    ('variants.list', VARIANTS, 'resolve', 'Прочитать документ и значения с указанием определившей их записи.',
+     'OFFLINE_CPP_MCP', VARIANT_CHECK),
+    ('variants.load', VARIANTS, 'load', 'Загрузить ограниченный по размеру поток и преобразовать v1 в v2.',
+     'DIRECT_CPP_COLD_OWNER', 'tools/creator_core/variant_host_test.cpp'),
+    ('variants.save', VARIANTS, 'save', 'Записать документ v2 без временной истории.',
+     'DIRECT_CPP_COLD_OWNER', 'tools/creator_core/variant_host_test.cpp'),
+    ('variants.undo', VARIANTS, 'undo', 'Отменить правку через общую C++ историю снимков.',
+     'DIRECT_CPP_COLD_OWNER', 'tools/creator_core/variant_host_test.cpp'),
+    ('variants.redo', VARIANTS, 'redo', 'Повторить отменённую правку.',
+     'DIRECT_CPP_COLD_OWNER', 'tools/creator_core/variant_host_test.cpp'),
+    ('fluxter.variants_migrate', FLUXTER_VARIANTS, 'migrateLiquidCatalog', 'Перенести kLiquids без изменения известных свойств.',
+     'DIRECT_CPP_COLD_OWNER', 'tools/creator_core/variant_host_test.cpp'),
+    ('fluxter.variants_resolve', FLUXTER_VARIANTS, 'resolveLiquid', 'Получить существующий LiquidProfile из сохранённого варианта.',
+     'DIRECT_CPP_COLD_OWNER', 'tools/creator_core/variant_host_test.cpp'),
     ('asset.import', JAVA + 'runtime/assets/SolumAssetRegistryV1.java', 'importAsset',
      'Импорт/повторный импорт со стабильным AssetID и атомарным сохранением.',
      'DIRECT_JAVA', 'tools/test_solum_node07_asset_registry.py'),

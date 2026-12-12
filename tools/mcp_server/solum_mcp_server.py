@@ -425,6 +425,25 @@ for _name,_props,_desc in (
         ('anvil-live-preview' if _name.startswith('anvil.preview.') else 'anvil-cold-authoring'),
         dict(type='object',properties=dict(_props,dry_run=COMMON_DRY_RUN_PROPERTY),
         required=[key for key in _props if key not in _optional],additionalProperties=False))
+_variant_doc = {'type':'object', 'description':'Returned solum.authoring.variants document'}
+_variant_id = {'type':'string', 'minLength':1, 'maxLength':128}
+_variant_revision = {'type':'integer', 'minimum':0, 'maximum':9007199254740991}
+_variant_edit = dict(document=_variant_doc, id=_variant_id, expected_revision=_variant_revision)
+for _op, _fields, _required, _description in (
+    ('create', dict(_variant_edit, parent=_variant_id, graph={'type':'object'}, parameters={'type':'object'}),
+     ['id', 'expected_revision'], 'Create a base (graph and parameters) or a sparse variant (parent). Omit document for the first base.'),
+    ('override', dict(_variant_edit, key=_variant_id, parameter={'type':'object'}),
+     ['document', 'id', 'expected_revision', 'key', 'parameter'], 'Pin a value with provenance, or change a base default.'),
+    ('reset', dict(_variant_edit, key=_variant_id),
+     ['document', 'id', 'expected_revision', 'key'], 'Remove one local override; inherit again from the nearest ancestor.'),
+    ('list', dict(document=_variant_doc, id=_variant_id), ['document'],
+     'List the canonical document, optionally with resolved values and their originating entries.'),
+):
+    _name = 'variants.' + _op
+    TOOLS[_name] = ToolSpec(_name, _description + ' Offline native candidate; does not write project files.',
+        'canonical-variants', dict(type='object', properties=dict(_fields, dry_run=COMMON_DRY_RUN_PROPERTY),
+                                   required=_required, additionalProperties=False))
+
 for _name in ('gameplay.validate', 'gameplay.preview'):
     _props = {'document': {'type': 'object'}, 'dry_run': COMMON_DRY_RUN_PROPERTY}
     _required = ['document']
@@ -603,6 +622,12 @@ def call_tool(tool: str, raw_args: dict[str, Any] | None = None) -> dict[str, An
     try:
         args = coerce_call_args(spec, raw_args)
         dry_run = bool(args.get("dry_run", True))
+        if tool.startswith('variants.'):
+            try:
+                from . import variant_tools
+            except ImportError:
+                import variant_tools
+            return variant_tools.call(tool, args)
         if tool.startswith('gameplay.'):
             try:
                 from . import gameplay_tools

@@ -23,7 +23,9 @@ class ApiIndexTests(unittest.TestCase):
         index = result['result']
         self.assertEqual(index['schema'], 'solum.engine.api-index/v1')
         self.assertEqual(index['coverage']['whole_engine'], 'NOT_INVENTORIED')
-        self.assertEqual(len(index['functions']), 27)
+        self.assertEqual(len(index['functions']), len(engine_api_index.ENTRIES))
+        self.assertTrue({'variants.create', 'variants.override', 'variants.reset', 'variants.list'} <=
+                        {r['id'] for r in index['functions']})
         self.assertTrue({'gameplay.inspector_properties', 'gameplay.inspector_set',
                          'gameplay.inspector_reset'} <= {r['id'] for r in index['functions']})
         self.assertTrue({'gameplay.configure_instance', 'gameplay.begin_play_group'} <=

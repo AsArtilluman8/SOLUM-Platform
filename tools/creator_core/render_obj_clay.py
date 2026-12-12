@@ -31,7 +31,9 @@ def png(path, rgb):
                            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
-def render(v, n, f, size, yaw, pitch, radius=None):
+def render(v, n, f, size, yaw, pitch, radius=None, albedo=(0.80, 0.74, 0.66), spec=0.0, shine=32.0):
+    """Clay by default; `albedo` + `spec` (Blinn, tinted by albedo) give a plain metal look, e.g. bronze."""
+    alb = np.array(albedo, np.float32)
     c = (v.min(0) + v.max(0)) / 2
     r = np.linalg.norm(v - c, axis=1).max() if radius is None else radius
     cy, sy, cp, sp = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)), math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
@@ -49,6 +51,7 @@ def render(v, n, f, size, yaw, pitch, radius=None):
     zb = np.full((size, size), -1e9, np.float32)
     L1 = np.array([0.45, 0.55, 0.70]); L1 /= np.linalg.norm(L1)
     L2 = np.array([-0.6, 0.2, 0.3]); L2 /= np.linalg.norm(L2)
+    H = L1 + np.array([0.0, 0.0, 1.0]); H /= np.linalg.norm(H)  # viewer looks down -Z (larger Z is nearer)
     for a, b, cc in f:
         xs, ys = X[[a, b, cc]], Y[[a, b, cc]]
         x0, x1 = max(int(xs.min()), 0), min(int(xs.max()) + 1, size)
@@ -74,7 +77,9 @@ def render(v, n, f, size, yaw, pitch, radius=None):
         nn /= np.linalg.norm(nn, axis=-1, keepdims=True) + 1e-12
         lam = 0.18 + 0.72 * np.clip(nn @ L1, 0, 1) + 0.22 * np.clip(nn @ L2, 0, 1)
         rim = np.clip(1 - np.abs(nn[..., 2]), 0, 1) ** 3 * 0.15
-        col = (lam + rim)[..., None] * np.array([0.80, 0.74, 0.66])
+        col = (lam + rim)[..., None] * alb
+        if spec:
+            col = col + (spec * np.clip(nn @ H, 0, 1) ** shine)[..., None] * (0.35 + 0.65 * alb)
         sub[m] = z[m]
         img[y0:y1, x0:x1][m] = col[m]
     return (np.clip(img, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)

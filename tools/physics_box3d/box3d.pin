@@ -1,0 +1,7 @@
+# Box3D (Erin Catto, MIT) source pin for tools/physics_box3d.
+# Values printed by fetch_box3d.sh in the bo-phys-2362 checks run (2026-12-12):
+# PIN REVISION=c49bcc63... ARCHIVE_SHA256=0fba8bc7..., LICENSE "Copyright (c) 2026 Erin Catto".
+# A hash mismatch fails the fetch; HEAD is never used while REVISION is set.
+UPSTREAM=erincatto/box3d
+REVISION=c49bcc63b0a4adabab43042cdcafd6cf9d5cedf3
+SHA256=0fba8bc71fe33bbb81bdd8e88649bf30170d7ac1df00dc873965fbb9b5f37e99

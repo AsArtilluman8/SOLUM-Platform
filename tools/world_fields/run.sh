@@ -5,10 +5,30 @@ mode=${1:-host}
 out=build/world-fields
 mkdir -p "$out"
 flags=(-std=c++17 -O3 -DNDEBUG -Wall -Wextra -Werror -Iapps/engine/src/main/cpp/fields tools/world_fields/bench.cpp)
+host_snapshot() {
+  echo "host $1: nproc=$(nproc) steal_ticks=$(awk '$1 == "cpu" {print $9; exit}' /proc/stat)" >&2
+  local relative root file
+  relative=$(awk -F: '$1 == "0" {print $3; exit}' /proc/self/cgroup)
+  root=/sys/fs/cgroup
+  if [[ -n "$relative" && -r "$root$relative/cpu.stat" ]]; then root+="$relative"; fi
+  for file in cpu.max cpu.stat; do
+    if [[ -r "$root/$file" ]]; then
+      printf '%s: ' "$file" >&2
+      tr '\n' ' ' < "$root/$file" >&2
+      printf '\n' >&2
+    else
+      echo "$file: unavailable" >&2
+    fi
+  done
+}
 case "$mode" in
   host)
     "${CXX:-c++}" "${flags[@]}" -o "$out/bench"
-    "$out/bench" | tee "$out/host.csv"
+    host_snapshot before
+    status=0
+    "$out/bench" | tee "$out/host.csv" || status=$?
+    host_snapshot after
+    exit "$status"
     ;;
   camon)
     : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Android NDK}"

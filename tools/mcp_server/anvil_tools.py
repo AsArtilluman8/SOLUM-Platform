@@ -86,8 +86,13 @@ def helper():
                 raise ValueError("ANVIL_THERMAL_GUARD_65C")
         with tempfile.TemporaryDirectory(dir=CACHE) as build:
             binary = Path(build) / "anvil"
-            done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra, *manifold_flags,
-                                   str(SOURCE), *manifold_libs, "-o", str(binary)], capture_output=True, timeout=180)
+            # first build on a cold host can exceed 3 min; checks prebuild with a longer limit
+            try:
+                done = subprocess.run([compiler, *FLAGS, *INCLUDE_FLAGS, *extra, *manifold_flags,
+                                       str(SOURCE), *manifold_libs, "-o", str(binary)], capture_output=True,
+                                      timeout=int(os.environ.get("SOLUM_ANVIL_COMPILE_TIMEOUT", "180")))
+            except subprocess.TimeoutExpired:
+                raise ValueError("ANVIL_COMPILE_TIMEOUT") from None
             if done.returncode:
                 (CACHE / "compile_error.txt").write_bytes(done.stderr[-12000:])
                 raise ValueError("ANVIL_COMPILE_FAILED_SEE_LOCAL_RECEIPT")
@@ -269,7 +274,10 @@ def call(tool, args):
                 extra.append(str(path))
             native = helper()
             started = time.perf_counter()
-            run = subprocess.run([str(native),*extra], input=encoded, capture_output=True, timeout=12)
+            try:
+                run = subprocess.run([str(native),*extra], input=encoded, capture_output=True, timeout=12)
+            except subprocess.TimeoutExpired:
+                raise ValueError("ANVIL_RUN_TIMEOUT") from None
             process_ms = (time.perf_counter() - started) * 1000
         if run.returncode not in (0, 2):
             raise ValueError("ANVIL_PROCESS_EXIT_" + str(run.returncode))

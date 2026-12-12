@@ -7,7 +7,7 @@ measure file with time per operation and triangle counts.
 
     python3 -B tools/creator_core/check_anvil_agent_furniture.py out/anvil_agent_furniture
 """
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +55,20 @@ def view(mesh, origin=(0, 0, 0), yaw180=False):
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else 'out/anvil_agent_furniture')
     out.mkdir(parents=True, exist_ok=True)
+    # Build the C++ helper once up front with a cold-host limit; MCP calls then reuse the cached binary.
+    sys.path.insert(0, str(MCP.parent))
+    import anvil_tools
+    os.environ.setdefault('SOLUM_ANVIL_COMPILE_TIMEOUT', '540')
+    anvil_tools.CACHE.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    try:
+        anvil_tools.helper()
+    except ValueError as exc:
+        log = anvil_tools.CACHE / 'compile_error.txt'
+        print('FAIL C++ helper', exc, log.read_text(errors='replace')[-3000:] if log.is_file() else '')
+        return 1
+    build_ms = (time.perf_counter() - t0) * 1000
+    print(f'PASS C++ helper ready ({build_ms / 1000:.0f} s)')
     listing = subprocess.check_output([sys.executable, str(MCP), 'serve-stdio'], text=True, input=json.dumps(
         dict(jsonrpc='2.0', id=1, method='tools/list')) + '\n')
     names = {t['name'] for t in json.loads(listing)['result']['tools']}
@@ -130,7 +144,7 @@ def main():
     need((out / 'table_chair.png').stat().st_size > 5000 and (out / 'dining_set.png').stat().st_size > 5000,
          f'headless frames written ({render_ms:.0f} ms)')
 
-    report = dict(failures=fails, render_ms=round(render_ms, 1),
+    report = dict(failures=fails, render_ms=round(render_ms, 1), helper_build_ms=round(build_ms),
                   models={k: dict(triangles=v['triangles'], timing=v['timing'], qa=v['qa'], bounds=v['mesh_result']['bounds'],
                                   volume_m3=v['mesh_result']['volume_m3']) for k, v in models.items()},
                   operations=measure)

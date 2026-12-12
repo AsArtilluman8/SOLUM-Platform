@@ -1123,7 +1123,11 @@ inline std::vector<std::array<std::uint32_t, 3>> triangulateFace(const Mesh& m, 
     return out;
 }
 // Normals are smoothed across edges whose dihedral angle is below `smoothAngleDeg`, and never across creases.
-inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35) {
+inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35,
+                           std::vector<std::size_t>* faceEnds = nullptr,
+                           std::vector<std::uint32_t>* sourceVertices = nullptr) {
+    if (faceEnds) faceEnds->clear();
+    if (sourceVertices) sourceVertices->clear();
     TriMesh t;
     const double cosLimit = std::cos(smoothAngleDeg * kPi / 180);
     std::vector<Vec3> fn(m.faces.size());
@@ -1162,6 +1166,7 @@ inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35) {
             for (auto g : vFaces[v])
                 if (dot(fn[g], fn[fi]) >= cosLimit && (creaseNb.empty() || g == fi || !sharesCrease(v, fi, g))) n = n + fn[g];
             t.pos.push_back(m.verts[v]);
+            if (sourceVertices) sourceVertices->push_back(v);
             t.nrm.push_back(normalized(n));
             t.uv.push_back({m.verts[v][u], sign * m.verts[v][w]});
         }
@@ -1170,6 +1175,7 @@ inline TriMesh triangulate(const Mesh& m, double smoothAngleDeg = 35) {
                 t.idx.push_back(start + std::uint32_t(std::find(fv.begin(), fv.end(), v) - fv.begin()));
             t.group.push_back(m.faces[fi].group);
         }
+        if (faceEnds) faceEnds->push_back(t.idx.size());
     }
     return t;
 }
